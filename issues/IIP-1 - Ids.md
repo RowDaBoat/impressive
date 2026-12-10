@@ -1,5 +1,5 @@
 # IIP-1 - Ids
-**Status:** Open
+**Status:** Closed
 
 
 ## Bug
@@ -27,6 +27,12 @@ Combine the call site with an ID stack:
 - Container widgets push their own ID, so a child's ID includes its parent's, as the design brief specifies.
 
 A widget's ID becomes `hash(stack top, call site)`.
+
+
+## Resolution
+- `Ui.scopes` is an ID stack. A box's ID is `hash(scope, call site)`, and the box pushes its own ID for its children.
+- `ui.keyed(key): body` pushes `hash(scope, key)`, giving items an identity that survives reordering.
+- A call site repeated under the same scope in one frame gets an occurrence suffix, so unkeyed loops and repeated helper procs still get distinct IDs. That identity follows position, not the item.
 
 
 ## Notes

@@ -60,6 +60,8 @@ type
     currentBounds: Table[Id, Bounds]
     nodes: seq[Node]
     stack: seq[int]
+    scopes: seq[Id]
+    used: Table[Id, int]
     atlas: Atlas
     theme: Theme
     drawList: DrawList
@@ -71,6 +73,9 @@ proc newImpressive*(atlas: Atlas; theme: Theme = nil): Ui =
 
 proc `theme=`*(ui: var Ui; theme: Theme) =
   ui.theme = theme
+
+proc id*(handle: Handle): Id =
+  handle.id
 
 proc hovered*(handle: Handle): bool =
   handle.hovered
@@ -130,7 +135,22 @@ proc contains(position, size, point: Vec2): bool =
   point.x >= position.x and point.y >= position.y and
     point.x < position.x + size.x and point.y < position.y + size.y
 
-proc boxAt*(ui: var Ui; id: Id; text: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc scopedId(ui: var Ui; site: Id): Id =
+  result = hash((ui.scopes[^1], site))
+  let occurrence = ui.used.getOrDefault(result, 0)
+  ui.used[result] = occurrence + 1
+  if occurrence > 0:
+    result = hash((result, occurrence))
+
+proc pushScope*(ui: var Ui; key: Hash) =
+  ui.scopes.add hash((ui.scopes[^1], key))
+
+proc popScope*(ui: var Ui) =
+  if ui.scopes.len > 1:
+    ui.scopes.setLen(ui.scopes.len - 1)
+
+proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+  let id = ui.scopedId(site)
   result.id = id
   if id in ui.previousBounds:
     let bounds = ui.previousBounds[id]
@@ -146,10 +166,12 @@ proc boxAt*(ui: var Ui; id: Id; text: string; class: openArray[Class]; style: op
   let textSize = if text.len > 0: ui.textSize(text, computed) else: vec2(0, 0)
   result.node = ui.nodes.append newNode(id, parent, text, class, textSize, computed)
   ui.stack.add result.node
+  ui.scopes.add id
 
 proc closeBox*(ui: var Ui; handle: Handle): Handle {.discardable.} =
   if ui.stack.len > 1:
     ui.stack.setLen(ui.stack.len - 1)
+  ui.popScope()
   handle
 
 template box*(ui: var Ui; text: string; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
@@ -179,6 +201,11 @@ template box*(ui: var Ui; text: string; style: openArray[Property]; body: untype
 
 template box*(ui: var Ui; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
   ui.box("", class, style, body)
+
+template keyed*(ui: var Ui; key: typed; body: untyped) =
+  ui.pushScope(hash(key))
+  body
+  ui.popScope()
 
 proc withClass(class: Class; classes: openArray[Class]): seq[Class] =
   result = @[class]
@@ -233,6 +260,9 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.nodes.setLen(0)
   ui.stack.setLen(0)
   ui.stack.add ui.nodes.append newNode(0, -1, "", [], vec2(0, 0), ComputedStyle())
+  ui.scopes.setLen(0)
+  ui.scopes.add 0
+  ui.used.clear()
 
 proc endFrame*(ui: var Ui): DrawList =
   ui.nodes.layout(ui.size)
