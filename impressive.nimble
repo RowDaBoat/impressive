@@ -8,3 +8,11 @@ binDir        = "bin"
 bin           = @["main"]
 
 requires "nim >= 2.0.0"
+requires "vmath"
+requires "chroma"
+
+feature "opengl":
+  requires "opengl"
+
+feature "nglfw":
+  requires "nglfw"
