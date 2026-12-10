@@ -1,15 +1,18 @@
 when not defined(features.impressive.opengl):
   {.error: "impressive/renderers/gl needs the opengl feature".}
 
+import std/tables
 import opengl
 import vmath
 import ../drawlist
 import ../shaders
 
 type
-  GlRenderer* = object
+  GlRenderer* = ref object
     program: GLuint
     viewport: GLint
+    atlas: GLint
+    textures: Table[uint32, GLuint]
     vao: GLuint
     vbo: GLuint
     ebo: GLuint
@@ -46,11 +49,13 @@ proc attribute(index: GLuint; count: GLint; kind: GLenum; normalized: bool; offs
   glVertexAttribPointer(index, count, kind, normalized, sizeof(Vertex).GLsizei, cast[pointer](offset))
 
 proc newGlRenderer*(): GlRenderer =
+  result = GlRenderer()
   result.program = linkProgram(
     compileShader(GL_VERTEX_SHADER, boxVertexGlsl),
     compileShader(GL_FRAGMENT_SHADER, boxFragmentGlsl)
   )
   result.viewport = glGetUniformLocation(result.program, "viewport")
+  result.atlas = glGetUniformLocation(result.program, "atlas")
   glGenVertexArrays(1, addr result.vao)
   glGenBuffers(1, addr result.vbo)
   glGenBuffers(1, addr result.ebo)
@@ -63,9 +68,26 @@ proc newGlRenderer*(): GlRenderer =
   attribute(3, 2, cGL_FLOAT, false, offsetOf(Vertex, local))
   attribute(4, 2, cGL_FLOAT, false, offsetOf(Vertex, size))
   attribute(5, 4, cGL_FLOAT, false, offsetOf(Vertex, radii))
+  attribute(6, 1, cGL_FLOAT, false, offsetOf(Vertex, border))
   glBindVertexArray(0)
 
+proc update(renderer: GlRenderer; update: TextureUpdate) =
+  if update.texture notin renderer.textures:
+    var texture: GLuint
+    glGenTextures(1, addr texture)
+    glBindTexture(GL_TEXTURE_2D, texture)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR.GLint)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR.GLint)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE.GLint)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE.GLint)
+    renderer.textures[update.texture] = texture
+  glBindTexture(GL_TEXTURE_2D, renderer.textures[update.texture])
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_R8.GLint, update.width.GLsizei, update.height.GLsizei, 0, GL_RED, GL_UNSIGNED_BYTE, update.pixels)
+
 proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
+  for update in drawList.textureUpdates:
+    renderer.update(update)
   if drawList.indices.len == 0:
     return
   glViewport(0, 0, framebufferSize.x.GLsizei, framebufferSize.y.GLsizei)
@@ -73,6 +95,8 @@ proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
   glUseProgram(renderer.program)
   glUniform2f(renderer.viewport, framebufferSize.x.GLfloat, framebufferSize.y.GLfloat)
+  glUniform1i(renderer.atlas, 0)
+  glActiveTexture(GL_TEXTURE0)
   glBindVertexArray(renderer.vao)
   glBindBuffer(GL_ARRAY_BUFFER, renderer.vbo)
   glBufferData(GL_ARRAY_BUFFER, drawList.vertices.len * sizeof(Vertex), addr drawList.vertices[0], GL_STREAM_DRAW)
@@ -81,5 +105,6 @@ proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
   for command in drawList.commands:
     case command.kind
     of CommandKind.draw:
+      glBindTexture(GL_TEXTURE_2D, renderer.textures.getOrDefault(command.texture))
       glDrawElements(GL_TRIANGLES, command.indexCount.GLsizei, GL_UNSIGNED_INT, cast[pointer](command.indexOffset.int * sizeof(uint32)))
   glBindVertexArray(0)

@@ -1,30 +1,96 @@
+import std/hashes
 import chroma
+import text
 
 type
+  Class* = distinct Hash
+
   Radii* = object
     topLeft*, topRight*, bottomRight*, bottomLeft*: float32
 
+  Sides* = object
+    top*, right*, bottom*, left*: float32
+
+  Direction* = enum
+    row, column
+
+  Justify* = enum
+    start, center, finish, spaceBetween, spaceAround, spaceEvenly
+
+  Align* = enum
+    inherit, start, center, finish, stretch
+
   PropertyKind* {.pure.} = enum
-    background, width, height, radius, hover, active, focus, disabled
+    background, width, height, radius, textColor, font, fontSize,
+    padding, margin, border, borderColor,
+    direction, justify, align, alignSelf, gap, grow, shrink,
+    hover, active, focus, disabled
 
   Property* = object
     case kind*: PropertyKind
-    of PropertyKind.background:
-      color*: Color
-    of PropertyKind.width, PropertyKind.height:
+    of PropertyKind.background, PropertyKind.textColor, PropertyKind.borderColor:
+      value*: Color
+    of PropertyKind.width, PropertyKind.height, PropertyKind.fontSize, PropertyKind.border,
+       PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink:
       length*: float32
     of PropertyKind.radius:
       radii*: Radii
+    of PropertyKind.font:
+      font*: FontId
+    of PropertyKind.padding, PropertyKind.margin:
+      sides*: Sides
+    of PropertyKind.direction:
+      direction*: Direction
+    of PropertyKind.justify:
+      justify*: Justify
+    of PropertyKind.align, PropertyKind.alignSelf:
+      align*: Align
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled:
       properties*: seq[Property]
 
   ComputedStyle* = object
-    background*: Color = color(1, 1, 1, 1)
+    background*: Color = color(0, 0, 0, 0)
     width*, height*: float32
     radius*: Radii
+    textColor*: Color = color(1, 1, 1, 1)
+    font*: FontId
+    fontSize*: float32 = 16
+    padding*, margin*: Sides
+    border*: float32
+    borderColor*: Color = color(0, 0, 0, 0)
+    direction*: Direction = row
+    justify*: Justify = Justify.start
+    align*: Align = stretch
+    alignSelf*: Align = inherit
+    gap*: float32
+    grow*: float32
+    shrink*: float32
+
+proc `==`*(a, b: Class): bool {.borrow.}
+proc hash*(class: Class): Hash {.borrow.}
+
+proc class*(name: static string): Class =
+  Class(hash(name))
+
+const
+  boxClass* = class("box")
+  textClass* = class("text")
+  buttonClass* = class("button")
+
+proc sides(top, right, bottom, left: float32): Sides =
+  Sides(top: top, right: right, bottom: bottom, left: left)
 
 proc background*(color: Color): Property =
-  Property(kind: PropertyKind.background, color: color)
+  Property(kind: PropertyKind.background, value: color)
+
+proc textColor*(color: Color): Property =
+  Property(kind: PropertyKind.textColor, value: color)
+
+proc font*(font: Font): Property =
+  Property(kind: PropertyKind.font, font: font.id)
+
+proc fontSize*(size: float32): Property =
+  Property(kind: PropertyKind.fontSize, length: size)
 
 proc width*(length: float32): Property =
   Property(kind: PropertyKind.width, length: length)
@@ -38,6 +104,51 @@ proc radius*(all: float32): Property =
 proc radius*(topLeft, topRight, bottomRight, bottomLeft: float32): Property =
   Property(kind: PropertyKind.radius, radii: Radii(topLeft: topLeft, topRight: topRight, bottomRight: bottomRight, bottomLeft: bottomLeft))
 
+proc padding*(all: float32): Property =
+  Property(kind: PropertyKind.padding, sides: sides(all, all, all, all))
+
+proc padding*(vertical, horizontal: float32): Property =
+  Property(kind: PropertyKind.padding, sides: sides(vertical, horizontal, vertical, horizontal))
+
+proc padding*(top, right, bottom, left: float32): Property =
+  Property(kind: PropertyKind.padding, sides: sides(top, right, bottom, left))
+
+proc margin*(all: float32): Property =
+  Property(kind: PropertyKind.margin, sides: sides(all, all, all, all))
+
+proc margin*(vertical, horizontal: float32): Property =
+  Property(kind: PropertyKind.margin, sides: sides(vertical, horizontal, vertical, horizontal))
+
+proc margin*(top, right, bottom, left: float32): Property =
+  Property(kind: PropertyKind.margin, sides: sides(top, right, bottom, left))
+
+proc border*(width: float32): Property =
+  Property(kind: PropertyKind.border, length: width)
+
+proc borderColor*(color: Color): Property =
+  Property(kind: PropertyKind.borderColor, value: color)
+
+proc direction*(direction: Direction): Property =
+  Property(kind: PropertyKind.direction, direction: direction)
+
+proc justify*(justify: Justify): Property =
+  Property(kind: PropertyKind.justify, justify: justify)
+
+proc align*(align: Align): Property =
+  Property(kind: PropertyKind.align, align: align)
+
+proc alignSelf*(align: Align): Property =
+  Property(kind: PropertyKind.alignSelf, align: align)
+
+proc gap*(length: float32): Property =
+  Property(kind: PropertyKind.gap, length: length)
+
+proc grow*(factor: float32): Property =
+  Property(kind: PropertyKind.grow, length: factor)
+
+proc shrink*(factor: float32): Property =
+  Property(kind: PropertyKind.shrink, length: factor)
+
 proc hover*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.hover, properties: @properties)
 
@@ -50,21 +161,35 @@ proc focus*(properties: openArray[Property]): Property =
 proc disabled*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.disabled, properties: @properties)
 
-proc apply(computed: var ComputedStyle; properties: openArray[Property]) =
+proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
   for property in properties:
     case property.kind
-    of PropertyKind.background: computed.background = property.color
+    of PropertyKind.background: computed.background = property.value
+    of PropertyKind.textColor: computed.textColor = property.value
+    of PropertyKind.borderColor: computed.borderColor = property.value
+    of PropertyKind.font: computed.font = property.font
+    of PropertyKind.fontSize: computed.fontSize = property.length
     of PropertyKind.width: computed.width = property.length
     of PropertyKind.height: computed.height = property.length
     of PropertyKind.radius: computed.radius = property.radii
+    of PropertyKind.padding: computed.padding = property.sides
+    of PropertyKind.margin: computed.margin = property.sides
+    of PropertyKind.border: computed.border = property.length
+    of PropertyKind.direction: computed.direction = property.direction
+    of PropertyKind.justify: computed.justify = property.justify
+    of PropertyKind.align: computed.align = property.align
+    of PropertyKind.alignSelf: computed.alignSelf = property.align
+    of PropertyKind.gap: computed.gap = property.length
+    of PropertyKind.grow: computed.grow = property.length
+    of PropertyKind.shrink: computed.shrink = property.length
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled: discard
 
-proc applyState(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =
+proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =
   for property in properties:
     if property.kind == kind:
       computed.apply(property.properties)
 
-proc compute*(properties: openArray[Property]; hovered, pressed = false): ComputedStyle =
+proc compute*(properties: openArray[Property]; hovered = false; pressed = false): ComputedStyle =
   result = ComputedStyle()
   result.apply(properties)
   if hovered:

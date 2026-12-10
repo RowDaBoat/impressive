@@ -9,6 +9,7 @@ type
     local*: Vec2
     size*: Vec2
     radii*: Vec4
+    border*: float32
 
   CommandKind* = enum
     draw
@@ -19,35 +20,43 @@ type
     indexCount*: uint32
     texture*: uint32
 
+  TextureUpdate* = object
+    texture*: uint32
+    width*, height*: int
+    pixels*: ptr UncheckedArray[uint8]
+
   DrawList* = ref object
     vertices*: seq[Vertex]
     indices*: seq[uint32]
     commands*: seq[Command]
+    textureUpdates*: seq[TextureUpdate]
 
 proc clear*(drawList: DrawList) =
   drawList.vertices.setLen(0)
   drawList.indices.setLen(0)
   drawList.commands.setLen(0)
+  drawList.textureUpdates.setLen(0)
 
-proc addCommand(drawList: DrawList; indexOffset, indexCount: uint32) =
+proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32) =
   if drawList.commands.len > 0:
     let last = addr drawList.commands[^1]
-    if last.kind == draw and last.texture == 0 and last.indexOffset + last.indexCount == indexOffset:
+    if last.kind == draw and last.texture == texture and last.indexOffset + last.indexCount == indexOffset:
       last.indexCount += indexCount
       return
-  drawList.commands.add Command(kind: draw, indexOffset: indexOffset, indexCount: indexCount)
+  drawList.commands.add Command(kind: draw, indexOffset: indexOffset, indexCount: indexCount, texture: texture)
 
-proc addBox*(drawList: DrawList; position, size: Vec2; color: Color; radii: Vec4) =
+proc addQuad*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; radii: Vec4; texture: uint32; border = 0'f32) =
   let base = drawList.vertices.len.uint32
   let indexOffset = drawList.indices.len.uint32
   for corner in [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)]:
     drawList.vertices.add Vertex(
       position: position + corner * size,
-      uv: corner,
+      uv: mix(uv0, uv1, corner),
       color: color.rgba,
       local: corner * size,
       size: size,
-      radii: radii
+      radii: radii,
+      border: border
     )
   drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
-  drawList.addCommand(indexOffset, 6)
+  drawList.addCommand(indexOffset, 6, texture)

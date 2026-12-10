@@ -1,14 +1,21 @@
 import std/hashes
+import std/macros
 import std/tables
+import std/unicode
 import vmath
 import chroma
 import impressive/drawlist
 import impressive/style
+import impressive/text
+import impressive/layout
+import impressive/theme
 
 export vmath
 export chroma
 export drawlist
 export style
+export theme
+export text.Atlas, text.Font, text.FontId, text.newAtlas, text.font, text.toSize, text.`==`
 
 type
   MouseButton* = enum
@@ -35,6 +42,7 @@ type
 
   Handle* = object
     id: Id
+    node: int
     hovered: bool
     pressed: bool
     clicked: bool
@@ -50,10 +58,19 @@ type
     activeId: Id
     previousBounds: Table[Id, Bounds]
     currentBounds: Table[Id, Bounds]
+    nodes: seq[Node]
+    stack: seq[int]
+    atlas: Atlas
+    theme: Theme
     drawList: DrawList
 
-proc newImpressive*(): Ui =
-  Ui(drawList: DrawList())
+const atlasTexture = 1'u32
+
+proc newImpressive*(atlas: Atlas; theme: Theme = nil): Ui =
+  Ui(atlas: atlas, theme: theme, mouse: Mouse(position: vec2(-Inf, -Inf)), drawList: DrawList())
+
+proc `theme=`*(ui: var Ui; theme: Theme) =
+  ui.theme = theme
 
 proc hovered*(handle: Handle): bool =
   handle.hovered
@@ -67,54 +84,136 @@ proc clicked*(handle: Handle): bool =
 proc callSiteId*(file: string; line, column: int): Id =
   hash((file, line, column))
 
-proc boxSize(ui: Ui; style: ComputedStyle): Vec2 =
-  vec2(
-    if style.width > 0: style.width else: ui.size.x,
-    if style.height > 0: style.height else: ui.size.y
-  )
+macro callSite*(node: typed): Id =
+  let info = node.lineInfoObj
+  newLit(callSiteId(info.filename, info.line, info.column))
+
+
+proc radiiOf(style: ComputedStyle): Vec4 =
+  let radius = style.radius
+  vec4(radius.topLeft, radius.topRight, radius.bottomRight, radius.bottomLeft)
 
 proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
-  let radius = style.radius
-  let radii = vec4(radius.topLeft, radius.topRight, radius.bottomRight, radius.bottomLeft)
-  ui.drawList.addBox(position * ui.scale, size * ui.scale, style.background, radii * ui.scale)
+  let white = ui.atlas.whiteUv
+  let radii = style.radiiOf
+  if style.background.a > 0:
+    ui.drawList.addQuad(position * ui.scale, size * ui.scale, white, white, style.background, radii * ui.scale, atlasTexture)
+  if style.border > 0 and style.borderColor.a > 0:
+    ui.drawList.addQuad(position * ui.scale, size * ui.scale, white, white, style.borderColor, radii * ui.scale, atlasTexture, style.border * ui.scale)
+
+proc textSize(ui: Ui; text: string; style: ComputedStyle): Vec2 =
+  if not ui.atlas.hasFonts:
+    return vec2(0, 0)
+  let metrics = ui.atlas.lineMetrics(style.font, style.fontSize)
+  vec2(ui.atlas.measure(style.font, text, style.fontSize), metrics.ascent - metrics.descent)
+
+proc drawText(ui: var Ui; position: Vec2; text: string; style: ComputedStyle) =
+  if not ui.atlas.hasFonts:
+    return
+  let pixelSize = style.fontSize * ui.scale
+  let metrics = ui.atlas.lineMetrics(style.font, pixelSize)
+  var pen = position * ui.scale + vec2(0, metrics.ascent)
+  var previous = Rune(0)
+  for rune in text.runes:
+    if previous.int32 != 0:
+      pen.x += ui.atlas.kerning(style.font, previous, rune, pixelSize)
+    let glyph = ui.atlas.glyph(style.font, rune, style.fontSize)
+    if glyph.size.x > 0 and glyph.size.y > 0:
+      var origin = pen + glyph.offset
+      if glyph.exact:
+        origin = vec2(round(origin.x), round(origin.y))
+      ui.drawList.addQuad(origin, glyph.size, glyph.uv0, glyph.uv1, style.textColor, vec4(0, 0, 0, 0), atlasTexture)
+    pen.x += glyph.advance
+    previous = rune
 
 proc contains(position, size, point: Vec2): bool =
   point.x >= position.x and point.y >= position.y and
     point.x < position.x + size.x and point.y < position.y + size.y
 
-proc box*(ui: var Ui; style: openArray[Property] = []) =
-  let computed = compute(style)
-  ui.drawBox(vec2(0, 0), ui.boxSize(computed), computed)
-
-proc buttonAt*(ui: var Ui; id: Id; label: string; style: openArray[Property] = []): Handle {.discardable.} =
-  let position = vec2(0, 0)
-  let bounds =
-    if id in ui.previousBounds: ui.previousBounds[id]
-    else: Bounds(position: position, size: ui.boxSize(compute(style)))
+proc boxAt*(ui: var Ui; id: Id; text: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
   result.id = id
-  result.hovered = contains(bounds.position, bounds.size, ui.mouse.position)
-  if ui.mouse.pressed and contains(bounds.position, bounds.size, ui.mouse.pressPosition):
-    ui.activeId = id
+  if id in ui.previousBounds:
+    let bounds = ui.previousBounds[id]
+    result.hovered = contains(bounds.position, bounds.size, ui.mouse.position)
+    if ui.mouse.pressed and contains(bounds.position, bounds.size, ui.mouse.pressPosition):
+      ui.activeId = id
   result.pressed = ui.activeId == id and ui.mouse.down
   if ui.mouse.released and ui.activeId == id:
     result.clicked = result.hovered
     ui.activeId = 0
-  let computed = compute(style, result.hovered, result.pressed)
-  let size = ui.boxSize(computed)
-  ui.currentBounds[id] = Bounds(position: position, size: size)
-  ui.drawBox(position, size, computed)
+  let parent = ui.stack[^1]
+  let computed = compute(ui.theme, class, ui.nodes[parent].classes, style, result.hovered, result.pressed)
+  let textSize = if text.len > 0: ui.textSize(text, computed) else: vec2(0, 0)
+  result.node = ui.nodes.append newNode(id, parent, text, class, textSize, computed)
+  ui.stack.add result.node
 
-template button*(ui: var Ui; label: string; style: openArray[Property]): Handle =
+proc closeBox*(ui: var Ui; handle: Handle): Handle {.discardable.} =
+  if ui.stack.len > 1:
+    ui.stack.setLen(ui.stack.len - 1)
+  handle
+
+template box*(ui: var Ui; text: string; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
   const site = instantiationInfo(-1, true)
-  ui.buttonAt(callSiteId(site.filename, site.line, site.column), label, style)
+  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
+  let handle = ui.boxAt(id, text, class, style)
+  body
+  ui.closeBox(handle)
+
+template box*(ui: var Ui; body: untyped): Handle =
+  ui.box("", [], [], body)
+
+template box*(ui: var Ui; text: string; body: untyped): Handle =
+  ui.box(text, [], [], body)
+
+template box*(ui: var Ui; class: openArray[Class]; body: untyped): Handle =
+  ui.box("", class, [], body)
+
+template box*(ui: var Ui; style: openArray[Property]; body: untyped): Handle =
+  ui.box("", [], style, body)
+
+template box*(ui: var Ui; text: string; class: openArray[Class]; body: untyped): Handle =
+  ui.box(text, class, [], body)
+
+template box*(ui: var Ui; text: string; style: openArray[Property]; body: untyped): Handle =
+  ui.box(text, [], style, body)
+
+template box*(ui: var Ui; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+  ui.box("", class, style, body)
+
+proc withClass(class: Class; classes: openArray[Class]): seq[Class] =
+  result = @[class]
+  result.add classes
+
+template text*(ui: var Ui; content: string; class: openArray[Class]; style: openArray[Property]): Handle =
+  ui.box(content, withClass(textClass, class), style):
+    discard
+
+template text*(ui: var Ui; content: string): Handle =
+  ui.text(content, [], [])
+
+template text*(ui: var Ui; content: string; class: openArray[Class]): Handle =
+  ui.text(content, class, [])
+
+template text*(ui: var Ui; content: string; style: openArray[Property]): Handle =
+  ui.text(content, [], style)
+
+template button*(ui: var Ui; label: string; class: openArray[Class]; style: openArray[Property]): Handle =
+  ui.box(label, withClass(buttonClass, class), style):
+    discard
 
 template button*(ui: var Ui; label: string): Handle =
-  const site = instantiationInfo(-1, true)
-  ui.buttonAt(callSiteId(site.filename, site.line, site.column), label)
+  ui.button(label, [], [])
+
+template button*(ui: var Ui; label: string; class: openArray[Class]): Handle =
+  ui.button(label, class, [])
+
+template button*(ui: var Ui; label: string; style: openArray[Property]): Handle =
+  ui.button(label, [], style)
 
 proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.size = size
   ui.scale = scale
+  ui.atlas.prepare(scale)
   ui.mouse.pressed = false
   ui.mouse.released = false
   for event in events:
@@ -131,8 +230,26 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
         ui.mouse.down = false
         ui.mouse.released = true
   ui.drawList.clear()
+  ui.nodes.setLen(0)
+  ui.stack.setLen(0)
+  ui.stack.add ui.nodes.append newNode(0, -1, "", [], vec2(0, 0), ComputedStyle())
 
 proc endFrame*(ui: var Ui): DrawList =
+  ui.nodes.layout(ui.size)
+  for index in 1 ..< ui.nodes.len:
+    let node = ui.nodes[index]
+    ui.currentBounds[node.id] = Bounds(position: node.position, size: node.size)
+    ui.drawBox(node.position, node.size, node.style)
+    if node.text.len > 0:
+      ui.drawText(node.textPosition, node.text, node.style)
+  if ui.atlas.dirty:
+    ui.drawList.textureUpdates.add TextureUpdate(
+      texture: atlasTexture,
+      width: ui.atlas.size,
+      height: ui.atlas.size,
+      pixels: cast[ptr UncheckedArray[uint8]](addr ui.atlas.pixels[0])
+    )
+    ui.atlas.dirty = false
   if ui.mouse.released:
     ui.activeId = 0
   swap(ui.previousBounds, ui.currentBounds)

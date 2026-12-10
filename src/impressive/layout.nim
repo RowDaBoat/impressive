@@ -1,0 +1,195 @@
+import std/hashes
+import vmath
+import style
+
+type
+  Node* = object
+    id*: Hash
+    parent*: int
+    firstChild*, lastChild*, next*: int
+    text*: string
+    classes*: seq[Class]
+    textSize*: Vec2
+    textPosition*: Vec2
+    style*: ComputedStyle
+    measured: Vec2
+    position*, size*: Vec2
+
+  Item = object
+    node: int
+    main, cross: float32
+    marginMainStart, marginMainEnd: float32
+    marginCrossStart, marginCrossEnd: float32
+    align: Align
+    explicitCross: bool
+    grow, shrink: float32
+
+const noNode = -1
+
+proc newNode*(id: Hash; parent: int; text: string; classes: openArray[Class]; textSize: Vec2; style: ComputedStyle): Node =
+  Node(id: id, parent: parent, firstChild: noNode, lastChild: noNode, next: noNode, text: text, classes: @classes, textSize: textSize, style: style)
+
+proc append*(nodes: var seq[Node]; node: Node): int =
+  result = nodes.len
+  nodes.add node
+  let parent = node.parent
+  if parent != noNode:
+    if nodes[parent].lastChild == noNode:
+      nodes[parent].firstChild = result
+    else:
+      nodes[nodes[parent].lastChild].next = result
+    nodes[parent].lastChild = result
+
+iterator children(nodes: seq[Node]; index: int): int =
+  var child = nodes[index].firstChild
+  while child != noNode:
+    yield child
+    child = nodes[child].next
+
+proc main(v: Vec2; direction: Direction): float32 =
+  if direction == row: v.x else: v.y
+
+proc cross(v: Vec2; direction: Direction): float32 =
+  if direction == row: v.y else: v.x
+
+proc axes(main, cross: float32; direction: Direction): Vec2 =
+  if direction == row: vec2(main, cross) else: vec2(cross, main)
+
+proc insetStart(style: ComputedStyle): Vec2 =
+  vec2(style.padding.left + style.border, style.padding.top + style.border)
+
+proc insetTotal(style: ComputedStyle): Vec2 =
+  vec2(
+    style.padding.left + style.padding.right + style.border * 2,
+    style.padding.top + style.padding.bottom + style.border * 2
+  )
+
+proc marginTotal(style: ComputedStyle): Vec2 =
+  vec2(style.margin.left + style.margin.right, style.margin.top + style.margin.bottom)
+
+proc measure(nodes: var seq[Node]; index: int) =
+  for child in nodes.children(index):
+    nodes.measure(child)
+  let style = nodes[index].style
+  let direction = style.direction
+  var mainSum, crossMax: float32
+  var count = 0
+  if nodes[index].text.len > 0:
+    mainSum += nodes[index].textSize.main(direction)
+    crossMax = max(crossMax, nodes[index].textSize.cross(direction))
+    inc count
+  for child in nodes.children(index):
+    let outer = nodes[child].measured + nodes[child].style.marginTotal
+    mainSum += outer.main(direction)
+    crossMax = max(crossMax, outer.cross(direction))
+    inc count
+  if count > 1:
+    mainSum += style.gap * float32(count - 1)
+  var measured = axes(mainSum, crossMax, direction) + style.insetTotal
+  if style.width > 0: measured.x = style.width
+  if style.height > 0: measured.y = style.height
+  nodes[index].measured = measured
+
+proc item(nodes: seq[Node]; child: int; parent: ComputedStyle): Item =
+  let direction = parent.direction
+  let style = nodes[child].style
+  let margin = style.margin
+  result = Item(
+    node: child,
+    main: nodes[child].measured.main(direction),
+    cross: nodes[child].measured.cross(direction),
+    align: if style.alignSelf == inherit: parent.align else: style.alignSelf,
+    grow: style.grow,
+    shrink: style.shrink
+  )
+  if direction == row:
+    result.marginMainStart = margin.left
+    result.marginMainEnd = margin.right
+    result.marginCrossStart = margin.top
+    result.marginCrossEnd = margin.bottom
+    result.explicitCross = style.height > 0
+  else:
+    result.marginMainStart = margin.top
+    result.marginMainEnd = margin.bottom
+    result.marginCrossStart = margin.left
+    result.marginCrossEnd = margin.right
+    result.explicitCross = style.width > 0
+
+proc textItem(node: Node): Item =
+  let direction = node.style.direction
+  let align = if node.style.align in {inherit, stretch}: Align.start else: node.style.align
+  Item(node: noNode, main: node.textSize.main(direction), cross: node.textSize.cross(direction), align: align, explicitCross: true)
+
+proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
+  nodes[index].position = position
+  nodes[index].size = size
+  let style = nodes[index].style
+  let direction = style.direction
+  let contentPosition = position + style.insetStart
+  let contentSize = max(size - style.insetTotal, vec2(0, 0))
+  let available = contentSize.main(direction)
+  let crossAvailable = contentSize.cross(direction)
+
+  var items: seq[Item]
+  if nodes[index].text.len > 0:
+    items.add nodes[index].textItem
+  for child in nodes.children(index):
+    items.add nodes.item(child, style)
+  if items.len == 0:
+    return
+
+  var used = style.gap * float32(items.len - 1)
+  var totalGrow, totalShrink: float32
+  for item in items:
+    used += item.main + item.marginMainStart + item.marginMainEnd
+    totalGrow += item.grow
+    totalShrink += item.shrink * item.main
+  var free = available - used
+  if free > 0 and totalGrow > 0:
+    for item in items.mitems:
+      item.main += free * item.grow / totalGrow
+    free = 0
+  elif free < 0 and totalShrink > 0:
+    for item in items.mitems:
+      item.main = max(0'f32, item.main + free * item.shrink * item.main / totalShrink)
+    free = 0
+  free = max(free, 0)
+
+  let count = items.len.float32
+  var lead, between: float32
+  case style.justify
+  of Justify.start: discard
+  of Justify.center: lead = free / 2
+  of Justify.finish: lead = free
+  of spaceBetween:
+    if items.len > 1: between = free / (count - 1)
+  of spaceAround:
+    between = free / count
+    lead = between / 2
+  of spaceEvenly:
+    between = free / (count + 1)
+    lead = between
+
+  var cursor = lead
+  for item in items:
+    var itemCross = item.cross
+    let crossMargins = item.marginCrossStart + item.marginCrossEnd
+    if item.align == stretch and not item.explicitCross:
+      itemCross = max(0'f32, crossAvailable - crossMargins)
+    let crossOffset =
+      case item.align
+      of Align.center: item.marginCrossStart + (crossAvailable - itemCross - crossMargins) / 2
+      of Align.finish: crossAvailable - itemCross - item.marginCrossEnd
+      else: item.marginCrossStart
+    let itemPosition = contentPosition + axes(cursor + item.marginMainStart, crossOffset, direction)
+    if item.node == noNode:
+      nodes[index].textPosition = itemPosition
+    else:
+      nodes.arrange(item.node, itemPosition, axes(item.main, itemCross, direction))
+    cursor += item.marginMainStart + item.main + item.marginMainEnd + style.gap + between
+
+proc layout*(nodes: var seq[Node]; size: Vec2) =
+  if nodes.len == 0:
+    return
+  nodes.measure(0)
+  nodes.arrange(0, vec2(0, 0), size)

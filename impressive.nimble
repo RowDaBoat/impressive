@@ -10,6 +10,7 @@ bin           = @["main"]
 requires "nim >= 2.0.0"
 requires "vmath"
 requires "chroma"
+requires "https://github.com/RowDaBoat/truetypenim"
 
 feature "opengl":
   requires "opengl"
