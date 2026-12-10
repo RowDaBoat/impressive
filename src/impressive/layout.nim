@@ -1,6 +1,7 @@
 import std/hashes
 import vmath
 import style
+import text
 
 type
   Node* = object
@@ -9,10 +10,13 @@ type
     firstChild*, lastChild*, next*: int
     text*: string
     classes*: seq[Class]
+    shape*: TextShape
+    lines*: seq[TextLine]
     textSize*: Vec2
     textPosition*: Vec2
     style*: ComputedStyle
     measured: Vec2
+    wraps: bool
     position*, size*: Vec2
 
   Item = object
@@ -26,8 +30,8 @@ type
 
 const noNode = -1
 
-proc newNode*(id: Hash; parent: int; text: string; classes: openArray[Class]; textSize: Vec2; style: ComputedStyle): Node =
-  Node(id: id, parent: parent, firstChild: noNode, lastChild: noNode, next: noNode, text: text, classes: @classes, textSize: textSize, style: style)
+proc newNode*(id: Hash; parent: int; text: string; classes: openArray[Class]; shape: TextShape; style: ComputedStyle): Node =
+  Node(id: id, parent: parent, firstChild: noNode, lastChild: noNode, next: noNode, text: text, classes: @classes, shape: shape, style: style)
 
 proc append*(nodes: var seq[Node]; node: Node): int =
   result = nodes.len
@@ -67,29 +71,6 @@ proc insetTotal(style: ComputedStyle): Vec2 =
 proc marginTotal(style: ComputedStyle): Vec2 =
   vec2(style.margin.left + style.margin.right, style.margin.top + style.margin.bottom)
 
-proc measure(nodes: var seq[Node]; index: int) =
-  for child in nodes.children(index):
-    nodes.measure(child)
-  let style = nodes[index].style
-  let direction = style.direction
-  var mainSum, crossMax: float32
-  var count = 0
-  if nodes[index].text.len > 0:
-    mainSum += nodes[index].textSize.main(direction)
-    crossMax = max(crossMax, nodes[index].textSize.cross(direction))
-    inc count
-  for child in nodes.children(index):
-    let outer = nodes[child].measured + nodes[child].style.marginTotal
-    mainSum += outer.main(direction)
-    crossMax = max(crossMax, outer.cross(direction))
-    inc count
-  if count > 1:
-    mainSum += style.gap * float32(count - 1)
-  var measured = axes(mainSum, crossMax, direction) + style.insetTotal
-  if style.width > 0: measured.x = style.width
-  if style.height > 0: measured.y = style.height
-  nodes[index].measured = measured
-
 proc item(nodes: seq[Node]; child: int; parent: ComputedStyle): Item =
   let direction = parent.direction
   let style = nodes[child].style
@@ -115,10 +96,77 @@ proc item(nodes: seq[Node]; child: int; parent: ComputedStyle): Item =
     result.marginCrossEnd = margin.right
     result.explicitCross = style.width > 0
 
+proc distribute(items: var seq[Item]; available, gap: float32): float32 =
+  if items.len == 0:
+    return available
+  var used = gap * float32(items.len - 1)
+  var totalGrow, totalShrink: float32
+  for item in items:
+    used += item.main + item.marginMainStart + item.marginMainEnd
+    totalGrow += item.grow
+    totalShrink += item.shrink * item.main
+  result = available - used
+  if result > 0 and totalGrow > 0:
+    for item in items.mitems:
+      item.main += result * item.grow / totalGrow
+    result = 0
+  elif result < 0 and totalShrink > 0:
+    for item in items.mitems:
+      item.main = max(0'f32, item.main + result * item.shrink * item.main / totalShrink)
+    result = 0
+  result = max(result, 0)
+
+proc shapeLines(nodes: var seq[Node]; index: int; width: float32) =
+  let style = nodes[index].style
+  let lines = nodes[index].shape.wrapLines(width, style.wrap, style.maxLines, style.ellipsis)
+  let size = nodes[index].shape.size(lines)
+  nodes[index].lines = lines
+  nodes[index].textSize = vec2(size.width, size.height)
+
 proc textItem(node: Node): Item =
   let direction = node.style.direction
   let align = if node.style.align in {inherit, stretch}: Align.start else: node.style.align
   Item(node: noNode, main: node.textSize.main(direction), cross: node.textSize.cross(direction), align: align, explicitCross: true)
+
+proc measure(nodes: var seq[Node]; index: int; available: float32) =
+  let style = nodes[index].style
+  let direction = style.direction
+  let limit = max((if style.width > 0: style.width else: available) - style.insetTotal.x, 0)
+  var wraps = false
+  if nodes[index].text.len > 0:
+    nodes.shapeLines(index, if style.wrap: limit else: Inf)
+    wraps = style.wrap
+  for child in nodes.children(index):
+    nodes.measure(child, limit - nodes[child].style.marginTotal.x)
+    wraps = wraps or nodes[child].wraps
+  nodes[index].wraps = wraps
+  if wraps and direction == row and limit < Inf:
+    var items: seq[Item]
+    for child in nodes.children(index):
+      items.add nodes.item(child, style)
+    if nodes[index].text.len > 0:
+      items.add nodes[index].textItem
+    discard items.distribute(limit, style.gap)
+    for item in items:
+      if item.node != noNode and nodes[item.node].wraps and item.main < nodes[item.node].measured.x:
+        nodes.measure(item.node, item.main)
+  var mainSum, crossMax: float32
+  var count = 0
+  if nodes[index].text.len > 0:
+    mainSum += nodes[index].textSize.main(direction)
+    crossMax = max(crossMax, nodes[index].textSize.cross(direction))
+    inc count
+  for child in nodes.children(index):
+    let outer = nodes[child].measured + nodes[child].style.marginTotal
+    mainSum += outer.main(direction)
+    crossMax = max(crossMax, outer.cross(direction))
+    inc count
+  if count > 1:
+    mainSum += style.gap * float32(count - 1)
+  var measured = axes(mainSum, crossMax, direction) + style.insetTotal
+  if style.width > 0: measured.x = style.width
+  if style.height > 0: measured.y = style.height
+  nodes[index].measured = measured
 
 proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
   nodes[index].position = position
@@ -132,28 +180,14 @@ proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
 
   var items: seq[Item]
   if nodes[index].text.len > 0:
+    nodes.shapeLines(index, contentSize.x)
     items.add nodes[index].textItem
   for child in nodes.children(index):
     items.add nodes.item(child, style)
   if items.len == 0:
     return
 
-  var used = style.gap * float32(items.len - 1)
-  var totalGrow, totalShrink: float32
-  for item in items:
-    used += item.main + item.marginMainStart + item.marginMainEnd
-    totalGrow += item.grow
-    totalShrink += item.shrink * item.main
-  var free = available - used
-  if free > 0 and totalGrow > 0:
-    for item in items.mitems:
-      item.main += free * item.grow / totalGrow
-    free = 0
-  elif free < 0 and totalShrink > 0:
-    for item in items.mitems:
-      item.main = max(0'f32, item.main + free * item.shrink * item.main / totalShrink)
-    free = 0
-  free = max(free, 0)
+  let free = items.distribute(available, style.gap)
 
   let count = items.len.float32
   var lead, between: float32
@@ -191,5 +225,5 @@ proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
 proc layout*(nodes: var seq[Node]; size: Vec2) =
   if nodes.len == 0:
     return
-  nodes.measure(0)
+  nodes.measure(0, size.x)
   nodes.arrange(0, vec2(0, 0), size)

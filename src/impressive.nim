@@ -107,18 +107,11 @@ proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   if style.border > 0 and style.borderColor.a > 0:
     ui.drawList.addQuad(position * ui.scale, size * ui.scale, white, white, style.borderColor, radii * ui.scale, atlasTexture, style.border * ui.scale)
 
-proc textSize(ui: Ui; text: string; style: ComputedStyle): Vec2 =
-  if not ui.atlas.hasFonts:
-    return vec2(0, 0)
-  let metrics = ui.atlas.lineMetrics(style.font, style.fontSize)
-  vec2(ui.atlas.measure(style.font, text, style.fontSize), metrics.ascent - metrics.descent)
+proc shape(ui: Ui; text: string; style: ComputedStyle): TextShape =
+  if text.len > 0 and ui.atlas.hasFonts:
+    result = ui.atlas.shape(style.font, text, style.fontSize)
 
-proc drawText(ui: var Ui; position: Vec2; text: string; style: ComputedStyle) =
-  if not ui.atlas.hasFonts:
-    return
-  let pixelSize = style.fontSize * ui.scale
-  let metrics = ui.atlas.lineMetrics(style.font, pixelSize)
-  var pen = position * ui.scale + vec2(0, metrics.ascent)
+proc drawRun(ui: var Ui; pen: var Vec2; text: string; style: ComputedStyle; pixelSize: float32) =
   var previous = Rune(0)
   for rune in text.runes:
     if previous.int32 != 0:
@@ -131,6 +124,21 @@ proc drawText(ui: var Ui; position: Vec2; text: string; style: ComputedStyle) =
       ui.drawList.addQuad(origin, glyph.size, glyph.uv0, glyph.uv1, style.textColor, vec4(0, 0, 0, 0), atlasTexture)
     pen.x += glyph.advance
     previous = rune
+
+proc drawText(ui: var Ui; position: Vec2; node: Node) =
+  if not ui.atlas.hasFonts:
+    return
+  let style = node.style
+  let pixelSize = style.fontSize * ui.scale
+  let metrics = ui.atlas.lineMetrics(style.font, pixelSize)
+  for index, line in node.lines:
+    let top = position.y + node.shape.lineAdvance * index.float32
+    var pen = vec2(position.x * ui.scale, top * ui.scale + metrics.ascent)
+    let first = node.shape.offsets[line.first]
+    let last = node.shape.offsets[line.last]
+    ui.drawRun(pen, node.text[first ..< last], style, pixelSize)
+    if line.ellipsis:
+      ui.drawRun(pen, node.shape.ellipsis, style, pixelSize)
 
 proc contains(position, size, point: Vec2): bool =
   point.x >= position.x and point.y >= position.y and
@@ -174,8 +182,7 @@ proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: 
     ui.activeId = 0
   let parent = ui.stack[^1]
   let computed = compute(ui.theme, class, ui.nodes[parent].classes, style, result.hovered, result.pressed)
-  let textSize = if text.len > 0: ui.textSize(text, computed) else: vec2(0, 0)
-  result.node = ui.nodes.append newNode(id, parent, text, class, textSize, computed)
+  result.node = ui.nodes.append newNode(id, parent, text, class, ui.shape(text, computed), computed)
   ui.stack.add result.node
   ui.scopes.add id
 
@@ -270,7 +277,7 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.drawList.clear()
   ui.nodes.setLen(0)
   ui.stack.setLen(0)
-  ui.stack.add ui.nodes.append newNode(0, -1, "", [], vec2(0, 0), ComputedStyle())
+  ui.stack.add ui.nodes.append newNode(0, -1, "", [], TextShape(), ComputedStyle())
   ui.scopes.setLen(0)
   ui.scopes.add 0
   ui.used.clear()
@@ -289,7 +296,7 @@ proc endFrame*(ui: var Ui): DrawList =
     ui.drawList.clip = clip.scaled(ui.scale)
     ui.drawBox(node.position, node.size, node.style)
     if node.text.len > 0:
-      ui.drawText(node.textPosition, node.text, node.style)
+      ui.drawText(node.textPosition, node)
   if ui.atlas.dirty:
     ui.drawList.textureUpdates.add TextureUpdate(
       texture: atlasTexture,

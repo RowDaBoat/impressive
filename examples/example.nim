@@ -34,6 +34,8 @@ const
   danger = class("danger")
   viewport = class("viewport")
   item = class("item")
+  paragraph = class("paragraph")
+  narrow = class("narrow")
 
 let
   pageColor = color(0.07, 0.07, 0.09)
@@ -73,6 +75,8 @@ let theme = newTheme([
   rule(bar, [height 10, radius 3, background trackColor]),
   rule(viewport, [width 150, height 96, direction column, gap 6, padding 6, background trackColor, radius 6, border 1, borderColor edgeColor]),
   rule(viewport > viewport, [width 110, height 60, margin(0, 20), background edgeColor, overflow Overflow.hidden]),
+  rule(paragraph, [font sans, fontSize 14, textColor mutedColor]),
+  rule(narrow, [width 180, direction column, padding 8, background trackColor, radius 6, overflow Overflow.hidden]),
   rule(item, [width 190, height 24, padding(0, 8), align Align.center, radius 4, background accentColor, fontSize 12]),
 
   rule(buttonClass, [padding(10, 18), radius 8, font sans, fontSize 16, textColor white]),
@@ -165,6 +169,33 @@ proc overflowDemo(ui: var Ui; state: var State) =
           if ui.button("half hidden", [primary]).clicked:
             inc state.clicks
 
+const lorem = "Impressive wraps text at word boundaries, breaks words longer than the line, and clamps to a number of lines with an ellipsis."
+
+proc textDemo(ui: var Ui) =
+  ui.section("Text"):
+    ui.box([group], [gap 12, align Align.start]):
+      ui.box([stack]):
+        ui.text("wrap", [label])
+        ui.box([narrow]):
+          ui.text(lorem, [paragraph], [wrap true])
+      ui.box([stack]):
+        ui.text("maxLines 2", [label])
+        ui.box([narrow]):
+          ui.text(lorem, [paragraph], [wrap true, maxLines 2])
+      ui.box([stack]):
+        ui.text("single line", [label])
+        ui.box([narrow]):
+          ui.text(lorem, [paragraph])
+      ui.box([stack]):
+        ui.text("long word", [label])
+        ui.box([narrow]):
+          ui.text("Supercalifragilisticexpialidocious_and_then_some_more", [paragraph], [wrap true])
+      ui.box([stack]):
+        ui.text("shrinking row", [label])
+        ui.box([group], [width 260, gap 8, align Align.start]):
+          ui.box([chip], [width 20, height 20, radius 4, background accentColor]): discard
+          ui.text(lorem, [paragraph], [wrap true, shrink 1])
+
 proc buttons(ui: var Ui; state: var State) =
   ui.section("Buttons"):
     ui.box([group], [gap 12, align Align.center]):
@@ -191,6 +222,8 @@ proc showcase(ui: var Ui; state: var State) =
       ui.buttons(state)
     ui.box([group]):
       ui.overflowDemo(state)
+    ui.box([group]):
+      ui.textDemo()
 
 if not init():
   quit "Failed to initialize GLFW"
@@ -200,7 +233,7 @@ windowHint(CONTEXT_VERSION_MINOR, 3)
 windowHint(OPENGL_PROFILE, OPENGL_CORE_PROFILE)
 windowHint(OPENGL_FORWARD_COMPAT, TRUE)
 
-let window = createWindow(1200, 1040, "Impressive", nil, nil)
+let window = createWindow(1200, 1240, "Impressive", nil, nil)
 window.makeContextCurrent()
 loadExtensions()
 

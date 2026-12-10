@@ -27,6 +27,7 @@ type
     background, width, height, radius, textColor, font, fontSize,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
+    wrap, maxLines, ellipsis,
     hover, active, focus, disabled
 
   Property* = object
@@ -50,6 +51,10 @@ type
       align*: Align
     of PropertyKind.overflow:
       overflow*: Overflow
+    of PropertyKind.wrap, PropertyKind.ellipsis:
+      enabled*: bool
+    of PropertyKind.maxLines:
+      count*: int
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled:
       properties*: seq[Property]
 
@@ -71,6 +76,9 @@ type
     grow*: float32
     shrink*: float32
     overflow*: Overflow = visible
+    wrap*: bool
+    maxLines*: int
+    ellipsis*: bool = true
 
 proc `==`*(a, b: Class): bool {.borrow.}
 proc hash*(class: Class): Hash {.borrow.}
@@ -158,6 +166,15 @@ proc shrink*(factor: float32): Property =
 proc overflow*(overflow: Overflow): Property =
   Property(kind: PropertyKind.overflow, overflow: overflow)
 
+proc wrap*(enabled: bool): Property =
+  Property(kind: PropertyKind.wrap, enabled: enabled)
+
+proc maxLines*(count: int): Property =
+  Property(kind: PropertyKind.maxLines, count: count)
+
+proc ellipsis*(enabled: bool): Property =
+  Property(kind: PropertyKind.ellipsis, enabled: enabled)
+
 proc hover*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.hover, properties: @properties)
 
@@ -192,6 +209,9 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.grow: computed.grow = property.length
     of PropertyKind.shrink: computed.shrink = property.length
     of PropertyKind.overflow: computed.overflow = property.overflow
+    of PropertyKind.wrap: computed.wrap = property.enabled
+    of PropertyKind.maxLines: computed.maxLines = property.count
+    of PropertyKind.ellipsis: computed.ellipsis = property.enabled
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled: discard
 
 proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =

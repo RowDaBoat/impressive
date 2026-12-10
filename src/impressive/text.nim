@@ -9,6 +9,7 @@ const
   atlasSize* = 1024
   glyphPadding = 1
   bakedRunes = 32 .. 126
+  ellipsisRune = 0x2026
 
 type
   FontId* = distinct Hash
@@ -51,6 +52,23 @@ type
 
   LineMetrics* = object
     ascent*, descent*, lineGap*: float32
+
+  RuneKind* = enum
+    letter, space, newline
+
+  TextShape* = object
+    offsets*: seq[int]
+    positions*: seq[float32]
+    kinds*: seq[RuneKind]
+    height*: float32
+    lineAdvance*: float32
+    ellipsis*: string
+    ellipsisWidth*: float32
+
+  TextLine* = object
+    first*, last*: int
+    width*: float32
+    ellipsis*: bool
 
 proc `==`*(a, b: FontId): bool {.borrow.}
 proc hash*(id: FontId): Hash {.borrow.}
@@ -135,6 +153,8 @@ proc prepare*(atlas: Atlas; scale: float32) =
     for sizeIndex in 0 ..< font.sizes.len:
       for codepoint in bakedRunes:
         discard atlas.bake(font, codepoint.int32, sizeIndex)
+      if findGlyphIndex(addr font.info, ellipsisRune) != 0:
+        discard atlas.bake(font, ellipsisRune, sizeIndex)
 
 proc sizeIndexFor(font: LoadedFont; size: float32): int =
   for index, baked in font.sizes:
@@ -180,3 +200,95 @@ proc glyph*(atlas: Atlas; id: FontId; rune: Rune; size: float32): Glyph =
     advance: font.advance(rune, size * atlas.scale),
     exact: ratio == 1
   )
+
+proc ellipsisFor*(atlas: Atlas; id: FontId): string =
+  if findGlyphIndex(addr atlas.font(id).info, ellipsisRune) != 0: "\u2026" else: "..."
+
+proc shape*(atlas: Atlas; id: FontId; text: string; size: float32): TextShape =
+  let metrics = atlas.lineMetrics(id, size)
+  result.height = metrics.ascent - metrics.descent
+  result.lineAdvance = result.height + metrics.lineGap
+  result.ellipsis = atlas.ellipsisFor(id)
+  result.ellipsisWidth = atlas.measure(id, result.ellipsis, size)
+  let font = atlas.font(id)
+  var x: float32
+  var previous = Rune(0)
+  var offset = 0
+  for rune in text.runes:
+    if previous.int32 != 0:
+      x += atlas.kerning(id, previous, rune, size)
+    result.offsets.add offset
+    result.positions.add x
+    result.kinds.add(if rune == Rune(10): newline elif rune.isWhiteSpace: space else: letter)
+    x += font.advance(rune, size)
+    offset += rune.size
+    previous = rune
+  result.offsets.add offset
+  result.positions.add x
+
+proc width*(shape: TextShape): float32 =
+  if shape.positions.len > 0: shape.positions[^1] else: 0
+
+proc span(shape: TextShape; first, last: int): float32 =
+  shape.positions[last] - shape.positions[first]
+
+proc trimEnd(shape: TextShape; first, last: int): int =
+  result = last
+  while result > first and shape.kinds[result - 1] == space:
+    dec result
+
+proc truncate(shape: TextShape; line: var TextLine; width: float32) =
+  var last = line.last
+  while last > line.first and shape.span(line.first, last) + shape.ellipsisWidth > width:
+    dec last
+  last = shape.trimEnd(line.first, last)
+  if shape.ellipsisWidth <= width:
+    line.last = last
+    line.ellipsis = true
+  else:
+    line.last = line.first
+  line.width = shape.span(line.first, line.last) + (if line.ellipsis: shape.ellipsisWidth else: 0)
+
+proc wrapLines*(shape: TextShape; width: float32; wrap: bool; maxLines: int; ellipsis: bool): seq[TextLine] =
+  let count = shape.kinds.len
+  var start = 0
+  while true:
+    var stop = start
+    while stop < count and shape.kinds[stop] != newline:
+      inc stop
+    var last = stop
+    var next = stop + 1
+    if wrap:
+      var breakAt = -1
+      var index = start
+      while index < stop:
+        if shape.kinds[index] == space:
+          breakAt = index
+        elif shape.span(start, index + 1) > width and index > start:
+          if breakAt > start:
+            last = breakAt
+            next = breakAt
+          else:
+            last = index
+            next = index
+          break
+        inc index
+    last = shape.trimEnd(start, last)
+    var line = TextLine(first: start, last: last, width: shape.span(start, last))
+    if wrap:
+      while next < count and shape.kinds[next] == space:
+        inc next
+    let more = next < count or (next == count and stop < count)
+    let clamped = maxLines > 0 and result.len + 1 == maxLines and more
+    if ellipsis and (clamped or (not wrap and line.width > width)):
+      shape.truncate(line, width)
+    result.add line
+    if clamped or not more:
+      break
+    start = next
+
+proc size*(shape: TextShape; lines: openArray[TextLine]): tuple[width, height: float32] =
+  for line in lines:
+    result.width = max(result.width, line.width)
+  if lines.len > 0:
+    result.height = shape.height + shape.lineAdvance * float32(lines.len - 1)

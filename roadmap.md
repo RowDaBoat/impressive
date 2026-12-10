@@ -21,9 +21,9 @@
 - [x] Mouse hover, press and click
 - [x] ID stack and keyed scopes
 - [x] Clipping (scissor) and Overflow
-- [ ] Text wrapping
-- [ ] Text wrapping limited to N lines
-- [ ] Text ellipsis
+- [x] Text wrapping
+- [x] Wrapping limited to N lines
+- [x] Text ellipsis
 - [ ] Text Input
 - [ ] 9-Slices
 - [ ] Styled line renderer (bezier) with mouse interaction
@@ -52,7 +52,7 @@
 - [ ] Growing atlas
 
 ## Widgets
-- [ ] Icon button
+- [ ] Buttons
 - [ ] Scrollbars
 - [ ] ClipBox
 - [ ] Image
