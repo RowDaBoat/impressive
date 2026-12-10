@@ -1,22 +1,16 @@
 import std/hashes
+import std/tables
 import vmath
 import chroma
 import impressive/drawlist
+import impressive/style
 
 export vmath
 export chroma
 export drawlist
+export style
 
 type
-  Radii* = object
-    topLeft*, topRight*, bottomRight*, bottomLeft*: float32
-
-  Style* = ref object
-    background*: Color = color(1, 1, 1, 1)
-    radius*: Radii
-    width*, height*: float32
-    hover*, active*, focus*, disabled*: Style
-
   MouseButton* = enum
     left, right, middle
 
@@ -45,11 +39,17 @@ type
     pressed: bool
     clicked: bool
 
+  Bounds = object
+    position: Vec2
+    size: Vec2
+
   Ui* = object
     size: Vec2
     scale: float32
     mouse: Mouse
     activeId: Id
+    previousBounds: Table[Id, Bounds]
+    currentBounds: Table[Id, Bounds]
     drawList: DrawList
 
 proc newImpressive*(): Ui =
@@ -67,13 +67,13 @@ proc clicked*(handle: Handle): bool =
 proc callSiteId*(file: string; line, column: int): Id =
   hash((file, line, column))
 
-proc boxSize(ui: Ui; style: Style): Vec2 =
+proc boxSize(ui: Ui; style: ComputedStyle): Vec2 =
   vec2(
     if style.width > 0: style.width else: ui.size.x,
     if style.height > 0: style.height else: ui.size.y
   )
 
-proc drawBox(ui: var Ui; position, size: Vec2; style: Style) =
+proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   let radius = style.radius
   let radii = vec4(radius.topLeft, radius.topRight, radius.bottomRight, radius.bottomLeft)
   ui.drawList.addBox(position * ui.scale, size * ui.scale, style.background, radii * ui.scale)
@@ -82,27 +82,35 @@ proc contains(position, size, point: Vec2): bool =
   point.x >= position.x and point.y >= position.y and
     point.x < position.x + size.x and point.y < position.y + size.y
 
-proc box*(ui: var Ui; style: Style = nil) =
-  let style = if style.isNil: Style() else: style
-  ui.drawBox(vec2(0, 0), ui.boxSize(style), style)
+proc box*(ui: var Ui; style: openArray[Property] = []) =
+  let computed = compute(style)
+  ui.drawBox(vec2(0, 0), ui.boxSize(computed), computed)
 
-proc buttonAt*(ui: var Ui; id: Id; label: string; style: Style = nil): Handle {.discardable.} =
-  let style = if style.isNil: Style() else: style
+proc buttonAt*(ui: var Ui; id: Id; label: string; style: openArray[Property] = []): Handle {.discardable.} =
   let position = vec2(0, 0)
-  let size = ui.boxSize(style)
+  let bounds =
+    if id in ui.previousBounds: ui.previousBounds[id]
+    else: Bounds(position: position, size: ui.boxSize(compute(style)))
   result.id = id
-  result.hovered = contains(position, size, ui.mouse.position)
-  if ui.mouse.pressed and contains(position, size, ui.mouse.pressPosition):
+  result.hovered = contains(bounds.position, bounds.size, ui.mouse.position)
+  if ui.mouse.pressed and contains(bounds.position, bounds.size, ui.mouse.pressPosition):
     ui.activeId = id
   result.pressed = ui.activeId == id and ui.mouse.down
   if ui.mouse.released and ui.activeId == id:
     result.clicked = result.hovered
     ui.activeId = 0
-  ui.drawBox(position, size, style)
+  let computed = compute(style, result.hovered, result.pressed)
+  let size = ui.boxSize(computed)
+  ui.currentBounds[id] = Bounds(position: position, size: size)
+  ui.drawBox(position, size, computed)
 
-template button*(ui: var Ui; label: string; style: Style = nil): Handle =
+template button*(ui: var Ui; label: string; style: openArray[Property]): Handle =
   const site = instantiationInfo(-1, true)
   ui.buttonAt(callSiteId(site.filename, site.line, site.column), label, style)
+
+template button*(ui: var Ui; label: string): Handle =
+  const site = instantiationInfo(-1, true)
+  ui.buttonAt(callSiteId(site.filename, site.line, site.column), label)
 
 proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.size = size
@@ -127,6 +135,8 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
 proc endFrame*(ui: var Ui): DrawList =
   if ui.mouse.released:
     ui.activeId = 0
+  swap(ui.previousBounds, ui.currentBounds)
+  ui.currentBounds.clear()
   ui.drawList
 
 template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; body: untyped): DrawList =

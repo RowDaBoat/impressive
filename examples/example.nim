@@ -5,13 +5,13 @@ import impressive/renderers/gl
 import impressive/platforms/glfw
 
 proc counterButton(ui: var Ui; clicks: var int) =
-  let button = ui.button("Clicked " & $clicks & " times", style = Style(
-    background: color(0.2, 0.2, 0.25),
-    width: 200,
-    height: 80,
-    hover: Style(background: color(0.3, 0.3, 0.4)),
-    active: Style(background: color(0.15, 0.15, 0.2))
-  ))
+  let button = ui.button("Clicked " & $clicks & " times", [
+    background color(0.2, 0.2, 0.25),
+    width 200,
+    height 80,
+    hover [background color(0.3, 0.3, 0.4)],
+    active [background color(0.15, 0.15, 0.2)]
+  ])
 
   if button.clicked:
     inc clicks
