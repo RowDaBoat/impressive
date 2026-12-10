@@ -32,6 +32,8 @@ const
   bar = class("bar")
   primary = class("primary")
   danger = class("danger")
+  viewport = class("viewport")
+  item = class("item")
 
 let
   pageColor = color(0.07, 0.07, 0.09)
@@ -69,6 +71,9 @@ let theme = newTheme([
   rule(track > chip, [width 20, height 20, radius 4, background accentColor]),
   rule(track > marker, [width 18, radius 4, background dangerColor, height 20, alignSelf Align.center]),
   rule(bar, [height 10, radius 3, background trackColor]),
+  rule(viewport, [width 150, height 96, direction column, gap 6, padding 6, background trackColor, radius 6, border 1, borderColor edgeColor]),
+  rule(viewport > viewport, [width 110, height 60, margin(0, 20), background edgeColor, overflow Overflow.hidden]),
+  rule(item, [width 190, height 24, padding(0, 8), align Align.center, radius 4, background accentColor, fontSize 12]),
 
   rule(buttonClass, [padding(10, 18), radius 8, font sans, fontSize 16, textColor white]),
   rule(buttonClass and primary, [width 180, height 44, background accentColor, hover [background accentHover], active [background accentPressed, font mono]]),
@@ -142,6 +147,24 @@ proc growDemo(ui: var Ui) =
       for inset in [0'f32, 40, 80]:
         ui.box([bar], [margin(0, inset)]): discard
 
+proc overflowDemo(ui: var Ui; state: var State) =
+  ui.section("Overflow"):
+    ui.box([group], [gap 12]):
+      for value in Overflow:
+        ui.box([stack]):
+          ui.text($value, [label])
+          ui.box([viewport], [overflow value]):
+            for index in 1 .. 4:
+              ui.box("item " & $index, [item]): discard
+      ui.box([stack]):
+        ui.text("nested", [label])
+        ui.box([viewport], [overflow Overflow.hidden]):
+          ui.box([viewport]):
+            for index in 1 .. 3:
+              ui.box("nested " & $index, [item]): discard
+          if ui.button("half hidden", [primary]).clicked:
+            inc state.clicks
+
 proc buttons(ui: var Ui; state: var State) =
   ui.section("Buttons"):
     ui.box([group], [gap 12, align Align.center]):
@@ -166,6 +189,8 @@ proc showcase(ui: var Ui; state: var State) =
     ui.box([group]):
       ui.growDemo()
       ui.buttons(state)
+    ui.box([group]):
+      ui.overflowDemo(state)
 
 if not init():
   quit "Failed to initialize GLFW"
@@ -175,7 +200,7 @@ windowHint(CONTEXT_VERSION_MINOR, 3)
 windowHint(OPENGL_PROFILE, OPENGL_CORE_PROFILE)
 windowHint(OPENGL_FORWARD_COMPAT, TRUE)
 
-let window = createWindow(1200, 860, "Impressive", nil, nil)
+let window = createWindow(1200, 1040, "Impressive", nil, nil)
 window.makeContextCurrent()
 loadExtensions()
 

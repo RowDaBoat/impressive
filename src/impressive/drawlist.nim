@@ -11,6 +11,10 @@ type
     radii*: Vec4
     border*: float32
 
+  ClipRect* = object
+    position*: Vec2
+    size*: Vec2
+
   CommandKind* = enum
     draw
 
@@ -19,6 +23,7 @@ type
     indexOffset*: uint32
     indexCount*: uint32
     texture*: uint32
+    clip*: ClipRect
 
   TextureUpdate* = object
     texture*: uint32
@@ -30,6 +35,15 @@ type
     indices*: seq[uint32]
     commands*: seq[Command]
     textureUpdates*: seq[TextureUpdate]
+    clip*: ClipRect
+
+proc intersect*(a, b: ClipRect): ClipRect =
+  let low = max(a.position, b.position)
+  let high = min(a.position + a.size, b.position + b.size)
+  ClipRect(position: low, size: max(high - low, vec2(0, 0)))
+
+proc isEmpty*(clip: ClipRect): bool =
+  clip.size.x <= 0 or clip.size.y <= 0
 
 proc clear*(drawList: DrawList) =
   drawList.vertices.setLen(0)
@@ -40,10 +54,10 @@ proc clear*(drawList: DrawList) =
 proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32) =
   if drawList.commands.len > 0:
     let last = addr drawList.commands[^1]
-    if last.kind == draw and last.texture == texture and last.indexOffset + last.indexCount == indexOffset:
+    if last.kind == draw and last.texture == texture and last.clip == drawList.clip and last.indexOffset + last.indexCount == indexOffset:
       last.indexCount += indexCount
       return
-  drawList.commands.add Command(kind: draw, indexOffset: indexOffset, indexCount: indexCount, texture: texture)
+  drawList.commands.add Command(kind: draw, indexOffset: indexOffset, indexCount: indexCount, texture: texture, clip: drawList.clip)
 
 proc addQuad*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; radii: Vec4; texture: uint32; border = 0'f32) =
   let base = drawList.vertices.len.uint32

@@ -97,6 +97,7 @@ proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
   glUniform2f(renderer.viewport, framebufferSize.x.GLfloat, framebufferSize.y.GLfloat)
   glUniform1i(renderer.atlas, 0)
   glActiveTexture(GL_TEXTURE0)
+  glEnable(GL_SCISSOR_TEST)
   glBindVertexArray(renderer.vao)
   glBindBuffer(GL_ARRAY_BUFFER, renderer.vbo)
   glBufferData(GL_ARRAY_BUFFER, drawList.vertices.len * sizeof(Vertex), addr drawList.vertices[0], GL_STREAM_DRAW)
@@ -105,6 +106,10 @@ proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
   for command in drawList.commands:
     case command.kind
     of CommandKind.draw:
+      let low = floor(command.clip.position)
+      let high = ceil(command.clip.position + command.clip.size)
+      glScissor(low.x.GLint, (framebufferSize.y.float32 - high.y).GLint, (high.x - low.x).GLsizei, (high.y - low.y).GLsizei)
       glBindTexture(GL_TEXTURE_2D, renderer.textures.getOrDefault(command.texture))
       glDrawElements(GL_TRIANGLES, command.indexCount.GLsizei, GL_UNSIGNED_INT, cast[pointer](command.indexOffset.int * sizeof(uint32)))
+  glDisable(GL_SCISSOR_TEST)
   glBindVertexArray(0)

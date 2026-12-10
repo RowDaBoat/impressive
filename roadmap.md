@@ -20,7 +20,7 @@
 - [x] Button
 - [x] Mouse hover, press and click
 - [x] ID stack and keyed scopes
-- [ ] Clipping (scissor) and Overflow
+- [x] Clipping (scissor) and Overflow
 - [ ] Text wrapping
 - [ ] Text wrapping limited to N lines
 - [ ] Text ellipsis

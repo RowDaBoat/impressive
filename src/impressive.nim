@@ -50,6 +50,7 @@ type
   Bounds = object
     position: Vec2
     size: Vec2
+    clip: ClipRect
 
   Ui* = object
     size: Vec2
@@ -135,6 +136,16 @@ proc contains(position, size, point: Vec2): bool =
   point.x >= position.x and point.y >= position.y and
     point.x < position.x + size.x and point.y < position.y + size.y
 
+proc contains(bounds: Bounds; point: Vec2): bool =
+  contains(bounds.position, bounds.size, point) and contains(bounds.clip.position, bounds.clip.size, point)
+
+proc scaled(clip: ClipRect; scale: float32): ClipRect =
+  ClipRect(position: clip.position * scale, size: clip.size * scale)
+
+proc paddingBox(node: Node): ClipRect =
+  let border = vec2(node.style.border, node.style.border)
+  ClipRect(position: node.position + border, size: max(node.size - border * 2, vec2(0, 0)))
+
 proc scopedId(ui: var Ui; site: Id): Id =
   result = hash((ui.scopes[^1], site))
   let occurrence = ui.used.getOrDefault(result, 0)
@@ -154,8 +165,8 @@ proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: 
   result.id = id
   if id in ui.previousBounds:
     let bounds = ui.previousBounds[id]
-    result.hovered = contains(bounds.position, bounds.size, ui.mouse.position)
-    if ui.mouse.pressed and contains(bounds.position, bounds.size, ui.mouse.pressPosition):
+    result.hovered = bounds.contains(ui.mouse.position)
+    if ui.mouse.pressed and bounds.contains(ui.mouse.pressPosition):
       ui.activeId = id
   result.pressed = ui.activeId == id and ui.mouse.down
   if ui.mouse.released and ui.activeId == id:
@@ -266,9 +277,16 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
 
 proc endFrame*(ui: var Ui): DrawList =
   ui.nodes.layout(ui.size)
+  var clips = newSeq[ClipRect](ui.nodes.len)
+  clips[0] = ClipRect(position: vec2(0, 0), size: ui.size)
   for index in 1 ..< ui.nodes.len:
     let node = ui.nodes[index]
-    ui.currentBounds[node.id] = Bounds(position: node.position, size: node.size)
+    let clip = clips[node.parent]
+    clips[index] = if node.style.overflow == hidden: clip.intersect(node.paddingBox) else: clip
+    ui.currentBounds[node.id] = Bounds(position: node.position, size: node.size, clip: clip)
+    if clip.isEmpty:
+      continue
+    ui.drawList.clip = clip.scaled(ui.scale)
     ui.drawBox(node.position, node.size, node.style)
     if node.text.len > 0:
       ui.drawText(node.textPosition, node.text, node.style)

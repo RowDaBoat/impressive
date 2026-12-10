@@ -20,10 +20,13 @@ type
   Align* = enum
     inherit, start, center, finish, stretch
 
+  Overflow* = enum
+    visible, hidden
+
   PropertyKind* {.pure.} = enum
     background, width, height, radius, textColor, font, fontSize,
     padding, margin, border, borderColor,
-    direction, justify, align, alignSelf, gap, grow, shrink,
+    direction, justify, align, alignSelf, gap, grow, shrink, overflow,
     hover, active, focus, disabled
 
   Property* = object
@@ -45,6 +48,8 @@ type
       justify*: Justify
     of PropertyKind.align, PropertyKind.alignSelf:
       align*: Align
+    of PropertyKind.overflow:
+      overflow*: Overflow
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled:
       properties*: seq[Property]
 
@@ -65,6 +70,7 @@ type
     gap*: float32
     grow*: float32
     shrink*: float32
+    overflow*: Overflow = visible
 
 proc `==`*(a, b: Class): bool {.borrow.}
 proc hash*(class: Class): Hash {.borrow.}
@@ -149,6 +155,9 @@ proc grow*(factor: float32): Property =
 proc shrink*(factor: float32): Property =
   Property(kind: PropertyKind.shrink, length: factor)
 
+proc overflow*(overflow: Overflow): Property =
+  Property(kind: PropertyKind.overflow, overflow: overflow)
+
 proc hover*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.hover, properties: @properties)
 
@@ -182,6 +191,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.gap: computed.gap = property.length
     of PropertyKind.grow: computed.grow = property.length
     of PropertyKind.shrink: computed.shrink = property.length
+    of PropertyKind.overflow: computed.overflow = property.overflow
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled: discard
 
 proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =
