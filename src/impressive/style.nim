@@ -42,7 +42,7 @@ type
     background, backgroundImage, width, height, radius, textColor, font, fontSize,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, layer,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, layer, disable,
     hover, active, focus, disabled
 
   Property* = object
@@ -68,7 +68,7 @@ type
       overflow*: Overflow
     of PropertyKind.backgroundImage:
       backgroundImage*: BackgroundImage
-    of PropertyKind.wrap, PropertyKind.ellipsis:
+    of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.layer:
       count*: int
@@ -103,6 +103,7 @@ type
     strokeWidth*: float32 = 1
     dash*: Dash
     layer*: int
+    disabled*: bool
 
 proc `==`*(a, b: Class): bool {.borrow.}
 proc hash*(class: Class): Hash {.borrow.}
@@ -211,6 +212,9 @@ proc maxLines*(count: int): Property =
 proc ellipsis*(enabled: bool): Property =
   Property(kind: PropertyKind.ellipsis, enabled: enabled)
 
+proc disabled*(enabled: bool): Property =
+  Property(kind: PropertyKind.disable, enabled: enabled)
+
 proc layer*(order: int): Property =
   Property(kind: PropertyKind.layer, count: order)
 
@@ -265,6 +269,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.strokeWidth: computed.strokeWidth = property.length
     of PropertyKind.dash: computed.dash = property.dash
     of PropertyKind.layer: computed.layer = property.count
+    of PropertyKind.disable: computed.disabled = property.enabled
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled: discard
 
 proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =
@@ -272,10 +277,12 @@ proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; k
     if property.kind == kind:
       computed.apply(property.properties)
 
-proc compute*(properties: openArray[Property]; hovered = false; pressed = false): ComputedStyle =
+proc compute*(properties: openArray[Property]; hovered = false; pressed = false; disabled = false): ComputedStyle =
   result = ComputedStyle()
   result.apply(properties)
   if hovered:
     result.applyState(properties, PropertyKind.hover)
   if pressed:
     result.applyState(properties, PropertyKind.active)
+  if disabled:
+    result.applyState(properties, PropertyKind.disabled)

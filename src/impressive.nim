@@ -285,8 +285,12 @@ proc popScope*(ui: var Ui) =
   if ui.scopes.len > 1:
     ui.scopes.setLen(ui.scopes.len - 1)
 
-proc interact(ui: var Ui; id: Id): Handle =
+proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
   result.id = id
+
+  if disabled:
+    return
+
   result.hovered = id in ui.hoverChain
   result.pressed = ui.activeId == id and ui.mouse.down
 
@@ -295,11 +299,26 @@ proc interact(ui: var Ui; id: Id): Handle =
     ui.activeId = 0
 
 
+proc computeStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[Class]; style: openArray[Property]): ComputedStyle =
+  let inherited = ui.nodes[ui.stack[^1]].style.disabled
+  result = compute(ui.theme, class, parentClasses, style, handle.hovered, handle.pressed, inherited)
+
+  if inherited:
+    result.disabled = true
+    return
+
+  if not result.disabled:
+    return
+
+  handle = Handle(id: handle.id)
+  result = compute(ui.theme, class, parentClasses, style, disabled = true)
+
+
 proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
   let id = ui.scopedId(site)
-  result = ui.interact(id)
   let parent = ui.stack[^1]
-  let computed = compute(ui.theme, class, ui.nodes[parent].classes, style, result.hovered, result.pressed)
+  result = ui.interact(id, ui.nodes[parent].style.disabled)
+  let computed = ui.computeStyle(result, class, ui.nodes[parent].classes, style)
   result.node = ui.nodes.append newNode(id, parent, text, class, ui.shape(text, computed), computed)
   ui.stack.add result.node
   ui.scopes.add id
@@ -345,9 +364,9 @@ template keyed*(ui: var Ui; key: typed; body: untyped) =
 
 proc lineAt*(ui: var Ui; site: Id; knots: openArray[Knot]; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
   let id = ui.scopedId(site)
-  result = ui.interact(id)
   let parent = ui.stack[^1]
-  let computed = compute(ui.theme, class, ui.nodes[parent].classes, style, result.hovered, result.pressed)
+  result = ui.interact(id, ui.nodes[parent].style.disabled)
+  let computed = ui.computeStyle(result, class, ui.nodes[parent].classes, style)
   var node = newNode(id, parent, "", class, TextShape(), computed)
   node.kind = lineNode
   node.knots = @knots
@@ -363,11 +382,11 @@ proc anchorId(ui: Ui; anchor: Anchor; parent: int): Id =
 
 proc overlayAt*(ui: var Ui; site: Id; placement: Placement; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
   let id = ui.scopedId(site)
-  result = ui.interact(id)
   let parent = ui.stack[^1]
+  result = ui.interact(id, ui.nodes[parent].style.disabled)
+  let computed = ui.computeStyle(result, class, [], style)
   let outside = id notin ui.pressChain and ui.anchorId(placement.target, parent) notin ui.pressChain
-  result.dismissed = ui.mouse.pressed and outside
-  let computed = compute(ui.theme, class, [], style, result.hovered, result.pressed)
+  result.dismissed = ui.mouse.pressed and outside and not computed.disabled
   var node = newNode(id, parent, "", class, TextShape(), computed)
   node.kind = overlayNode
   node.placement = placement
@@ -566,7 +585,9 @@ proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
 proc drawNode(ui: var Ui; index: int) =
   let node = ui.nodes[index]
   let clip = ui.currentBounds[node.id].clip
-  ui.currentOrder.add node.id
+
+  if not node.style.disabled:
+    ui.currentOrder.add node.id
 
   if node.kind == lineNode:
     ui.drawLine(node, clip)

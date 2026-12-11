@@ -77,7 +77,8 @@ proc compute*(
   classes, parentClasses: openArray[Class];
   inline: openArray[Property];
   hovered = false;
-  pressed = false
+  pressed = false;
+  disabled = false
 ): ComputedStyle =
   result = ComputedStyle()
   for rule in builtinRules:
@@ -94,6 +95,8 @@ proc compute*(
         entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.hover)
       if pressed and rule.properties.hasState(PropertyKind.active):
         entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.active)
+      if disabled and rule.properties.hasState(PropertyKind.disabled):
+        entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.disabled)
     entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
     for entry in entries:
       let properties = theme.rules[entry.rule].properties
@@ -106,3 +109,5 @@ proc compute*(
     result.applyState(inline, PropertyKind.hover)
   if pressed:
     result.applyState(inline, PropertyKind.active)
+  if disabled:
+    result.applyState(inline, PropertyKind.disabled)

@@ -24,11 +24,11 @@
 - [x] Text wrapping
 - [x] Wrapping limited to N lines
 - [x] Text ellipsis
-- [ ] Text Input
 - [x] 9-Slices
 - [x] Styled line renderer (bezier) with mouse interaction
 - [x] Layers and z-order for overlays (popups, menus, tooltips, dropdowns)
-- [ ] Disabled state for a whole subtree
+- [x] Disabled state for a whole subtree
+- [ ] Text Input
 
 ## Input
 - [ ] Keyboard: key down, pressed and released, full key set

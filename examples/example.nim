@@ -130,7 +130,7 @@ let theme = newTheme([
 
   rule(canvas, [width 640, height 360, padding 24, gap 120, align Align.center, background trackColor, radius 8]),
   rule(node, [width 120, height 64, justify Justify.center, align Align.center, background panelColor, radius 8, border 1, borderColor edgeColor]),
-  rule(wire, [stroke accentColor, strokeWidth 3, hover [stroke accentHover, strokeWidth 4], active [stroke dangerColor]]),
+  rule(wire, [stroke accentColor, strokeWidth 3, hover [stroke accentHover, strokeWidth 4], active [stroke dangerColor], disabled [stroke edgeColor]]),
   rule(guide, [stroke mutedColor, strokeWidth 1]),
   rule(dotted, [stroke mutedColor, strokeWidth 4, dash(length = 0, spacing = 8, roundness = 1)]),
   rule(dashed, [stroke accentColor, strokeWidth 3, dash(length = 12, spacing = 6, roundness = 0)]),
@@ -141,14 +141,14 @@ let theme = newTheme([
   rule(tip, [layer 1, padding(4, 8), radius 4, background edgeColor]),
 
   rule(buttonClass, [padding(10, 18), radius 8, font sans, fontSize 16, textColor white]),
-  rule(buttonClass and combo, [width 160, padding(8, 12), radius 6, fontSize 14, background panelColor, border 1, borderColor edgeColor, hover [borderColor accentColor]]),
+  rule(buttonClass and combo, [width 160, padding(8, 12), radius 6, fontSize 14, background panelColor, border 1, borderColor edgeColor, hover [borderColor accentColor], disabled [textColor mutedColor, background trackColor]]),
   rule(buttonClass and option, [padding(6, 10), radius 4, fontSize 14, hover [background accentColor]]),
   rule(buttonClass and help, [width 32, height 32, padding 0, justify Justify.center, align Align.center, radius 16, background trackColor, hover [background accentColor]]),
-  rule(buttonClass and primary, [width 180, height 44, background accentColor, hover [background accentHover], active [background accentPressed, font mono]]),
+  rule(buttonClass and primary, [width 180, height 44, background accentColor, hover [background accentHover], active [background accentPressed, font mono], disabled [background trackColor, textColor mutedColor]]),
   rule(tabs, [gap 4, padding 4, radius 10, background panelColor, border 1, borderColor edgeColor]),
   rule(buttonClass and tabButton, [padding(8, 14), radius 6, fontSize 14, textColor mutedColor, hover [background trackColor, textColor white]]),
   rule(buttonClass and tabButton and selected, [background accentColor, textColor white, hover [background accentHover]]),
-  rule(buttonClass and danger, [border 2, borderColor dangerColor, textColor dangerColor, hover [background dangerColor, textColor white]]),
+  rule(buttonClass and danger, [border 2, borderColor dangerColor, textColor dangerColor, hover [background dangerColor, textColor white], disabled [borderColor edgeColor, textColor mutedColor]]),
 ])
 
 type
@@ -164,6 +164,7 @@ type
     slicesTab = "9-slices"
     linesTab = "Lines"
     overlaysTab = "Overlays"
+    disabledTab = "Disabled"
 
   Choice = object
     selected: int
@@ -175,6 +176,8 @@ type
     tab: Tab
     top: Choice
     bottom: Choice
+    locked: bool
+    lockedChoice: Choice
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
@@ -395,6 +398,41 @@ proc overlayDemo(ui: var Ui; state: var State) =
       ui.text("flips above near the window edge", [caption])
 
 
+proc lockLabel(state: State): string =
+  if state.locked:
+    return "Enable"
+
+  "Disable"
+
+
+proc disabledDemo(ui: var Ui; state: var State) =
+  ui.section("Disabled"):
+    if ui.button(state.lockLabel, [primary]).clicked:
+      state.locked = not state.locked
+
+    ui.box([group], [align Align.center, disabled state.locked]):
+      if ui.button("Clicked " & $state.clicks & " times", [primary]).clicked:
+        inc state.clicks
+
+      if ui.button("Reset", [danger], [disabled state.clicks == 0]).clicked:
+        state.clicks = 0
+
+      ui.keyed("locked"):
+        ui.dropdown(state.lockedChoice)
+
+    ui.box([canvas], [height 160, padding 16, disabled state.locked]):
+      let source = ui.box("Source", [node]): discard
+      let target = ui.box("Target", [node]): discard
+
+      let link = ui.line([
+        knot(right(source), after = right(source, vec2(60, 0))),
+        knot(left(target), before = left(target, vec2(-60, 0)))
+      ], [wire])
+
+      if link.clicked:
+        inc state.clicks
+
+
 proc tabClasses(tab: Tab; state: State): seq[Class] =
   result = @[tabButton]
 
@@ -425,6 +463,7 @@ proc tabContent(ui: var Ui; state: var State) =
   of slicesTab: ui.sliceDemo()
   of linesTab: ui.lineDemo(state)
   of overlaysTab: ui.overlayDemo(state)
+  of disabledTab: ui.disabledDemo(state)
 
 
 proc showcase(ui: var Ui; state: var State) =
