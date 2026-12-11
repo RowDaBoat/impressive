@@ -26,6 +26,16 @@ Answers must be technical and honest.
 - Full words for variable names (no abbreviations).
 - Functions should do one thing.
 - Commit messages: brief, intention-focused.
+- Style rules should be broken down, using one line per property.
+  ```
+  rule(buttonClass and tabButton and selected, [
+    background accentColor,
+    textColor white,
+    hover [
+      background accentHover
+    ]
+  ]),
+  ```
 
 
 ## Markdown style

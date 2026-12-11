@@ -103,59 +103,364 @@ let
   white = color(1, 1, 1)
 
 let theme = newTheme([
-  rule(page, [grow 1, direction column, gap 16, padding 20, background pageColor]),
-  rule(header, [align Align.finish, gap 12]),
-  rule(title, [font sans, fontSize 32]),
-  rule(subtitle, [font karla, fontSize 18, textColor mutedColor]),
-  rule(group, [gap 16]),
-  rule(stack, [direction column, gap 4]),
+  rule(page, [
+    grow 1,
+    direction column,
+    gap 16,
+    padding 20,
+    background pageColor
+  ]),
+  rule(header, [
+    align Align.finish,
+    gap 12
+  ]),
+  rule(title, [
+    font sans,
+    fontSize 32
+  ]),
+  rule(subtitle, [
+    font karla,
+    fontSize 18,
+    textColor mutedColor
+  ]),
+  rule(group, [
+    gap 16
+  ]),
+  rule(stack, [
+    direction column,
+    gap 4
+  ]),
 
-  rule(card, [grow 1, direction column, gap 10, padding 14, radius 10, background panelColor, border 1, borderColor edgeColor]),
-  rule(card > cardTitle, [font sans, fontSize 14, textColor mutedColor]),
-  rule(label, [font mono, fontSize 12, textColor mutedColor, width 110]),
-  rule(caption, [font mono, fontSize 12, textColor mutedColor]),
-  rule(sample, [textColor accentColor, font sans]),
+  rule(card, [
+    grow 1,
+    direction column,
+    gap 10,
+    padding 14,
+    radius 10,
+    background panelColor,
+    border 1,
+    borderColor edgeColor
+  ]),
+  rule(card > cardTitle, [
+    font sans,
+    fontSize 14,
+    textColor mutedColor
+  ]),
+  rule(label, [
+    font mono,
+    fontSize 12,
+    textColor mutedColor,
+    width 110
+  ]),
+  rule(caption, [
+    font mono,
+    fontSize 12,
+    textColor mutedColor
+  ]),
+  rule(sample, [
+    textColor accentColor,
+    font sans
+  ]),
 
-  rule(swatch, [width 80, height 56, background trackColor, justify Justify.center, align Align.center, fontSize 12]),
-  rule(swatch and outline, [background color(0, 0, 0, 0), border 2, borderColor accentColor, radius 10]),
-  rule(swatch and filled, [background dangerColor, border 3, borderColor white, radius 28]),
-  rule(nest, [padding 8, radius 6, background trackColor]),
-  rule(nest > nest, [margin 8, background edgeColor]),
+  rule(swatch, [
+    width 80,
+    height 56,
+    background trackColor,
+    justify Justify.center,
+    align Align.center,
+    fontSize 12
+  ]),
+  rule(swatch and outline, [
+    background color(0, 0, 0, 0),
+    border 2,
+    borderColor accentColor,
+    radius 10
+  ]),
+  rule(swatch and filled, [
+    background dangerColor,
+    border 3,
+    borderColor white,
+    radius 28
+  ]),
+  rule(nest, [
+    padding 8,
+    radius 6,
+    background trackColor
+  ]),
+  rule(nest > nest, [
+    margin 8,
+    background edgeColor
+  ]),
 
-  rule(track, [height 28, gap 4, padding(0, 4), align Align.center, background trackColor, radius 6]),
-  rule(track > chip, [width 20, height 20, radius 4, background accentColor]),
-  rule(track > marker, [width 18, radius 4, background dangerColor, height 20, alignSelf Align.center]),
-  rule(bar, [height 10, radius 3, background trackColor]),
-  rule(viewport, [width 150, height 96, direction column, gap 6, padding 6, background trackColor, radius 6, border 1, borderColor edgeColor]),
-  rule(viewport > viewport, [width 110, height 60, margin(0, 20), background edgeColor, overflow Overflow.hidden]),
-  rule(paragraph, [font sans, fontSize 14, textColor mutedColor]),
-  rule(narrow, [width 180, direction column, padding 8, background trackColor, radius 6, overflow Overflow.hidden]),
-  rule(sliced, [width 160, height 90, padding 14, textColor white, backgroundImage(panel, slices(7))]),
-  rule(tiled, [width 160, height 90, padding 14, textColor white, backgroundImage(panel, slices(7), fill = Fill.tile)]),
-  rule(banner, [width 220, height 60, padding(8, 24), align Align.center, textColor white, backgroundImage(ribbon, slices(4, 20, 4, 20))]),
-  rule(item, [width 190, height 24, padding(0, 8), align Align.center, radius 4, background accentColor, fontSize 12]),
+  rule(track, [
+    height 28,
+    gap 4,
+    padding(0, 4),
+    align Align.center,
+    background trackColor,
+    radius 6
+  ]),
+  rule(track > chip, [
+    width 20,
+    height 20,
+    radius 4,
+    background accentColor
+  ]),
+  rule(track > marker, [
+    width 18,
+    radius 4,
+    background dangerColor,
+    height 20,
+    alignSelf Align.center
+  ]),
+  rule(bar, [
+    height 10,
+    radius 3,
+    background trackColor
+  ]),
+  rule(viewport, [
+    width 150,
+    height 96,
+    direction column,
+    gap 6,
+    padding 6,
+    background trackColor,
+    radius 6,
+    border 1,
+    borderColor edgeColor
+  ]),
+  rule(viewport > viewport, [
+    width 110,
+    height 60,
+    margin(0, 20),
+    background edgeColor,
+    overflow Overflow.hidden
+  ]),
+  rule(paragraph, [
+    font sans,
+    fontSize 14,
+    textColor mutedColor
+  ]),
+  rule(narrow, [
+    width 180,
+    direction column,
+    padding 8,
+    background trackColor,
+    radius 6,
+    overflow Overflow.hidden
+  ]),
+  rule(sliced, [
+    width 160,
+    height 90,
+    padding 14,
+    textColor white,
+    backgroundImage(panel, slices(7))
+  ]),
+  rule(tiled, [
+    width 160,
+    height 90,
+    padding 14,
+    textColor white,
+    backgroundImage(panel, slices(7), fill = Fill.tile)
+  ]),
+  rule(banner, [
+    width 220,
+    height 60,
+    padding(8, 24),
+    align Align.center,
+    textColor white,
+    backgroundImage(ribbon, slices(4, 20, 4, 20))
+  ]),
+  rule(item, [
+    width 190,
+    height 24,
+    padding(0, 8),
+    align Align.center,
+    radius 4,
+    background accentColor,
+    fontSize 12
+  ]),
 
-  rule(canvas, [width 640, height 360, padding 24, gap 120, align Align.center, background trackColor, radius 8]),
-  rule(node, [width 120, height 64, justify Justify.center, align Align.center, background panelColor, radius 8, border 1, borderColor edgeColor]),
-  rule(wire, [stroke accentColor, strokeWidth 3, hover [stroke accentHover, strokeWidth 4], active [stroke dangerColor], disabled [stroke edgeColor]]),
-  rule(guide, [stroke mutedColor, strokeWidth 1]),
-  rule(dotted, [stroke mutedColor, strokeWidth 4, dash(length = 0, spacing = 8, roundness = 1)]),
-  rule(dashed, [stroke accentColor, strokeWidth 3, dash(length = 12, spacing = 6, roundness = 0)]),
-  rule(pill, [stroke dangerColor, strokeWidth 6, dash(length = 16, spacing = 10, roundness = 0.5)]),
+  rule(canvas, [
+    width 640,
+    height 360,
+    padding 24,
+    gap 120,
+    align Align.center,
+    background trackColor,
+    radius 8
+  ]),
+  rule(node, [
+    width 120,
+    height 64,
+    justify Justify.center,
+    align Align.center,
+    background panelColor,
+    radius 8,
+    border 1,
+    borderColor edgeColor
+  ]),
+  rule(wire, [
+    stroke accentColor,
+    strokeWidth 3,
+    hover [
+      stroke accentHover,
+      strokeWidth 4
+    ],
+    active [
+      stroke dangerColor
+    ],
+    disabled [
+      stroke edgeColor
+    ]
+  ]),
+  rule(guide, [
+    stroke mutedColor,
+    strokeWidth 1
+  ]),
+  rule(dotted, [
+    stroke mutedColor,
+    strokeWidth 4,
+    dash(length = 0, spacing = 8, roundness = 1)
+  ]),
+  rule(dashed, [
+    stroke accentColor,
+    strokeWidth 3,
+    dash(length = 12, spacing = 6, roundness = 0)
+  ]),
+  rule(pill, [
+    stroke dangerColor,
+    strokeWidth 6,
+    dash(length = 16, spacing = 10, roundness = 0.5)
+  ]),
 
-  rule(clipFrame, [width 190, height 52, padding 6, radius 6, background trackColor, border 1, borderColor edgeColor, overflow Overflow.hidden]),
-  rule(comboList, [width 160, direction column, padding 4, gap 2, radius 6, background panelColor, border 1, borderColor edgeColor, hover [borderColor accentColor]]),
-  rule(tip, [layer 1, padding(4, 8), radius 4, background edgeColor]),
+  rule(clipFrame, [
+    width 190,
+    height 52,
+    padding 6,
+    radius 6,
+    background trackColor,
+    border 1,
+    borderColor edgeColor,
+    overflow Overflow.hidden
+  ]),
+  rule(comboList, [
+    width 160,
+    direction column,
+    padding 4,
+    gap 2,
+    radius 6,
+    background panelColor,
+    border 1,
+    borderColor edgeColor,
+    hover [
+      borderColor accentColor
+    ]
+  ]),
+  rule(tip, [
+    layer 1,
+    padding(4, 8),
+    radius 4,
+    background edgeColor
+  ]),
 
-  rule(buttonClass, [padding(10, 18), radius 8, font sans, fontSize 16, textColor white]),
-  rule(buttonClass and combo, [width 160, padding(8, 12), radius 6, fontSize 14, background panelColor, border 1, borderColor edgeColor, hover [borderColor accentColor], disabled [textColor mutedColor, background trackColor]]),
-  rule(buttonClass and option, [padding(6, 10), radius 4, fontSize 14, hover [background accentColor]]),
-  rule(buttonClass and help, [width 32, height 32, padding 0, justify Justify.center, align Align.center, radius 16, background trackColor, hover [background accentColor]]),
-  rule(buttonClass and primary, [width 180, height 44, background accentColor, hover [background accentHover], active [background accentPressed, font mono], disabled [background trackColor, textColor mutedColor]]),
-  rule(tabs, [gap 4, padding 4, radius 10, background panelColor, border 1, borderColor edgeColor]),
-  rule(buttonClass and tabButton, [padding(8, 14), radius 6, fontSize 14, textColor mutedColor, hover [background trackColor, textColor white]]),
-  rule(buttonClass and tabButton and selected, [background accentColor, textColor white, hover [background accentHover]]),
-  rule(buttonClass and danger, [border 2, borderColor dangerColor, textColor dangerColor, hover [background dangerColor, textColor white], disabled [borderColor edgeColor, textColor mutedColor]]),
+  rule(buttonClass, [
+    padding(10, 18),
+    radius 8,
+    font sans,
+    fontSize 16,
+    textColor white
+  ]),
+  rule(buttonClass and combo, [
+    width 160,
+    padding(8, 12),
+    radius 6,
+    fontSize 14,
+    background panelColor,
+    border 1,
+    borderColor edgeColor,
+    hover [
+      borderColor accentColor
+    ],
+    disabled [
+      textColor mutedColor,
+      background trackColor
+    ]
+  ]),
+  rule(buttonClass and option, [
+    padding(6, 10),
+    radius 4,
+    fontSize 14,
+    hover [
+      background accentColor
+    ]
+  ]),
+  rule(buttonClass and help, [
+    width 32,
+    height 32,
+    padding 0,
+    justify Justify.center,
+    align Align.center,
+    radius 16,
+    background trackColor,
+    hover [
+      background accentColor
+    ]
+  ]),
+  rule(buttonClass and primary, [
+    width 180,
+    height 44,
+    background accentColor,
+    hover [
+      background accentHover
+    ],
+    active [
+      background accentPressed,
+      font mono
+    ],
+    disabled [
+      background trackColor,
+      textColor mutedColor
+    ]
+  ]),
+  rule(tabs, [
+    gap 4,
+    padding 4,
+    radius 10,
+    background panelColor,
+    border 1,
+    borderColor edgeColor
+  ]),
+  rule(buttonClass and tabButton, [
+    padding(8, 14),
+    radius 6,
+    fontSize 14,
+    textColor mutedColor,
+    hover [
+      background trackColor,
+      textColor white
+    ]
+  ]),
+  rule(buttonClass and tabButton and selected, [
+    background accentColor,
+    textColor white,
+    hover [
+      background accentHover
+    ]
+  ]),
+  rule(buttonClass and danger, [
+    border 2,
+    borderColor dangerColor,
+    textColor dangerColor,
+    hover [
+      background dangerColor,
+      textColor white
+    ],
+    disabled [
+      borderColor edgeColor,
+      textColor mutedColor
+    ]
+  ]),
 ])
 
 type
@@ -196,11 +501,26 @@ template section(ui: var Ui; name: string; body: untyped) =
 
 proc fonts(ui: var Ui) =
   ui.section("Fonts"):
-    ui.text("Roboto Medium, baked at 16 and 32", [font sans, fontSize 16])
-    ui.text("Cousine Regular, monospace", [font mono, fontSize 16])
-    ui.text("Karla Regular, baked at 24", [font karla, fontSize 24])
-    ui.text("ProggyClean, pixel font at 13", [font proggy, fontSize 13])
-    ui.box([group], [gap 12, align Align.finish]):
+    ui.text("Roboto Medium, baked at 16 and 32", [
+      font sans,
+      fontSize 16
+    ])
+    ui.text("Cousine Regular, monospace", [
+      font mono,
+      fontSize 16
+    ])
+    ui.text("Karla Regular, baked at 24", [
+      font karla,
+      fontSize 24
+    ])
+    ui.text("ProggyClean, pixel font at 13", [
+      font proggy,
+      fontSize 13
+    ])
+    ui.box([group], [
+      gap 12,
+      align Align.finish
+    ]):
       for size in [12'f32, 20, 32, 48]:
         ui.text($size.int, [sample], [fontSize size])
       ui.text("from 16 and 32", [caption])
@@ -217,16 +537,39 @@ proc boxes(ui: var Ui) =
       ui.box([nest], [padding 12]):
         ui.box([nest]):
           ui.text("padding 12, margin 8, padding 8", [caption], [textColor white])
-      ui.box([track], [width 220, height 42, padding 6, gap 8]):
-        ui.box("shrink 1", [swatch], [width 150, height 30, shrink 1, background accentColor, radius 6]): discard
-        ui.box("shrink 1", [swatch], [width 150, height 30, shrink 1, background accentColor, radius 6]): discard
+      ui.box([track], [
+        width 220,
+        height 42,
+        padding 6,
+        gap 8
+      ]):
+        ui.box("shrink 1", [swatch], [
+          width 150,
+          height 30,
+          shrink 1,
+          background accentColor,
+          radius 6
+        ]): discard
+        ui.box("shrink 1", [swatch], [
+          width 150,
+          height 30,
+          shrink 1,
+          background accentColor,
+          radius 6
+        ]): discard
 
 proc justifyDemo(ui: var Ui) =
   ui.section("Justify"):
     for value in Justify:
-      ui.box([group], [gap 8, align Align.center]):
+      ui.box([group], [
+        gap 8,
+        align Align.center
+      ]):
         ui.text($value, [label])
-        ui.box([track], [grow 1, justify value]):
+        ui.box([track], [
+          grow 1,
+          justify value
+        ]):
           for _ in 0 ..< 3:
             ui.box([chip]): discard
 
@@ -237,17 +580,44 @@ proc alignDemo(ui: var Ui) =
         let size = if value == Align.stretch: 0'f32 else: 1'f32
         ui.box([stack], [grow 1]):
           ui.text($value, [label])
-          ui.box([track], [height 80, gap 6, padding 6, align value]):
+          ui.box([track], [
+            height 80,
+            gap 6,
+            padding 6,
+            align value
+          ]):
             for height in [20'f32, 44, 30]:
-              ui.box([chip], [width 18, height height * size]): discard
+              ui.box([chip], [
+                width 18,
+                height height * size
+              ]): discard
             ui.box([marker]): discard
 
 proc growDemo(ui: var Ui) =
   ui.section("Grow and gap"):
-    ui.box([group], [gap 6, height 32]):
-      ui.box("fixed 70", [swatch], [width 70, height 0, background edgeColor, radius 6]): discard
-      ui.box("grow 1", [swatch], [width 0, height 0, grow 1, radius 6]): discard
-      ui.box("grow 2", [swatch], [width 0, height 0, grow 2, background accentColor, radius 6]): discard
+    ui.box([group], [
+      gap 6,
+      height 32
+    ]):
+      ui.box("fixed 70", [swatch], [
+        width 70,
+        height 0,
+        background edgeColor,
+        radius 6
+      ]): discard
+      ui.box("grow 1", [swatch], [
+        width 0,
+        height 0,
+        grow 1,
+        radius 6
+      ]): discard
+      ui.box("grow 2", [swatch], [
+        width 0,
+        height 0,
+        grow 2,
+        background accentColor,
+        radius 6
+      ]): discard
     ui.box([stack]):
       for inset in [0'f32, 40, 80]:
         ui.box([bar], [margin(0, inset)]): discard
@@ -274,7 +644,10 @@ const lorem = "Impressive wraps text at word boundaries, breaks words longer tha
 
 proc textDemo(ui: var Ui) =
   ui.section("Text"):
-    ui.box([group], [gap 12, align Align.start]):
+    ui.box([group], [
+      gap 12,
+      align Align.start
+    ]):
       ui.box([stack]):
         ui.text("wrap", [label])
         ui.box([narrow]):
@@ -282,7 +655,10 @@ proc textDemo(ui: var Ui) =
       ui.box([stack]):
         ui.text("maxLines 2", [label])
         ui.box([narrow]):
-          ui.text(lorem, [paragraph], [wrap true, maxLines 2])
+          ui.text(lorem, [paragraph], [
+            wrap true,
+            maxLines 2
+          ])
       ui.box([stack]):
         ui.text("single line", [label])
         ui.box([narrow]):
@@ -293,13 +669,28 @@ proc textDemo(ui: var Ui) =
           ui.text("Supercalifragilisticexpialidocious_and_then_some_more", [paragraph], [wrap true])
       ui.box([stack]):
         ui.text("shrinking row", [label])
-        ui.box([group], [width 260, gap 8, align Align.start]):
-          ui.box([chip], [width 20, height 20, radius 4, background accentColor]): discard
-          ui.text(lorem, [paragraph], [wrap true, shrink 1])
+        ui.box([group], [
+          width 260,
+          gap 8,
+          align Align.start
+        ]):
+          ui.box([chip], [
+            width 20,
+            height 20,
+            radius 4,
+            background accentColor
+          ]): discard
+          ui.text(lorem, [paragraph], [
+            wrap true,
+            shrink 1
+          ])
 
 proc sliceDemo(ui: var Ui) =
   ui.section("9-slices"):
-    ui.box([group], [gap 12, align Align.start]):
+    ui.box([group], [
+      gap 12,
+      align Align.start
+    ]):
       ui.box([stack]):
         ui.text("stretch", [label])
         ui.box("stretched", [sliced]): discard
@@ -311,7 +702,11 @@ proc sliceDemo(ui: var Ui) =
         ui.box("tinted", [sliced], [backgroundImage(panel, slices(7), tint = dangerColor)]): discard
       ui.box([stack]):
         ui.text("smaller than slices", [label], [width 150])
-        ui.box([sliced], [width 10, height 10, padding 0]): discard
+        ui.box([sliced], [
+          width 10,
+          height 10,
+          padding 0
+        ]): discard
       ui.box([stack]):
         ui.text("radius", [label])
         ui.box("rounded", [sliced], [radius 16]): discard
@@ -321,7 +716,10 @@ proc sliceDemo(ui: var Ui) =
 
 proc buttons(ui: var Ui; state: var State) =
   ui.section("Buttons"):
-    ui.box([group], [gap 12, align Align.center]):
+    ui.box([group], [
+      gap 12,
+      align Align.center
+    ]):
       if ui.button("Clicked " & $state.clicks & " times", [primary]).clicked:
         inc state.clicks
       if ui.button("Reset", [danger]).clicked:
@@ -418,7 +816,10 @@ proc disabledDemo(ui: var Ui; state: var State) =
     if ui.button(state.lockLabel, [primary]).clicked:
       state.locked = not state.locked
 
-    ui.box([group], [align Align.center, disabled state.locked]):
+    ui.box([group], [
+      align Align.center,
+      disabled state.locked
+    ]):
       if ui.button("Clicked " & $state.clicks & " times", [primary]).clicked:
         inc state.clicks
 
@@ -428,7 +829,11 @@ proc disabledDemo(ui: var Ui; state: var State) =
       ui.keyed("locked"):
         ui.dropdown(state.lockedChoice)
 
-    ui.box([canvas], [height 160, padding 16, disabled state.locked]):
+    ui.box([canvas], [
+      height 160,
+      padding 16,
+      disabled state.locked
+    ]):
       let source = ui.box("Source", [node]): discard
       let target = ui.box("Target", [node]): discard
 
@@ -442,7 +847,10 @@ proc disabledDemo(ui: var Ui; state: var State) =
 
 
 proc specimen(ui: var Ui; name, text: string; style: openArray[Property] = []) =
-  ui.box([group], [gap 12, align Align.center]):
+  ui.box([group], [
+    gap 12,
+    align Align.center
+  ]):
     ui.text(name, [label])
     ui.text(text, [sample], style)
 
@@ -465,7 +873,10 @@ proc hanForms(ui: var Ui) =
         ui.keyed(code):
           ui.box([stack]):
             ui.text(name, [label])
-            ui.text("直 骨 角 写", [sample], [fontSize 32, language code])
+            ui.text("直 骨 角 写", [sample], [
+              fontSize 32,
+              language code
+            ])
 
 
 proc emoji(ui: var Ui) =
@@ -481,21 +892,40 @@ proc emoji(ui: var Ui) =
 
 proc mixedText(ui: var Ui) =
   ui.section("Mixed and wrapped"):
-    ui.box([group], [gap 12, align Align.start]):
+    ui.box([group], [
+      gap 12,
+      align Align.start
+    ]):
       ui.box([narrow], [width 240]):
-        ui.text("Now playing 🎬 君の名は。 — Sparkle ✨ by RADWIMPS 🇯🇵, added by 👩‍💻 Ana", [paragraph], [wrap true, language "ja"])
+        ui.text("Now playing 🎬 君の名は。 — Sparkle ✨ by RADWIMPS 🇯🇵, added by 👩‍💻 Ana", [paragraph], [
+          wrap true,
+          language "ja"
+        ])
 
       ui.box([narrow], [width 240]):
-        ui.text("春眠不覚暁 処処聞啼鳥 夜来風雨声 花落知多少 🌸 床前明月光 疑是地上霜 挙頭望山月 低頭思故郷 🌙", [paragraph], [wrap true, maxLines 3, language "zh"])
+        ui.text("春眠不覚暁 処処聞啼鳥 夜来風雨声 花落知多少 🌸 床前明月光 疑是地上霜 挙頭望山月 低頭思故郷 🌙", [paragraph], [
+          wrap true,
+          maxLines 3,
+          language "zh"
+        ])
 
 
 proc unicodeDemo(ui: var Ui) =
-  ui.box([], [gap 16, align Align.start]):
-    ui.box([stack], [gap 16, grow 1]):
+  ui.box([], [
+    gap 16,
+    align Align.start
+  ]):
+    ui.box([stack], [
+      gap 16,
+      grow 1
+    ]):
       ui.scripts()
       ui.hanForms()
 
-    ui.box([stack], [gap 16, grow 1]):
+    ui.box([stack], [
+      gap 16,
+      grow 1
+    ]):
       ui.emoji()
       ui.mixedText()
 
