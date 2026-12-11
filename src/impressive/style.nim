@@ -1,6 +1,7 @@
 import std/hashes
 import chroma
 import text
+import image
 
 type
   Class* = distinct Hash
@@ -23,8 +24,17 @@ type
   Overflow* = enum
     visible, hidden
 
+  Fill* = enum
+    stretch, tile
+
+  BackgroundImage* = object
+    image*: ImageId
+    slices*: Sides
+    tint*: Color = color(1, 1, 1, 1)
+    fill*: Fill = Fill.stretch
+
   PropertyKind* {.pure.} = enum
-    background, width, height, radius, textColor, font, fontSize,
+    background, backgroundImage, width, height, radius, textColor, font, fontSize,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
     wrap, maxLines, ellipsis,
@@ -51,6 +61,8 @@ type
       align*: Align
     of PropertyKind.overflow:
       overflow*: Overflow
+    of PropertyKind.backgroundImage:
+      backgroundImage*: BackgroundImage
     of PropertyKind.wrap, PropertyKind.ellipsis:
       enabled*: bool
     of PropertyKind.maxLines:
@@ -60,6 +72,7 @@ type
 
   ComputedStyle* = object
     background*: Color = color(0, 0, 0, 0)
+    backgroundImage*: BackgroundImage
     width*, height*: float32
     radius*: Radii
     textColor*: Color = color(1, 1, 1, 1)
@@ -96,6 +109,18 @@ proc sides(top, right, bottom, left: float32): Sides =
 
 proc background*(color: Color): Property =
   Property(kind: PropertyKind.background, value: color)
+
+proc slices*(all: float32): Sides =
+  sides(all, all, all, all)
+
+proc slices*(vertical, horizontal: float32): Sides =
+  sides(vertical, horizontal, vertical, horizontal)
+
+proc slices*(top, right, bottom, left: float32): Sides =
+  sides(top, right, bottom, left)
+
+proc backgroundImage*(image: Image; slices: Sides; tint = color(1, 1, 1, 1); fill = Fill.stretch): Property =
+  Property(kind: PropertyKind.backgroundImage, backgroundImage: BackgroundImage(image: image.id, slices: slices, tint: tint, fill: fill))
 
 proc textColor*(color: Color): Property =
   Property(kind: PropertyKind.textColor, value: color)
@@ -209,6 +234,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.grow: computed.grow = property.length
     of PropertyKind.shrink: computed.shrink = property.length
     of PropertyKind.overflow: computed.overflow = property.overflow
+    of PropertyKind.backgroundImage: computed.backgroundImage = property.backgroundImage
     of PropertyKind.wrap: computed.wrap = property.enabled
     of PropertyKind.maxLines: computed.maxLines = property.count
     of PropertyKind.ellipsis: computed.ellipsis = property.enabled

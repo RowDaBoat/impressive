@@ -7,6 +7,7 @@ layout(location = 3) in vec2 local;
 layout(location = 4) in vec2 size;
 layout(location = 5) in vec4 radii;
 layout(location = 6) in float border;
+layout(location = 7) in vec4 tile;
 
 uniform vec2 viewport;
 
@@ -16,6 +17,7 @@ out vec2 vLocal;
 out vec2 vSize;
 out vec4 vRadii;
 out float vBorder;
+out vec4 vTile;
 
 void main() {
   vec2 ndc = position / viewport * 2.0 - 1.0;
@@ -26,4 +28,5 @@ void main() {
   vSize = size;
   vRadii = radii;
   vBorder = border;
+  vTile = tile;
 }

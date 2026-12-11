@@ -69,6 +69,7 @@ proc newGlRenderer*(): GlRenderer =
   attribute(4, 2, cGL_FLOAT, false, offsetOf(Vertex, size))
   attribute(5, 4, cGL_FLOAT, false, offsetOf(Vertex, radii))
   attribute(6, 1, cGL_FLOAT, false, offsetOf(Vertex, border))
+  attribute(7, 4, cGL_FLOAT, false, offsetOf(Vertex, tile))
   glBindVertexArray(0)
 
 proc update(renderer: GlRenderer; update: TextureUpdate) =
@@ -83,7 +84,13 @@ proc update(renderer: GlRenderer; update: TextureUpdate) =
     renderer.textures[update.texture] = texture
   glBindTexture(GL_TEXTURE_2D, renderer.textures[update.texture])
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_R8.GLint, update.width.GLsizei, update.height.GLsizei, 0, GL_RED, GL_UNSIGNED_BYTE, update.pixels)
+  case update.format
+  of alpha:
+    var swizzle = [GL_ONE.GLint, GL_ONE.GLint, GL_ONE.GLint, GL_RED.GLint]
+    glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, addr swizzle[0])
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8.GLint, update.width.GLsizei, update.height.GLsizei, 0, GL_RED, GL_UNSIGNED_BYTE, update.pixels)
+  of rgba:
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8.GLint, update.width.GLsizei, update.height.GLsizei, 0, GL_RGBA, GL_UNSIGNED_BYTE, update.pixels)
 
 proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
   for update in drawList.textureUpdates:

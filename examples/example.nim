@@ -10,6 +10,33 @@ const
   karla = font(staticRead("fonts/Karla-Regular.ttf"), 24)
   proggy = font(staticRead("fonts/ProggyClean.ttf"), 13)
 
+proc framePixels(size, edge: int): seq[ColorRGBA] =
+  for y in 0 ..< size:
+    for x in 0 ..< size:
+      let inset = min(min(x, y), min(size - 1 - x, size - 1 - y))
+      result.add:
+        if inset == 0: rgba(20, 24, 32, 255)
+        elif inset < edge: rgba(90, 150, 255, 255)
+        elif inset == edge: rgba(20, 24, 32, 255)
+        elif (x div 4 + y div 4) mod 2 == 0: rgba(40, 46, 60, 255)
+        else: rgba(48, 56, 72, 255)
+
+proc ribbonPixels(width, height, cap: int): seq[ColorRGBA] =
+  for y in 0 ..< height:
+    for x in 0 ..< width:
+      let edge = x == 0 or y == 0 or x == width - 1 or y == height - 1
+      let inCap = x < cap or x >= width - cap
+      result.add:
+        if edge: rgba(20, 24, 32, 255)
+        elif inCap and (x + y) mod 6 < 3: rgba(220, 80, 80, 255)
+        elif inCap: rgba(170, 50, 50, 255)
+        elif y < 4 or y >= height - 4: rgba(240, 200, 90, 255)
+        else: rgba(60, 40, 30, 255)
+
+const
+  panel = image(24, 24, framePixels(24, 6))
+  ribbon = image(48, 16, ribbonPixels(48, 16, 20))
+
 const
   page = class("page")
   header = class("header")
@@ -36,6 +63,12 @@ const
   item = class("item")
   paragraph = class("paragraph")
   narrow = class("narrow")
+  sliced = class("sliced")
+  tiled = class("tiled")
+  banner = class("banner")
+  tabs = class("tabs")
+  tabButton = class("tabButton")
+  selected = class("selected")
 
 let
   pageColor = color(0.07, 0.07, 0.09)
@@ -77,16 +110,35 @@ let theme = newTheme([
   rule(viewport > viewport, [width 110, height 60, margin(0, 20), background edgeColor, overflow Overflow.hidden]),
   rule(paragraph, [font sans, fontSize 14, textColor mutedColor]),
   rule(narrow, [width 180, direction column, padding 8, background trackColor, radius 6, overflow Overflow.hidden]),
+  rule(sliced, [width 160, height 90, padding 14, textColor white, backgroundImage(panel, slices(7))]),
+  rule(tiled, [width 160, height 90, padding 14, textColor white, backgroundImage(panel, slices(7), fill = Fill.tile)]),
+  rule(banner, [width 220, height 60, padding(8, 24), align Align.center, textColor white, backgroundImage(ribbon, slices(4, 20, 4, 20))]),
   rule(item, [width 190, height 24, padding(0, 8), align Align.center, radius 4, background accentColor, fontSize 12]),
 
   rule(buttonClass, [padding(10, 18), radius 8, font sans, fontSize 16, textColor white]),
   rule(buttonClass and primary, [width 180, height 44, background accentColor, hover [background accentHover], active [background accentPressed, font mono]]),
+  rule(tabs, [gap 4, padding 4, radius 10, background panelColor, border 1, borderColor edgeColor]),
+  rule(buttonClass and tabButton, [padding(8, 14), radius 6, fontSize 14, textColor mutedColor, hover [background trackColor, textColor white]]),
+  rule(buttonClass and tabButton and selected, [background accentColor, textColor white, hover [background accentHover]]),
   rule(buttonClass and danger, [border 2, borderColor dangerColor, textColor dangerColor, hover [background dangerColor, textColor white]]),
 ])
 
-type State = object
-  clicks: int
-  resets: int
+type
+  Tab = enum
+    fontsTab = "Fonts"
+    boxesTab = "Boxes"
+    justifyTab = "Justify"
+    alignTab = "Align"
+    growTab = "Grow and gap"
+    buttonsTab = "Buttons"
+    overflowTab = "Overflow"
+    textTab = "Text"
+    slicesTab = "9-slices"
+
+  State = object
+    clicks: int
+    resets: int
+    tab: Tab
 
 template section(ui: var Ui; name: string; body: untyped) =
   ui.box([card]):
@@ -196,6 +248,28 @@ proc textDemo(ui: var Ui) =
           ui.box([chip], [width 20, height 20, radius 4, background accentColor]): discard
           ui.text(lorem, [paragraph], [wrap true, shrink 1])
 
+proc sliceDemo(ui: var Ui) =
+  ui.section("9-slices"):
+    ui.box([group], [gap 12, align Align.start]):
+      ui.box([stack]):
+        ui.text("stretch", [label])
+        ui.box("stretched", [sliced]): discard
+      ui.box([stack]):
+        ui.text("tile", [label])
+        ui.box("tiled", [tiled]): discard
+      ui.box([stack]):
+        ui.text("tint", [label])
+        ui.box("tinted", [sliced], [backgroundImage(panel, slices(7), tint = dangerColor)]): discard
+      ui.box([stack]):
+        ui.text("smaller than slices", [label], [width 150])
+        ui.box([sliced], [width 10, height 10, padding 0]): discard
+      ui.box([stack]):
+        ui.text("radius", [label])
+        ui.box("rounded", [sliced], [radius 16]): discard
+      ui.box([stack]):
+        ui.text("slices(4, 20, 4, 20)", [label], [width 150])
+        ui.box("asymmetric", [banner]): discard
+
 proc buttons(ui: var Ui; state: var State) =
   ui.section("Buttons"):
     ui.box([group], [gap 12, align Align.center]):
@@ -206,24 +280,46 @@ proc buttons(ui: var Ui; state: var State) =
         inc state.resets
       ui.text("resets: " & $state.resets, [caption])
 
+proc tabClasses(tab: Tab; state: State): seq[Class] =
+  result = @[tabButton]
+
+  if tab == state.tab:
+    result.add selected
+
+
+proc tabBar(ui: var Ui; state: var State) =
+  ui.box([tabs]):
+    for tab in Tab:
+      ui.keyed(tab):
+        let classes = tabClasses(tab, state)
+
+        if ui.button($tab, classes).clicked:
+          state.tab = tab
+
+
+proc tabContent(ui: var Ui; state: var State) =
+  case state.tab
+  of fontsTab: ui.fonts()
+  of boxesTab: ui.boxes()
+  of justifyTab: ui.justifyDemo()
+  of alignTab: ui.alignDemo()
+  of growTab: ui.growDemo()
+  of buttonsTab: ui.buttons(state)
+  of overflowTab: ui.overflowDemo(state)
+  of textTab: ui.textDemo()
+  of slicesTab: ui.sliceDemo()
+
+
 proc showcase(ui: var Ui; state: var State) =
   ui.box([page]):
     ui.box([group, header]):
       ui.text("Impressive", [title])
       ui.text("everything here is a box, styled by rules", [subtitle])
+
+    ui.tabBar(state)
+
     ui.box([group]):
-      ui.fonts()
-      ui.boxes()
-    ui.box([group]):
-      ui.justifyDemo()
-      ui.alignDemo()
-    ui.box([group]):
-      ui.growDemo()
-      ui.buttons(state)
-    ui.box([group]):
-      ui.overflowDemo(state)
-    ui.box([group]):
-      ui.textDemo()
+      ui.tabContent(state)
 
 if not init():
   quit "Failed to initialize GLFW"
@@ -233,11 +329,11 @@ windowHint(CONTEXT_VERSION_MINOR, 3)
 windowHint(OPENGL_PROFILE, OPENGL_CORE_PROFILE)
 windowHint(OPENGL_FORWARD_COMPAT, TRUE)
 
-let window = createWindow(1200, 1240, "Impressive", nil, nil)
+let window = createWindow(1200, 720, "Impressive", nil, nil)
 window.makeContextCurrent()
 loadExtensions()
 
-var ui = newImpressive(newAtlas([sans, mono, karla, proggy]), theme)
+var ui = newImpressive(newAtlas([sans, mono, karla, proggy], images = [panel, ribbon]), theme)
 let renderer = newGlRenderer()
 var state = State()
 

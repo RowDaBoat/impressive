@@ -4,12 +4,14 @@ import std/tables
 import std/unicode
 import vmath
 import truetype
+import image
 
 const
   atlasSize* = 1024
   glyphPadding = 1
   bakedRunes = 32 .. 126
   ellipsisRune = 0x2026
+  widthTolerance = 0.01'f32
 
 type
   FontId* = distinct Hash
@@ -49,6 +51,9 @@ type
     rowHeight: int32
     fonts: seq[LoadedFont]
     indices: Table[FontId, int]
+    images*: seq[Image]
+    imagesDirty*: bool
+    imageIndices: Table[ImageId, int]
 
   LineMetrics* = object
     ascent*, descent*, lineGap*: float32
@@ -98,13 +103,20 @@ proc load(font: Font): LoadedFont =
   if initFont(addr result.info, bytes, getFontOffsetForIndex(bytes, 0)) == 0:
     raise newException(ValueError, "Invalid font data")
 
-proc newAtlas*(fonts: openArray[Font]; size = atlasSize): Atlas =
-  result = Atlas(size: size)
+proc newAtlas*(fonts: openArray[Font]; images: openArray[Image] = []; size = atlasSize): Atlas =
+  result = Atlas(size: size, imagesDirty: images.len > 0)
+  for image in images:
+    if image.id notin result.imageIndices:
+      result.imageIndices[image.id] = result.images.len
+      result.images.add image
   for font in fonts:
     if font.id notin result.indices:
       result.indices[font.id] = result.fonts.len
       result.fonts.add font.load()
   result.reset()
+
+proc imageIndex*(atlas: Atlas; id: ImageId): int =
+  atlas.imageIndices.getOrDefault(id, -1)
 
 proc hasFonts*(atlas: Atlas): bool =
   atlas.fonts.len > 0
@@ -232,6 +244,9 @@ proc width*(shape: TextShape): float32 =
 proc span(shape: TextShape; first, last: int): float32 =
   shape.positions[last] - shape.positions[first]
 
+proc exceeds(length, width: float32): bool =
+  length > width + widthTolerance
+
 proc trimEnd(shape: TextShape; first, last: int): int =
   result = last
   while result > first and shape.kinds[result - 1] == space:
@@ -239,7 +254,7 @@ proc trimEnd(shape: TextShape; first, last: int): int =
 
 proc truncate(shape: TextShape; line: var TextLine; width: float32) =
   var last = line.last
-  while last > line.first and shape.span(line.first, last) + shape.ellipsisWidth > width:
+  while last > line.first and exceeds(shape.span(line.first, last) + shape.ellipsisWidth, width):
     dec last
   last = shape.trimEnd(line.first, last)
   if shape.ellipsisWidth <= width:
@@ -264,7 +279,7 @@ proc wrapLines*(shape: TextShape; width: float32; wrap: bool; maxLines: int; ell
       while index < stop:
         if shape.kinds[index] == space:
           breakAt = index
-        elif shape.span(start, index + 1) > width and index > start:
+        elif exceeds(shape.span(start, index + 1), width) and index > start:
           if breakAt > start:
             last = breakAt
             next = breakAt
@@ -280,7 +295,7 @@ proc wrapLines*(shape: TextShape; width: float32; wrap: bool; maxLines: int; ell
         inc next
     let more = next < count or (next == count and stop < count)
     let clamped = maxLines > 0 and result.len + 1 == maxLines and more
-    if ellipsis and (clamped or (not wrap and line.width > width)):
+    if ellipsis and (clamped or (not wrap and exceeds(line.width, width))):
       shape.truncate(line, width)
     result.add line
     if clamped or not more:

@@ -9,12 +9,14 @@ import impressive/style
 import impressive/text
 import impressive/layout
 import impressive/theme
+import impressive/image
 
 export vmath
 export chroma
 export drawlist
 export style
 export theme
+export image
 export text.Atlas, text.Font, text.FontId, text.newAtlas, text.font, text.toSize, text.`==`
 
 type
@@ -69,6 +71,9 @@ type
 
 const atlasTexture = 1'u32
 
+proc imageTexture(index: int): uint32 =
+  atlasTexture + 1 + index.uint32
+
 proc newImpressive*(atlas: Atlas; theme: Theme = nil): Ui =
   Ui(atlas: atlas, theme: theme, mouse: Mouse(position: vec2(-Inf, -Inf)), drawList: DrawList())
 
@@ -99,11 +104,54 @@ proc radiiOf(style: ComputedStyle): Vec4 =
   let radius = style.radius
   vec4(radius.topLeft, radius.topRight, radius.bottomRight, radius.bottomLeft)
 
+proc drawSlices(ui: var Ui; position, size: Vec2; slice: BackgroundImage; radii: Vec4) =
+  let index = ui.atlas.imageIndex(slice.image)
+  if index < 0:
+    return
+  let image = ui.atlas.images[index]
+  let pixels = vec2(image.width.float32, image.height.float32)
+  let slices = slice.slices
+  let origin = position * ui.scale
+  let extent = size * ui.scale
+  let low = vec2(slices.left, slices.top) * ui.scale
+  let high = vec2(slices.right, slices.bottom) * ui.scale
+  var fit = vec2(1, 1)
+  if low.x + high.x > extent.x: fit.x = extent.x / (low.x + high.x)
+  if low.y + high.y > extent.y: fit.y = extent.y / (low.y + high.y)
+  let first = vec2(round(origin.x), round(origin.y))
+  let last = vec2(round(origin.x + extent.x), round(origin.y + extent.y))
+  let xs = [first.x, round(origin.x + low.x * fit.x), round(origin.x + extent.x - high.x * fit.x), last.x]
+  let ys = [first.y, round(origin.y + low.y * fit.y), round(origin.y + extent.y - high.y * fit.y), last.y]
+  let us = [0'f32, clamp(slices.left / pixels.x, 0, 1), clamp(1 - slices.right / pixels.x, 0, 1), 1]
+  let vs = [0'f32, clamp(slices.top / pixels.y, 0, 1), clamp(1 - slices.bottom / pixels.y, 0, 1), 1]
+  for row in 0 .. 2:
+    for column in 0 .. 2:
+      let corner = vec2(xs[column], ys[row])
+      let pieceSize = vec2(xs[column + 1], ys[row + 1]) - corner
+      if pieceSize.x <= 0 or pieceSize.y <= 0:
+        continue
+      let uv0 = vec2(us[column], vs[row])
+      let uv1 = vec2(us[column + 1], vs[row + 1])
+      let local = corner - origin
+      let source = (uv1 - uv0) * pixels * ui.scale
+      let tiled = slice.fill == tile and (row == 1 or column == 1) and source.x > 0 and source.y > 0
+      if tiled:
+        let repeats = vec2(
+          if column == 1: pieceSize.x / source.x else: 1,
+          if row == 1: pieceSize.y / source.y else: 1
+        )
+        let rect = vec4(uv0.x, uv0.y, uv1.x - uv0.x, uv1.y - uv0.y)
+        ui.drawList.addPiece(corner, pieceSize, vec2(0, 0), repeats, slice.tint, radii, imageTexture(index), local, extent, rect)
+      else:
+        ui.drawList.addPiece(corner, pieceSize, uv0, uv1, slice.tint, radii, imageTexture(index), local, extent)
+
 proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   let white = ui.atlas.whiteUv
   let radii = style.radiiOf
   if style.background.a > 0:
     ui.drawList.addQuad(position * ui.scale, size * ui.scale, white, white, style.background, radii * ui.scale, atlasTexture)
+  if style.backgroundImage.tint.a > 0:
+    ui.drawSlices(position, size, style.backgroundImage, radii * ui.scale)
   if style.border > 0 and style.borderColor.a > 0:
     ui.drawList.addQuad(position * ui.scale, size * ui.scale, white, white, style.borderColor, radii * ui.scale, atlasTexture, style.border * ui.scale)
 
@@ -300,11 +348,22 @@ proc endFrame*(ui: var Ui): DrawList =
   if ui.atlas.dirty:
     ui.drawList.textureUpdates.add TextureUpdate(
       texture: atlasTexture,
+      format: alpha,
       width: ui.atlas.size,
       height: ui.atlas.size,
       pixels: cast[ptr UncheckedArray[uint8]](addr ui.atlas.pixels[0])
     )
     ui.atlas.dirty = false
+  if ui.atlas.imagesDirty:
+    for index, image in ui.atlas.images:
+      ui.drawList.textureUpdates.add TextureUpdate(
+        texture: imageTexture(index),
+        format: rgba,
+        width: image.width,
+        height: image.height,
+        pixels: cast[ptr UncheckedArray[uint8]](addr ui.atlas.images[index].pixels[0])
+      )
+    ui.atlas.imagesDirty = false
   if ui.mouse.released:
     ui.activeId = 0
   swap(ui.previousBounds, ui.currentBounds)

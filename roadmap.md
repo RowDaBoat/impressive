@@ -25,7 +25,7 @@
 - [x] Wrapping limited to N lines
 - [x] Text ellipsis
 - [ ] Text Input
-- [ ] 9-Slices
+- [x] 9-Slices
 - [ ] Styled line renderer (bezier) with mouse interaction
 - [ ] Layers and z-order for overlays (popups, menus, tooltips, dropdowns)
 - [ ] Disabled state for a whole subtree

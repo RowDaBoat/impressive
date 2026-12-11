@@ -6,6 +6,7 @@ in vec2 vLocal;
 in vec2 vSize;
 in vec4 vRadii;
 in float vBorder;
+in vec4 vTile;
 
 uniform sampler2D atlas;
 
@@ -28,6 +29,8 @@ void main() {
     float innerDistance = roundedBoxDistance(vLocal - halfSize, innerHalf, max(vRadii - vBorder, vec4(0.0)));
     coverage *= clamp(0.5 + innerDistance, 0.0, 1.0);
   }
-  float texel = texture(atlas, vUv).r;
-  fragColor = vec4(vColor.rgb, vColor.a * coverage * texel);
+  vec2 halfTexel = 0.5 / vec2(textureSize(atlas, 0));
+  vec2 uv = vTile.z > 0.0 ? vTile.xy + clamp(fract(vUv) * vTile.zw, halfTexel, vTile.zw - halfTexel) : vUv;
+  vec4 texel = texture(atlas, uv);
+  fragColor = vec4(vColor.rgb * texel.rgb, vColor.a * coverage * texel.a);
 }

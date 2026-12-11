@@ -10,6 +10,7 @@ type
     size*: Vec2
     radii*: Vec4
     border*: float32
+    tile*: Vec4
 
   ClipRect* = object
     position*: Vec2
@@ -25,8 +26,12 @@ type
     texture*: uint32
     clip*: ClipRect
 
+  TextureFormat* = enum
+    alpha, rgba
+
   TextureUpdate* = object
     texture*: uint32
+    format*: TextureFormat
     width*, height*: int
     pixels*: ptr UncheckedArray[uint8]
 
@@ -59,7 +64,7 @@ proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32) =
       return
   drawList.commands.add Command(kind: draw, indexOffset: indexOffset, indexCount: indexCount, texture: texture, clip: drawList.clip)
 
-proc addQuad*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; radii: Vec4; texture: uint32; border = 0'f32) =
+proc addPiece*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; radii: Vec4; texture: uint32; local, frame: Vec2; tile = vec4(0, 0, 0, 0); border = 0'f32) =
   let base = drawList.vertices.len.uint32
   let indexOffset = drawList.indices.len.uint32
   for corner in [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)]:
@@ -67,10 +72,14 @@ proc addQuad*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; 
       position: position + corner * size,
       uv: mix(uv0, uv1, corner),
       color: color.rgba,
-      local: corner * size,
-      size: size,
+      local: local + corner * size,
+      size: frame,
       radii: radii,
-      border: border
+      border: border,
+      tile: tile
     )
   drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
   drawList.addCommand(indexOffset, 6, texture)
+
+proc addQuad*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; radii: Vec4; texture: uint32; border = 0'f32) =
+  drawList.addPiece(position, size, uv0, uv1, color, radii, texture, vec2(0, 0), size, border = border)
