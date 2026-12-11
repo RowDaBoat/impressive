@@ -31,12 +31,13 @@
 - [ ] Text Input
 
 ## Input
+- [x] Interaction states per mouse button: hovered, pressed, held, clicked, mouse down and up, scroll
+- [x] Mouse wheel
+- [x] Right and middle mouse buttons
 - [ ] Keyboard: key down, pressed and released, full key set
 - [ ] Modifiers: shift, ctrl, alt, super
 - [ ] Shortcuts
 - [ ] Character input
-- [ ] Mouse wheel
-- [ ] Right and middle mouse buttons
 - [ ] Double and triple click
 - [ ] Drag threshold
 - [ ] Mouse cursor shapes
@@ -106,7 +107,7 @@
 - [ ] Aspect ratio
 - [ ] Absolute positioning with anchors
 - [ ] Cursor property
-- [ ] Click-through
+- [x] Click-through
 
 ## More widgets
 - [ ] Custom drawing: lines, rects, quads and images inside a box

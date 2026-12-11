@@ -1,4 +1,5 @@
 import std/os
+import std/strutils
 import nglfw
 import opengl
 import impressive
@@ -89,6 +90,7 @@ const
   option = class("option")
   tip = class("tip")
   help = class("help")
+  pad = class("pad")
 
 let
   pageColor = color(0.07, 0.07, 0.09)
@@ -423,6 +425,24 @@ let theme = newTheme([
       textColor mutedColor
     ]
   ]),
+  rule(pad, [
+    width 220,
+    height 80,
+    direction column,
+    justify Justify.center,
+    align Align.center,
+    gap 6,
+    radius 8,
+    background trackColor,
+    border 1,
+    borderColor edgeColor,
+    hover [
+      borderColor accentColor
+    ],
+    active [
+      background accentPressed
+    ]
+  ]),
   rule(tabs, [
     gap 4,
     padding 4,
@@ -478,10 +498,23 @@ type
     overlaysTab = "Overlays"
     disabledTab = "Disabled"
     unicodeTab = "Unicode"
+    interactionTab = "Interaction"
 
   Choice = object
     selected: int
     open: bool
+
+  Interaction = object
+    downs: array[MouseButton, int]
+    ups: array[MouseButton, int]
+    clicks: array[MouseButton, int]
+    passedClicks: int
+    blockedClicks: int
+    carrying: bool
+    drops: int
+    scrolled: float32
+    menuOpen: bool
+    choice: string
 
   State = object
     clicks: int
@@ -491,6 +524,7 @@ type
     bottom: Choice
     locked: bool
     lockedChoice: Choice
+    interaction: Interaction
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
@@ -930,6 +964,143 @@ proc unicodeDemo(ui: var Ui) =
       ui.mixedText()
 
 
+proc buttonsWhere(handle: Handle; check: proc (handle: Handle; button: MouseButton): bool {.nimcall.}): string =
+  for button in MouseButton:
+    if check(handle, button):
+      result.add $button & " "
+
+
+proc counts(values: array[MouseButton, int]): string =
+  for button, value in values:
+    if result.len > 0:
+      result.add ", "
+
+    result.add $button & " " & $value
+
+
+proc count(interaction: var Interaction; handle: Handle) =
+  for button in MouseButton:
+    if handle.mouseDown(button):
+      inc interaction.downs[button]
+
+    if handle.mouseUp(button):
+      inc interaction.ups[button]
+
+    if handle.clicked(button):
+      inc interaction.clicks[button]
+
+
+proc mouseButtonsDemo(ui: var Ui; interaction: var Interaction) =
+  ui.section("Mouse buttons"):
+    let target = ui.box([pad]):
+      ui.text("press, hold and drag out", [caption])
+      ui.text("with any mouse button", [caption])
+
+    interaction.count(target)
+    ui.text("hovered  " & $target.hovered, [caption])
+    ui.text("pressed  " & target.buttonsWhere(pressed), [caption])
+    ui.text("held     " & target.buttonsWhere(held), [caption])
+    ui.text("down     " & counts(interaction.downs), [caption])
+    ui.text("up       " & counts(interaction.ups), [caption])
+    ui.text("clicked  " & counts(interaction.clicks), [caption])
+
+
+proc clickThroughDemo(ui: var Ui; interaction: var Interaction) =
+  ui.section("Click-through"):
+    ui.box([group]):
+      let passing = ui.box([pad]):
+        ui.text("text passes clicks", [caption])
+
+      if passing.clicked:
+        inc interaction.passedClicks
+
+      let blocking = ui.box([pad]):
+        ui.text("this text blocks clicks", [caption], [clickThrough false])
+
+      if blocking.clicked:
+        inc interaction.blockedClicks
+
+    ui.text("box clicks " & $interaction.passedClicks & " and " & $interaction.blockedClicks, [caption])
+
+
+proc dropDemo(ui: var Ui; interaction: var Interaction) =
+  ui.section("Drag and drop"):
+    ui.box([group]):
+      let source = ui.box([pad]):
+        ui.text("press here", [caption])
+
+      let target = ui.box([pad]):
+        ui.text("release here", [caption])
+
+      if source.mouseDown:
+        interaction.carrying = true
+
+      if target.mouseUp and interaction.carrying:
+        inc interaction.drops
+
+      if not source.held:
+        interaction.carrying = false
+
+    ui.text("carrying " & $interaction.carrying & ", drops " & $interaction.drops, [caption])
+
+
+proc scrollDemo(ui: var Ui; interaction: var Interaction) =
+  ui.section("Scroll"):
+    let area = ui.box([pad]):
+      ui.text("scroll here: " & formatFloat(interaction.scrolled, ffDecimal, 1), [caption])
+      ui.button("buttons take the scroll", [option])
+
+    interaction.scrolled += area.scroll.y
+
+
+proc contextMenu(ui: var Ui; area: Handle; interaction: var Interaction) =
+  if area.clicked(right):
+    interaction.menuOpen = true
+
+  if not interaction.menuOpen:
+    return
+
+  let menu = ui.overlay(below(area, vec2(0, 4)), [comboList]):
+    for item in ["Copy", "Paste", "Delete"]:
+      ui.keyed(item):
+        if ui.button(item, [option]).clicked:
+          interaction.choice = item
+          interaction.menuOpen = false
+
+  if menu.dismissed(left) or menu.dismissed(right):
+    interaction.menuOpen = false
+
+
+proc contextMenuDemo(ui: var Ui; interaction: var Interaction) =
+  ui.section("Context menu"):
+    let area = ui.box([pad]):
+      ui.text("right click for a menu", [caption])
+      ui.text("chose: " & interaction.choice, [caption])
+
+    ui.contextMenu(area, interaction)
+
+
+proc interactionDemo(ui: var Ui; state: var State) =
+  ui.box([], [
+    gap 16,
+    align Align.start
+  ]):
+    ui.box([stack], [
+      gap 16,
+      grow 1
+    ]):
+      ui.mouseButtonsDemo(state.interaction)
+      ui.clickThroughDemo(state.interaction)
+
+    ui.box([stack], [
+      gap 16,
+      grow 1
+    ]):
+      ui.dropDemo(state.interaction)
+      ui.scrollDemo(state.interaction)
+      ui.contextMenuDemo(state.interaction)
+
+
 proc tabClasses(tab: Tab; state: State): seq[Class] =
   result = @[tabButton]
 
@@ -962,6 +1133,7 @@ proc tabContent(ui: var Ui; state: var State) =
   of overlaysTab: ui.overlayDemo(state)
   of disabledTab: ui.disabledDemo(state)
   of unicodeTab: ui.unicodeDemo()
+  of interactionTab: ui.interactionDemo(state)
 
 
 proc showcase(ui: var Ui; state: var State) =

@@ -42,7 +42,7 @@ type
     background, backgroundImage, width, height, radius, textColor, font, fontSize,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, layer, disable, language,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, layer, disable, clickThrough, language,
     hover, active, focus, disabled
 
   Property* = object
@@ -68,7 +68,7 @@ type
       overflow*: Overflow
     of PropertyKind.backgroundImage:
       backgroundImage*: BackgroundImage
-    of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable:
+    of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.layer:
       count*: int
@@ -106,6 +106,7 @@ type
     dash*: Dash
     layer*: int
     disabled*: bool
+    clickThrough*: bool
     language*: string
 
 proc `==`*(a, b: Class): bool {.borrow.}
@@ -218,6 +219,9 @@ proc ellipsis*(enabled: bool): Property =
 proc disabled*(enabled: bool): Property =
   Property(kind: PropertyKind.disable, enabled: enabled)
 
+proc clickThrough*(enabled: bool): Property =
+  Property(kind: PropertyKind.clickThrough, enabled: enabled)
+
 proc language*(name: string): Property =
   Property(kind: PropertyKind.language, name: name)
 
@@ -276,6 +280,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.dash: computed.dash = property.dash
     of PropertyKind.layer: computed.layer = property.count
     of PropertyKind.disable: computed.disabled = property.enabled
+    of PropertyKind.clickThrough: computed.clickThrough = property.enabled
     of PropertyKind.language: computed.language = property.name
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled: discard
 

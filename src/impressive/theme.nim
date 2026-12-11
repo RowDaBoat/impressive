@@ -53,6 +53,7 @@ proc newTheme*(rules: openArray[Rule]): Theme =
 
 let builtinRules = [
   rule(buttonClass, [justify Justify.center, align Align.center]),
+  rule(textClass, [clickThrough true]),
 ]
 
 proc specificity(selector: Selector): int =

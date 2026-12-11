@@ -31,7 +31,7 @@ type
     left, right, middle
 
   EventKind* = enum
-    mouseMove, mouseDown, mouseUp
+    mouseMove, mouseDown, mouseUp, mouseScroll
 
   Event* = object
     case kind*: EventKind
@@ -39,13 +39,19 @@ type
       position*: Vec2
     of mouseDown, mouseUp:
       button*: MouseButton
+    of mouseScroll:
+      delta*: Vec2
 
-  Mouse = object
-    position: Vec2
+  ButtonState = object
     down: bool
     pressed: bool
     released: bool
     pressPosition: Vec2
+
+  Mouse = object
+    position: Vec2
+    scroll: Vec2
+    buttons: array[MouseButton, ButtonState]
 
   Id* = Hash
 
@@ -53,9 +59,13 @@ type
     id: Id
     node: int
     hovered: bool
-    pressed: bool
-    clicked: bool
-    dismissed: bool
+    scrollDelta: Vec2
+    pressedButtons: set[MouseButton]
+    heldButtons: set[MouseButton]
+    clickedButtons: set[MouseButton]
+    downButtons: set[MouseButton]
+    upButtons: set[MouseButton]
+    dismissedButtons: set[MouseButton]
 
   Bounds = object
     parent: Id
@@ -69,13 +79,16 @@ type
     size: Vec2
     scale: float32
     mouse: Mouse
-    activeId: Id
+    hoverId: Id
+    activeIds: array[MouseButton, Id]
+    pressIds: array[MouseButton, Id]
+    releaseIds: array[MouseButton, Id]
     previousBounds: Table[Id, Bounds]
     currentBounds: Table[Id, Bounds]
     previousOrder: seq[Id]
     currentOrder: seq[Id]
     hoverChain: HashSet[Id]
-    pressChain: HashSet[Id]
+    pressChains: array[MouseButton, HashSet[Id]]
     indices: Table[Id, int]
     nodes: seq[Node]
     stack: seq[int]
@@ -105,14 +118,26 @@ proc id*(handle: Handle): Id =
 proc hovered*(handle: Handle): bool =
   handle.hovered
 
-proc pressed*(handle: Handle): bool =
-  handle.pressed
+proc scroll*(handle: Handle): Vec2 =
+  handle.scrollDelta
 
-proc clicked*(handle: Handle): bool =
-  handle.clicked
+proc pressed*(handle: Handle; button = MouseButton.left): bool =
+  button in handle.pressedButtons
 
-proc dismissed*(handle: Handle): bool =
-  handle.dismissed
+proc held*(handle: Handle; button = MouseButton.left): bool =
+  button in handle.heldButtons
+
+proc clicked*(handle: Handle; button = MouseButton.left): bool =
+  button in handle.clickedButtons
+
+proc mouseDown*(handle: Handle; button = MouseButton.left): bool =
+  button in handle.downButtons
+
+proc mouseUp*(handle: Handle; button = MouseButton.left): bool =
+  button in handle.upButtons
+
+proc dismissed*(handle: Handle; button = MouseButton.left): bool =
+  button in handle.dismissedButtons
 
 proc callSiteId*(file: string; line, column: int): Id =
   hash((file, line, column))
@@ -308,15 +333,32 @@ proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
     return
 
   result.hovered = id in ui.hoverChain
-  result.pressed = ui.activeId == id and ui.mouse.down
 
-  if ui.mouse.released and ui.activeId == id:
-    result.clicked = result.hovered
-    ui.activeId = 0
+  if ui.hoverId == id:
+    result.scrollDelta = ui.mouse.scroll
+
+  for button, state in ui.mouse.buttons:
+    let held = ui.activeIds[button] == id and state.down
+    let released = state.released and ui.releaseIds[button] == id
+
+    if held:
+      result.heldButtons.incl button
+
+    if held and result.hovered:
+      result.pressedButtons.incl button
+
+    if state.pressed and ui.pressIds[button] == id:
+      result.downButtons.incl button
+
+    if released:
+      result.upButtons.incl button
+
+    if released and ui.activeIds[button] == id:
+      result.clickedButtons.incl button
 
 
 proc stateStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[Class]; style: openArray[Property]; inherited: bool): ComputedStyle =
-  result = compute(ui.theme, class, parentClasses, style, handle.hovered, handle.pressed, inherited)
+  result = compute(ui.theme, class, parentClasses, style, handle.hovered, handle.pressed(left), inherited)
 
   if inherited:
     result.disabled = true
@@ -408,8 +450,13 @@ proc overlayAt*(ui: var Ui; site: Id; placement: Placement; class: openArray[Cla
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
   let computed = ui.computeStyle(result, class, [], style)
-  let outside = id notin ui.pressChain and ui.anchorId(placement.target, parent) notin ui.pressChain
-  result.dismissed = ui.mouse.pressed and outside and not computed.disabled
+  let anchor = ui.anchorId(placement.target, parent)
+
+  for button, state in ui.mouse.buttons:
+    let outside = id notin ui.pressChains[button] and anchor notin ui.pressChains[button]
+
+    if state.pressed and outside and not computed.disabled:
+      result.dismissedButtons.incl button
   var node = newNode(id, parent, "", class, TextShape(), computed)
   node.kind = overlayNode
   node.placement = placement
@@ -503,34 +550,55 @@ proc chain(ui: Ui; id: Id): HashSet[Id] =
 
 
 proc hitTest(ui: var Ui) =
-  ui.hoverChain = ui.chain(ui.topmost(ui.mouse.position))
-  ui.pressChain.clear()
+  ui.hoverId = ui.topmost(ui.mouse.position)
+  ui.hoverChain = ui.chain(ui.hoverId)
 
-  if ui.mouse.pressed:
-    let pressed = ui.topmost(ui.mouse.pressPosition)
-    ui.pressChain = ui.chain(pressed)
-    ui.activeId = pressed
+  for button, state in ui.mouse.buttons:
+    ui.pressIds[button] = 0
+    ui.releaseIds[button] = 0
+    ui.pressChains[button].clear()
+
+    if state.pressed:
+      ui.pressIds[button] = ui.topmost(state.pressPosition)
+      ui.pressChains[button] = ui.chain(ui.pressIds[button])
+      ui.activeIds[button] = ui.pressIds[button]
+
+    if state.released:
+      ui.releaseIds[button] = ui.hoverId
+
+
+proc beginInput(mouse: var Mouse) =
+  mouse.scroll = vec2(0, 0)
+
+  for state in mouse.buttons.mitems:
+    state.pressed = false
+    state.released = false
+
+
+proc apply(mouse: var Mouse; event: Event) =
+  case event.kind
+  of mouseMove:
+    mouse.position = event.position
+  of mouseDown:
+    mouse.buttons[event.button].down = true
+    mouse.buttons[event.button].pressed = true
+    mouse.buttons[event.button].pressPosition = mouse.position
+  of mouseUp:
+    mouse.buttons[event.button].down = false
+    mouse.buttons[event.button].released = true
+  of mouseScroll:
+    mouse.scroll += event.delta
 
 
 proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.size = size
   ui.scale = scale
   ui.atlas.prepare(scale)
-  ui.mouse.pressed = false
-  ui.mouse.released = false
+  ui.mouse.beginInput()
+
   for event in events:
-    case event.kind
-    of mouseMove:
-      ui.mouse.position = event.position
-    of mouseDown:
-      if event.button == left:
-        ui.mouse.down = true
-        ui.mouse.pressed = true
-        ui.mouse.pressPosition = ui.mouse.position
-    of mouseUp:
-      if event.button == left:
-        ui.mouse.down = false
-        ui.mouse.released = true
+    ui.mouse.apply(event)
+
   ui.hitTest()
   ui.drawList.clear()
   ui.nodes.setLen(0)
@@ -605,11 +673,15 @@ proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
     ui.drawList.addCurve(run.pieces, node.style.stroke, node.style.strokeWidth, ui.scale, dash.roundness, run.startTangent, run.finishTangent)
 
 
+proc hittable(node: Node): bool =
+  not node.style.disabled and not node.style.clickThrough
+
+
 proc drawNode(ui: var Ui; index: int) =
   let node = ui.nodes[index]
   let clip = ui.currentBounds[node.id].clip
 
-  if not node.style.disabled:
+  if node.hittable:
     ui.currentOrder.add node.id
 
   if node.kind == lineNode:
@@ -736,8 +808,10 @@ proc endFrame*(ui: var Ui): DrawList =
         allocate: true
       )
     ui.atlas.imagesDirty = false
-  if ui.mouse.released:
-    ui.activeId = 0
+  for button, state in ui.mouse.buttons:
+    if state.released:
+      ui.activeIds[button] = 0
+
   swap(ui.previousBounds, ui.currentBounds)
   ui.currentBounds.clear()
   swap(ui.previousOrder, ui.currentOrder)

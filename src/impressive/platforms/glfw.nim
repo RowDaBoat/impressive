@@ -22,10 +22,14 @@ proc onMouseButton(window: Window; button, action, modifiers: cint) {.cdecl.} =
     else: Event(kind: mouseUp, button: toMouseButton(button))
   pending.add (window, event)
 
+proc onScroll(window: Window; x, y: cdouble) {.cdecl.} =
+  pending.add (window, Event(kind: mouseScroll, delta: vec2(x.float32, y.float32)))
+
 proc listen(window: Window) =
   if window notin listening:
     discard window.setCursorPosCallback(onCursorPos)
     discard window.setMouseButtonCallback(onMouseButton)
+    discard window.setScrollCallback(onScroll)
     listening.add window
 
 proc events*(window: Window): seq[Event] =
