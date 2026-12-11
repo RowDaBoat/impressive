@@ -44,10 +44,10 @@
 - [ ] Drag and drop: sources, targets, payloads, peek before accepting
 
 ## Text
-- [ ] Any Unicode codepoint, baked on demand
-- [ ] Font fallback (CJK, other scripts)
-- [ ] Color emoji
-- [ ] Growing atlas
+- [x] Any Unicode codepoint, baked on demand
+- [x] Font fallback (CJK, other scripts)
+- [x] Color emoji
+- [x] Growing atlas
 
 ## Widgets
 - [ ] Buttons

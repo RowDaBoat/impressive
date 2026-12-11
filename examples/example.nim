@@ -1,3 +1,4 @@
+import std/os
 import nglfw
 import opengl
 import impressive
@@ -9,6 +10,12 @@ const
   mono = font(staticRead("fonts/Cousine-Regular.ttf"), 16)
   karla = font(staticRead("fonts/Karla-Regular.ttf"), 24)
   proggy = font(staticRead("fonts/ProggyClean.ttf"), 13)
+  twemoji = font(staticRead("fonts/TwemojiMozilla.ttf"))
+
+proc systemFonts(path: string): seq[Font] =
+  if fileExists(path):
+    result.add font(readFile(path))
+
 
 proc framePixels(size, edge: int): seq[ColorRGBA] =
   for y in 0 ..< size:
@@ -165,6 +172,7 @@ type
     linesTab = "Lines"
     overlaysTab = "Overlays"
     disabledTab = "Disabled"
+    unicodeTab = "Unicode"
 
   Choice = object
     selected: int
@@ -433,6 +441,65 @@ proc disabledDemo(ui: var Ui; state: var State) =
         inc state.clicks
 
 
+proc specimen(ui: var Ui; name, text: string; style: openArray[Property] = []) =
+  ui.box([group], [gap 12, align Align.center]):
+    ui.text(name, [label])
+    ui.text(text, [sample], style)
+
+
+proc scripts(ui: var Ui) =
+  ui.section("Scripts"):
+    ui.specimen("Latin", "Café, naïve, Œuvre, Straße")
+    ui.specimen("Greek", "Καλημέρα κόσμε")
+    ui.specimen("Cyrillic", "Привет, мир")
+    ui.specimen("Japanese", "日本語のファイル名.mp4", [language "ja"])
+    ui.specimen("Chinese", "中文标题：你好，世界", [language "zh"])
+    ui.specimen("Korean", "한국어 제목입니다", [language "ko"])
+    ui.specimen("Missing", "\uE000 \uE001 draw as tofu")
+
+
+proc hanForms(ui: var Ui) =
+  ui.section("Han forms by language"):
+    ui.box([group], [gap 24]):
+      for (name, code) in [("Japanese", "ja"), ("Chinese", "zh"), ("Korean", "ko")]:
+        ui.keyed(code):
+          ui.box([stack]):
+            ui.text(name, [label])
+            ui.text("直 骨 角 写", [sample], [fontSize 32, language code])
+
+
+proc emoji(ui: var Ui) =
+  ui.section("Emoji"):
+    ui.specimen("Faces", "😀 😂 🥹 😎 🤔 😴")
+    ui.specimen("Hearts", "❤️ 🧡 💛 💚 💙 💜")
+    ui.specimen("Skin tones", "👋 👋🏻 👋🏼 👋🏽 👋🏾 👋🏿")
+    ui.specimen("Sequences", "❤️‍🔥 🏴‍☠️ 🐕‍🦺 😶‍🌫️ 🧑‍🎨")
+    ui.specimen("Flags", "🇦🇷 🇮🇹 🇺🇾 🇮🇪 🇯🇵")
+    ui.specimen("Keycaps", "1️⃣ 2️⃣ 3️⃣ #️⃣ *️⃣")
+    ui.specimen("Large", "🎬 🎧 🚀", [fontSize 32])
+
+
+proc mixedText(ui: var Ui) =
+  ui.section("Mixed and wrapped"):
+    ui.box([group], [gap 12, align Align.start]):
+      ui.box([narrow], [width 240]):
+        ui.text("Now playing 🎬 君の名は。 — Sparkle ✨ by RADWIMPS 🇯🇵, added by 👩‍💻 Ana", [paragraph], [wrap true, language "ja"])
+
+      ui.box([narrow], [width 240]):
+        ui.text("春眠不覚暁 処処聞啼鳥 夜来風雨声 花落知多少 🌸 床前明月光 疑是地上霜 挙頭望山月 低頭思故郷 🌙", [paragraph], [wrap true, maxLines 3, language "zh"])
+
+
+proc unicodeDemo(ui: var Ui) =
+  ui.box([], [gap 16, align Align.start]):
+    ui.box([stack], [gap 16, grow 1]):
+      ui.scripts()
+      ui.hanForms()
+
+    ui.box([stack], [gap 16, grow 1]):
+      ui.emoji()
+      ui.mixedText()
+
+
 proc tabClasses(tab: Tab; state: State): seq[Class] =
   result = @[tabButton]
 
@@ -464,6 +531,7 @@ proc tabContent(ui: var Ui; state: var State) =
   of linesTab: ui.lineDemo(state)
   of overlaysTab: ui.overlayDemo(state)
   of disabledTab: ui.disabledDemo(state)
+  of unicodeTab: ui.unicodeDemo()
 
 
 proc showcase(ui: var Ui; state: var State) =
@@ -489,8 +557,20 @@ let window = createWindow(1200, 720, "Impressive", nil, nil)
 window.makeContextCurrent()
 loadExtensions()
 
-var ui = newImpressive(newAtlas([sans, mono, karla, proggy], images = [panel, ribbon]), theme)
 let renderer = newGlRenderer()
+let atlas = newAtlas(
+  [sans, mono, karla, proggy],
+  images = [panel, ribbon],
+  fallbacks = systemFonts("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"),
+  emoji = twemoji,
+  languages = {
+    "ja": systemFonts("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"),
+    "zh": systemFonts("/System/Library/Fonts/Hiragino Sans GB.ttc"),
+    "ko": systemFonts("/System/Library/Fonts/AppleSDGothicNeo.ttc")
+  },
+  maxSize = renderer.maxTextureSize
+)
+var ui = newImpressive(atlas, theme)
 var state = State()
 
 while not window.windowShouldClose():

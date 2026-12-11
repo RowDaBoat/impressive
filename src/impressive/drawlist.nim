@@ -37,11 +37,16 @@ type
   TextureFormat* = enum
     alpha, rgba
 
+  TextureRegion* = object
+    x*, y*, width*, height*: int
+
   TextureUpdate* = object
     texture*: uint32
     format*: TextureFormat
     width*, height*: int
     pixels*: ptr UncheckedArray[uint8]
+    allocate*: bool
+    region*: TextureRegion
 
   DrawList* = ref object
     vertices*: seq[Vertex]

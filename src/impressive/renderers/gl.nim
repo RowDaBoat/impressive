@@ -18,6 +18,7 @@ type
     pieceBuffer: GLuint
     pieceTexture: GLuint
     textures: Table[uint32, GLuint]
+    maxTextureSize*: int
     vao: GLuint
     vbo: GLuint
     ebo: GLuint
@@ -59,6 +60,9 @@ proc newGlRenderer*(): GlRenderer =
     compileShader(GL_VERTEX_SHADER, boxVertexGlsl),
     compileShader(GL_FRAGMENT_SHADER, boxFragmentGlsl)
   )
+  var maxTextureSize: GLint
+  glGetIntegerv(GL_MAX_TEXTURE_SIZE, addr maxTextureSize)
+  result.maxTextureSize = maxTextureSize.int
   result.viewport = glGetUniformLocation(result.program, "viewport")
   result.atlas = glGetUniformLocation(result.program, "atlas")
   result.curveProgram = linkProgram(
@@ -85,7 +89,23 @@ proc newGlRenderer*(): GlRenderer =
   attribute(7, 4, cGL_FLOAT, false, offsetOf(Vertex, tile))
   glBindVertexArray(0)
 
+proc bytesPerPixel(format: TextureFormat): int =
+  case format
+  of alpha: 1
+  of rgba: 4
+
+
+proc uploadRegion(update: TextureUpdate; format: GLenum) =
+  let region = update.region
+  let offset = (region.y * update.width + region.x) * update.format.bytesPerPixel
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, update.width.GLint)
+  glTexSubImage2D(GL_TEXTURE_2D, 0, region.x.GLint, region.y.GLint, region.width.GLsizei, region.height.GLsizei, format, GL_UNSIGNED_BYTE, addr update.pixels[offset])
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0)
+
+
 proc update(renderer: GlRenderer; update: TextureUpdate) =
+  let allocate = update.allocate or update.texture notin renderer.textures
+
   if update.texture notin renderer.textures:
     var texture: GLuint
     glGenTextures(1, addr texture)
@@ -97,6 +117,12 @@ proc update(renderer: GlRenderer; update: TextureUpdate) =
     renderer.textures[update.texture] = texture
   glBindTexture(GL_TEXTURE_2D, renderer.textures[update.texture])
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+  let format = if update.format == alpha: GL_RED else: GL_RGBA
+
+  if not allocate:
+    update.uploadRegion(format)
+    return
+
   case update.format
   of alpha:
     var swizzle = [GL_ONE.GLint, GL_ONE.GLint, GL_ONE.GLint, GL_RED.GLint]

@@ -6,6 +6,7 @@
 | `Cousine-Regular.ttf` | Steve Matteson, Google | SIL Open Font License 1.1, [OFL-Cousine.txt](OFL-Cousine.txt) |
 | `Karla-Regular.ttf` | Jonathan Pinhorn | SIL Open Font License 1.1, [OFL-Karla.txt](OFL-Karla.txt) |
 | `ProggyClean.ttf` | Tristan Grimmer | MIT License |
+| `TwemojiMozilla.ttf` | Mozilla Foundation, emoji art by Twitter (Twemoji) | Apache License 2.0 (font code), CC BY 4.0 (emoji art) |
 
 
 ## ProggyClean.ttf
@@ -29,3 +30,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## TwemojiMozilla.ttf
+
+Twemoji Mozilla v0.7.0, from https://github.com/mozilla/twemoji-colr, unmodified.
+
+Font code: Copyright 2016-2018, Mozilla Foundation, licensed under the Apache License 2.0, [LICENSE-Apache-2.0.txt](LICENSE-Apache-2.0.txt).
+
+Emoji art: Copyright 2019 Twitter, Inc and other contributors, from Twemoji (https://github.com/twitter/twemoji), licensed under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/.

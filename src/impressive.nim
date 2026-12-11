@@ -13,6 +13,7 @@ import impressive/layout
 import impressive/theme
 import impressive/image
 import impressive/curve
+import impressive/colr
 
 export vmath
 export chroma
@@ -22,6 +23,7 @@ export theme
 export image
 export curve.Anchor, curve.AnchorKind, curve.Knot, curve.anchor, curve.knot
 export layout.Placement
+export colr.ColorGlyph, colr.ColorRasterizer, colr.colrRasterizer
 export text.Atlas, text.Font, text.FontId, text.newAtlas, text.font, text.toSize, text.`==`
 
 type
@@ -85,10 +87,11 @@ type
 
 const
   atlasTexture = 1'u32
+  colorTexture = 2'u32
   lineSlop = 4'f32
 
 proc imageTexture(index: int): uint32 =
-  atlasTexture + 1 + index.uint32
+  colorTexture + 1 + index.uint32
 
 proc newImpressive*(atlas: Atlas; theme: Theme = nil): Ui =
   Ui(atlas: atlas, theme: theme, mouse: Mouse(position: vec2(-Inf, -Inf)), drawList: DrawList())
@@ -220,31 +223,44 @@ proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
 
 proc shape(ui: Ui; text: string; style: ComputedStyle): TextShape =
   if text.len > 0 and ui.atlas.hasFonts:
-    result = ui.atlas.shape(style.font, text, style.fontSize)
+    result = ui.atlas.shape(style.font, text, style.fontSize, style.language)
+
+proc drawGlyph(ui: var Ui; pen: Vec2; glyph: Glyph; style: ComputedStyle) =
+  if glyph.size.x <= 0 or glyph.size.y <= 0:
+    return
+
+  var origin = pen + glyph.offset
+
+  if glyph.exact:
+    origin = vec2(round(origin.x), round(origin.y))
+
+  let texture = if glyph.color: colorTexture else: atlasTexture
+  let tint = if glyph.color: color(1, 1, 1, style.textColor.a) else: style.textColor
+  ui.drawList.addQuad(origin, glyph.size, glyph.uv0, glyph.uv1, tint, vec4(0, 0, 0, 0), texture)
+
 
 proc drawRun(ui: var Ui; pen: var Vec2; text: string; style: ComputedStyle; pixelSize: float32) =
   var previous = Rune(0)
-  for rune in text.runes:
-    if previous.int32 != 0:
-      pen.x += ui.atlas.kerning(style.font, previous, rune, pixelSize)
-    let glyph = ui.atlas.glyph(style.font, rune, style.fontSize)
-    if glyph.size.x > 0 and glyph.size.y > 0:
-      var origin = pen + glyph.offset
-      if glyph.exact:
-        origin = vec2(round(origin.x), round(origin.y))
-      ui.drawList.addQuad(origin, glyph.size, glyph.uv0, glyph.uv1, style.textColor, vec4(0, 0, 0, 0), atlasTexture)
-    pen.x += glyph.advance
-    previous = rune
+  var index = 0
+
+  while index < text.len:
+    let unit = ui.atlas.unitAt(style.font, text, index, style.fontSize, style.language)
+
+    if previous.int32 != 0 and not unit.joined:
+      pen.x += ui.atlas.kerning(style.font, previous, unit.rune, pixelSize, style.language)
+
+    ui.drawGlyph(pen, unit.glyph, style)
+    pen.x += unit.glyph.advance
+    previous = if unit.joined: Rune(0) else: unit.rune
+    index = unit.stop
 
 proc drawText(ui: var Ui; position: Vec2; node: Node) =
   if not ui.atlas.hasFonts:
     return
   let style = node.style
   let pixelSize = style.fontSize * ui.scale
-  let metrics = ui.atlas.lineMetrics(style.font, pixelSize)
-  for index, line in node.lines:
-    let top = position.y + node.shape.lineAdvance * index.float32
-    var pen = vec2(position.x * ui.scale, top * ui.scale + metrics.ascent)
+  for line in node.lines:
+    var pen = vec2(position.x * ui.scale, (position.y + line.top + line.ascent) * ui.scale)
     let first = node.shape.offsets[line.first]
     let last = node.shape.offsets[line.last]
     ui.drawRun(pen, node.text[first ..< last], style, pixelSize)
@@ -299,8 +315,7 @@ proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
     ui.activeId = 0
 
 
-proc computeStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[Class]; style: openArray[Property]): ComputedStyle =
-  let inherited = ui.nodes[ui.stack[^1]].style.disabled
+proc stateStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[Class]; style: openArray[Property]; inherited: bool): ComputedStyle =
   result = compute(ui.theme, class, parentClasses, style, handle.hovered, handle.pressed, inherited)
 
   if inherited:
@@ -312,6 +327,14 @@ proc computeStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArra
 
   handle = Handle(id: handle.id)
   result = compute(ui.theme, class, parentClasses, style, disabled = true)
+
+
+proc computeStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[Class]; style: openArray[Property]): ComputedStyle =
+  let parent = ui.nodes[ui.stack[^1]].style
+  result = ui.stateStyle(handle, class, parentClasses, style, parent.disabled)
+
+  if result.language.len == 0:
+    result.language = parent.language
 
 
 proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
@@ -672,6 +695,23 @@ proc drawLayers(ui: var Ui) =
       ui.drawNode(index)
 
 
+proc uploadPage(ui: var Ui; page: Page; texture: uint32; format: TextureFormat) =
+  if not page.dirty:
+    return
+
+  let region = page.region
+  ui.drawList.textureUpdates.add TextureUpdate(
+    texture: texture,
+    format: format,
+    width: page.size,
+    height: page.size,
+    pixels: cast[ptr UncheckedArray[uint8]](addr page.pixels[0]),
+    allocate: page.resized,
+    region: TextureRegion(x: region.x, y: region.y, width: region.width, height: region.height)
+  )
+  page.clean()
+
+
 proc endFrame*(ui: var Ui): DrawList =
   ui.indices.clear()
 
@@ -683,15 +723,8 @@ proc endFrame*(ui: var Ui): DrawList =
   ui.recordBounds()
   ui.drawLayers()
 
-  if ui.atlas.dirty:
-    ui.drawList.textureUpdates.add TextureUpdate(
-      texture: atlasTexture,
-      format: alpha,
-      width: ui.atlas.size,
-      height: ui.atlas.size,
-      pixels: cast[ptr UncheckedArray[uint8]](addr ui.atlas.pixels[0])
-    )
-    ui.atlas.dirty = false
+  ui.uploadPage(ui.atlas.alpha, atlasTexture, alpha)
+  ui.uploadPage(ui.atlas.color, colorTexture, rgba)
   if ui.atlas.imagesDirty:
     for index, image in ui.atlas.images:
       ui.drawList.textureUpdates.add TextureUpdate(
@@ -699,7 +732,8 @@ proc endFrame*(ui: var Ui): DrawList =
         format: rgba,
         width: image.width,
         height: image.height,
-        pixels: cast[ptr UncheckedArray[uint8]](addr ui.atlas.images[index].pixels[0])
+        pixels: cast[ptr UncheckedArray[uint8]](addr ui.atlas.images[index].pixels[0]),
+        allocate: true
       )
     ui.atlas.imagesDirty = false
   if ui.mouse.released:

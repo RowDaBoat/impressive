@@ -5,12 +5,16 @@ import std/unicode
 import vmath
 import truetype
 import image
+import colr
 
 const
   atlasSize* = 1024
+  colorPageSize = 256
   glyphPadding = 1
   bakedRunes = 32 .. 126
   ellipsisRune = 0x2026
+  missingRune = 0x3F'i32
+  zeroWidthJoiner = Rune(0x200D)
   widthTolerance = 0.01'f32
 
 type
@@ -27,30 +31,62 @@ type
     offset*: Vec2
     advance*: float32
     exact*: bool
+    color*: bool
+
+  TextUnit* = object
+    rune*: Rune
+    stop*: int
+    runes*: int
+    glyph*: Glyph
+    joined*: bool
 
   BakedGlyph = object
-    uv0, uv1: Vec2
+    origin: IVec2
     size: Vec2
     offset: Vec2
+    advance: float32
+    missing: bool
+    found: bool
 
-  GlyphKey = tuple[codepoint: int32, sizeIndex: int]
+  GlyphKey = tuple[codepoint: int32, size: float32]
+
+  ClusterKey = tuple[cluster: string, size: float32]
+
+  SourceKey = tuple[codepoint: int32, language: string]
 
   LoadedFont = ref object
     data: string
     info: Fontinfo
     sizes: seq[float32]
+    emPerHeight: float32
+    ascent, descent, lineGap: float32
     glyphs: Table[GlyphKey, BakedGlyph]
+    sources: Table[SourceKey, LoadedFont]
 
-  Atlas* = ref object
+  Region* = object
+    x*, y*, width*, height*: int
+
+  Page* = ref object
     size*: int
+    maxSize*: int
+    channels*: int
     pixels*: seq[uint8]
     dirty*: bool
-    whiteUv*: Vec2
-    scale: float32
+    resized*: bool
+    region*: Region
     cursor: IVec2
     rowHeight: int32
+
+  Atlas* = ref object
+    alpha*: Page
+    color*: Page
+    scale: float32
     fonts: seq[LoadedFont]
     indices: Table[FontId, int]
+    fallbacks: seq[LoadedFont]
+    languages: Table[string, seq[LoadedFont]]
+    rasterizer: ColorRasterizer
+    clusters: Table[ClusterKey, BakedGlyph]
     images*: seq[Image]
     imagesDirty*: bool
     imageIndices: Table[ImageId, int]
@@ -59,34 +95,112 @@ type
     ascent*, descent*, lineGap*: float32
 
   RuneKind* = enum
-    letter, space, newline
+    letter, space, newline, continuation
 
   TextShape* = object
     offsets*: seq[int]
     positions*: seq[float32]
     kinds*: seq[RuneKind]
-    height*: float32
-    lineAdvance*: float32
+    ascents*: seq[float32]
+    descents*: seq[float32]
+    ascent*: float32
+    descent*: float32
+    lineGap*: float32
     ellipsis*: string
     ellipsisWidth*: float32
 
   TextLine* = object
     first*, last*: int
     width*: float32
+    top*: float32
+    ascent*, descent*: float32
     ellipsis*: bool
 
 proc `==`*(a, b: FontId): bool {.borrow.}
 proc hash*(id: FontId): Hash {.borrow.}
 
+
+proc newPage(size, maxSize, channels: int): Page =
+  Page(size: size, maxSize: max(size, maxSize), channels: channels)
+
+
+proc whiteUv*(atlas: Atlas): Vec2 =
+  vec2(1, 1) / atlas.alpha.size.float32
+
+
+proc markDirty(page: Page; origin: IVec2; width, height: int32) =
+  let region = Region(x: origin.x.int, y: origin.y.int, width: width.int, height: height.int)
+
+  if page.dirty:
+    let right = max(page.region.x + page.region.width, region.x + region.width)
+    let bottom = max(page.region.y + page.region.height, region.y + region.height)
+    page.region.x = min(page.region.x, region.x)
+    page.region.y = min(page.region.y, region.y)
+    page.region.width = right - page.region.x
+    page.region.height = bottom - page.region.y
+    return
+
+  page.region = region
+  page.dirty = true
+
+
+proc clean*(page: Page) =
+  page.dirty = false
+  page.resized = false
+
+
+proc reset(page: Page; reserved: int32) =
+  page.pixels = newSeq[uint8](page.size * page.size * page.channels)
+  page.cursor = ivec2(reserved + glyphPadding, 0)
+  page.rowHeight = reserved
+  page.resized = true
+  page.markDirty(ivec2(0, 0), page.size.int32, page.size.int32)
+
+
+proc grow(page: Page): bool =
+  let size = page.size * 2
+
+  if size > page.maxSize:
+    return false
+
+  var pixels = newSeq[uint8](size * size * page.channels)
+  let row = page.size * page.channels
+
+  for y in 0 ..< page.size:
+    copyMem(addr pixels[y * size * page.channels], addr page.pixels[y * row], row)
+
+  page.pixels = move pixels
+  page.size = size
+  page.resized = true
+  page.markDirty(ivec2(0, 0), size.int32, size.int32)
+  true
+
+
+proc reserve(page: Page; width, height: int32; origin: var IVec2): bool =
+  if page.cursor.x + width + glyphPadding > page.size:
+    page.cursor = ivec2(0, page.cursor.y + page.rowHeight + glyphPadding)
+    page.rowHeight = 0
+
+  while page.cursor.y + height > page.size or width + glyphPadding > page.size:
+    if not page.grow():
+      return false
+
+  origin = page.cursor
+  page.cursor.x += width + glyphPadding
+  page.rowHeight = max(page.rowHeight, height)
+  true
+
+
 proc reset(atlas: Atlas) =
-  atlas.pixels = newSeq[uint8](atlas.size * atlas.size)
+  atlas.alpha.reset(2)
+
   for y in 0 ..< 2:
     for x in 0 ..< 2:
-      atlas.pixels[y * atlas.size + x] = 255
-  atlas.whiteUv = vec2(1, 1) / atlas.size.float32
-  atlas.cursor = ivec2(2 + glyphPadding, 0)
-  atlas.rowHeight = 2
-  atlas.dirty = true
+      atlas.alpha.pixels[y * atlas.alpha.size + x] = 255
+
+  atlas.color.reset(0)
+  atlas.clusters.clear()
+
   for font in atlas.fonts:
     font.glyphs.clear()
 
@@ -102,17 +216,54 @@ proc load(font: Font): LoadedFont =
   let bytes = cast[ptr uint8](result.data.cstring)
   if initFont(addr result.info, bytes, getFontOffsetForIndex(bytes, 0)) == 0:
     raise newException(ValueError, "Invalid font data")
+  result.emPerHeight = scaleForPixelHeight(addr result.info, 1) / scaleForMappingEmToPixels(addr result.info, 1)
+  var ascent, descent, lineGap: cint
+  getFontVMetrics(addr result.info, addr ascent, addr descent, addr lineGap)
+  result.ascent = ascent.float32
+  result.descent = descent.float32
+  result.lineGap = lineGap.float32
 
-proc newAtlas*(fonts: openArray[Font]; images: openArray[Image] = []; size = atlasSize): Atlas =
-  result = Atlas(size: size, imagesDirty: images.len > 0)
+proc add(atlas: Atlas; font: Font): LoadedFont =
+  if font.id notin atlas.indices:
+    atlas.indices[font.id] = atlas.fonts.len
+    atlas.fonts.add font.load()
+
+  atlas.fonts[atlas.indices[font.id]]
+
+
+proc newAtlas*(
+  fonts: openArray[Font];
+  images: openArray[Image] = [];
+  fallbacks: openArray[Font] = [];
+  languages: openArray[(string, seq[Font])] = [];
+  emoji = Font();
+  colorGlyphs: ColorRasterizer = nil;
+  size = atlasSize;
+  maxSize = atlasSize
+): Atlas =
+  result = Atlas(
+    alpha: newPage(size, maxSize, 1),
+    color: newPage(colorPageSize, maxSize, 4),
+    rasterizer: colorGlyphs,
+    imagesDirty: images.len > 0
+  )
   for image in images:
     if image.id notin result.imageIndices:
       result.imageIndices[image.id] = result.images.len
       result.images.add image
   for font in fonts:
-    if font.id notin result.indices:
-      result.indices[font.id] = result.fonts.len
-      result.fonts.add font.load()
+    discard result.add(font)
+
+  for font in fallbacks:
+    result.fallbacks.add result.add(font)
+
+  for (language, chain) in languages:
+    for font in chain:
+      result.languages.mgetOrPut(language, @[]).add result.add(font)
+
+  if result.rasterizer.isNil and emoji.data.len > 0:
+    result.rasterizer = colrRasterizer(emoji.data)
+
   result.reset()
 
 proc imageIndex*(atlas: Atlas; id: ImageId): int =
@@ -124,37 +275,163 @@ proc hasFonts*(atlas: Atlas): bool =
 proc font(atlas: Atlas; id: FontId): LoadedFont =
   atlas.fonts[atlas.indices.getOrDefault(id, 0)]
 
-proc reserve(atlas: Atlas; width, height: int32): IVec2 =
-  if atlas.cursor.x + width + glyphPadding > atlas.size:
-    atlas.cursor = ivec2(0, atlas.cursor.y + atlas.rowHeight + glyphPadding)
-    atlas.rowHeight = 0
-  if atlas.cursor.y + height > atlas.size:
-    raise newException(ResourceExhaustedError, "Glyph atlas is full")
-  result = atlas.cursor
-  atlas.cursor.x += width + glyphPadding
-  atlas.rowHeight = max(atlas.rowHeight, height)
-
 proc scaleFor(font: LoadedFont; pixelSize: float32): float32 =
   scaleForPixelHeight(addr font.info, pixelSize)
 
-proc bake(atlas: Atlas; font: LoadedFont; codepoint: int32; sizeIndex: int): BakedGlyph =
-  let key: GlyphKey = (codepoint, sizeIndex)
+
+proc emOf(font: LoadedFont; size: float32): float32 =
+  size * font.emPerHeight
+
+
+proc emScale(font: LoadedFont; em: float32): float32 =
+  scaleForMappingEmToPixels(addr font.info, em)
+
+proc has(font: LoadedFont; codepoint: int32): bool =
+  findGlyphIndex(addr font.info, codepoint.cint) != 0
+
+
+proc isIgnorable(rune: Rune): bool =
+  let codepoint = rune.int32
+  codepoint < 0x20 or codepoint in 0x200B'i32 .. 0x200F'i32 or codepoint in 0x2028'i32 .. 0x202E'i32 or
+    codepoint in 0x2060'i32 .. 0x206F'i32 or codepoint in 0xFE00'i32 .. 0xFE0F'i32 or codepoint == 0xFEFF or
+    codepoint in 0xE0000'i32 .. 0xE0FFF'i32
+
+
+proc extendsCluster(rune: Rune): bool =
+  let codepoint = rune.int32
+  codepoint in 0xFE00'i32 .. 0xFE0F'i32 or codepoint in 0x1F3FB'i32 .. 0x1F3FF'i32 or codepoint == 0x20E3 or
+    codepoint in 0xE0020'i32 .. 0xE007F'i32
+
+
+proc isRegional(rune: Rune): bool =
+  rune.int32 in 0x1F1E6'i32 .. 0x1F1FF'i32
+
+
+proc runeAt(text: string; index: var int): Rune =
+  fastRuneAt(text, index, result, true)
+
+
+proc extendedEnd(text: string; start: int): int =
+  result = start
+
+  while result < text.len:
+    var next = result
+    let rune = text.runeAt(next)
+
+    if rune.extendsCluster:
+      result = next
+    elif rune == zeroWidthJoiner and next < text.len:
+      discard text.runeAt(next)
+      result = next
+    else:
+      return
+
+
+proc clusterEnd*(text: string; start: int): int =
+  var index = start
+  let rune = text.runeAt(index)
+
+  if rune.isRegional and index < text.len:
+    var next = index
+
+    if text.runeAt(next).isRegional:
+      return next
+
+  text.extendedEnd(index)
+
+
+proc firstWith(fonts: openArray[LoadedFont]; codepoint: int32): LoadedFont =
+  for font in fonts:
+    if font.has(codepoint):
+      return font
+
+
+proc findSource(atlas: Atlas; font: LoadedFont; codepoint: int32; language: string): LoadedFont =
+  if language in atlas.languages:
+    result = atlas.languages[language].firstWith(codepoint)
+
+  if result.isNil:
+    result = atlas.fallbacks.firstWith(codepoint)
+
+  if result.isNil:
+    result = font
+
+
+proc source(atlas: Atlas; font: LoadedFont; codepoint: int32; language: string): LoadedFont =
+  if font.has(codepoint):
+    return font
+
+  let key: SourceKey = (codepoint, language)
+
+  if key notin font.sources:
+    font.sources[key] = atlas.findSource(font, codepoint, language)
+
+  font.sources[key]
+
+
+proc bake(atlas: Atlas; font: LoadedFont; codepoint: int32; em: float32): BakedGlyph =
+  let key: GlyphKey = (codepoint, em)
   if key in font.glyphs:
     return font.glyphs[key]
-  let scale = font.scaleFor(font.sizes[sizeIndex] * atlas.scale)
+  let page = atlas.alpha
+  let scale = font.emScale(em * atlas.scale)
   var x0, y0, x1, y1: cint
   getCodepointBitmapBox(addr font.info, codepoint.cint, scale, scale, addr x0, addr y0, addr x1, addr y1)
   let width = x1 - x0
   let height = y1 - y0
-  result = BakedGlyph(offset: vec2(x0.float32, y0.float32), size: vec2(width.float32, height.float32))
+  result = BakedGlyph(offset: vec2(x0.float32, y0.float32), size: vec2(width.float32, height.float32), found: true)
   if width > 0 and height > 0:
-    let origin = atlas.reserve(width, height)
-    let output = addr atlas.pixels[origin.y * atlas.size + origin.x]
-    makeCodepointBitmap(addr font.info, cast[ptr uint8](output), width, height, atlas.size.cint, scale, scale, codepoint.cint)
-    result.uv0 = vec2(origin.x.float32, origin.y.float32) / atlas.size.float32
-    result.uv1 = vec2((origin.x + width).float32, (origin.y + height).float32) / atlas.size.float32
-    atlas.dirty = true
+    if not page.reserve(width, height, result.origin):
+      return BakedGlyph(missing: true)
+
+    let output = addr page.pixels[result.origin.y * page.size + result.origin.x]
+    makeCodepointBitmap(addr font.info, cast[ptr uint8](output), width, height, page.size.cint, scale, scale, codepoint.cint)
+    page.markDirty(result.origin, width, height)
   font.glyphs[key] = result
+
+
+proc store(page: Page; glyph: ColorGlyph; origin: IVec2) =
+  let row = glyph.width * page.channels
+
+  for y in 0 ..< glyph.height:
+    let target = ((origin.y + y) * page.size + origin.x) * page.channels
+    copyMem(addr page.pixels[target], unsafeAddr glyph.pixels[y * glyph.width], row)
+
+  page.markDirty(origin, glyph.width.int32, glyph.height.int32)
+
+
+proc bakeColor(atlas: Atlas; cluster: string; size: float32): BakedGlyph =
+  var glyph: ColorGlyph
+
+  if not atlas.rasterizer(cluster, size * atlas.scale, glyph):
+    return
+
+  result = BakedGlyph(
+    offset: glyph.offset,
+    size: vec2(glyph.width.float32, glyph.height.float32),
+    advance: glyph.advance,
+    found: true
+  )
+
+  if glyph.width <= 0 or glyph.height <= 0:
+    return
+
+  if not atlas.color.reserve(glyph.width.int32, glyph.height.int32, result.origin):
+    return BakedGlyph(missing: true, found: true)
+
+  atlas.color.store(glyph, result.origin)
+
+
+proc colorBaked(atlas: Atlas; cluster: string; size: float32): BakedGlyph =
+  if atlas.rasterizer.isNil:
+    return
+
+  let key: ClusterKey = (cluster, size)
+
+  if key notin atlas.clusters:
+    atlas.clusters[key] = atlas.bakeColor(cluster, size)
+
+  atlas.clusters[key]
 
 proc prepare*(atlas: Atlas; scale: float32) =
   if scale == atlas.scale:
@@ -162,11 +439,11 @@ proc prepare*(atlas: Atlas; scale: float32) =
   atlas.scale = scale
   atlas.reset()
   for font in atlas.fonts:
-    for sizeIndex in 0 ..< font.sizes.len:
+    for size in font.sizes:
       for codepoint in bakedRunes:
-        discard atlas.bake(font, codepoint.int32, sizeIndex)
-      if findGlyphIndex(addr font.info, ellipsisRune) != 0:
-        discard atlas.bake(font, ellipsisRune, sizeIndex)
+        discard atlas.bake(font, codepoint.int32, font.emOf(size))
+      if font.has(ellipsisRune):
+        discard atlas.bake(font, ellipsisRune, font.emOf(size))
 
 proc sizeIndexFor(font: LoadedFont; size: float32): int =
   for index, baked in font.sizes:
@@ -176,67 +453,166 @@ proc sizeIndexFor(font: LoadedFont; size: float32): int =
 
 proc lineMetrics*(atlas: Atlas; id: FontId; size: float32): LineMetrics =
   let font = atlas.font(id)
-  var ascent, descent, lineGap: cint
-  getFontVMetrics(addr font.info, addr ascent, addr descent, addr lineGap)
   let scale = font.scaleFor(size)
-  LineMetrics(ascent: ascent.float32 * scale, descent: descent.float32 * scale, lineGap: lineGap.float32 * scale)
+  LineMetrics(ascent: font.ascent * scale, descent: font.descent * scale, lineGap: font.lineGap * scale)
 
-proc kerning*(atlas: Atlas; id: FontId; left, right: Rune; size: float32): float32 =
+proc kerning*(atlas: Atlas; id: FontId; left, right: Rune; size: float32; language = ""): float32 =
   let font = atlas.font(id)
-  getCodepointKernAdvance(addr font.info, left.cint, right.cint).float32 * font.scaleFor(size)
+  let source = atlas.source(font, left.int32, language)
 
-proc advance(font: LoadedFont; rune: Rune; size: float32): float32 =
+  if source != atlas.source(font, right.int32, language):
+    return 0
+
+  getCodepointKernAdvance(addr source.info, left.cint, right.cint).float32 * source.emScale(font.emOf(size))
+
+proc advance(font: LoadedFont; rune: Rune; em: float32): float32 =
   var advance, bearing: cint
   getCodepointHMetrics(addr font.info, rune.cint, addr advance, addr bearing)
-  advance.float32 * font.scaleFor(size)
+  advance.float32 * font.emScale(em)
 
-proc measure*(atlas: Atlas; id: FontId; text: string; size: float32): float32 =
+
+proc advance(atlas: Atlas; font: LoadedFont; rune: Rune; size: float32; language: string): float32 =
+  atlas.source(font, rune.int32, language).advance(rune, font.emOf(size))
+
+
+proc measure*(atlas: Atlas; id: FontId; text: string; size: float32; language = ""): float32 =
   let font = atlas.font(id)
   var previous = Rune(0)
   for rune in text.runes:
     if previous.int32 != 0:
-      result += atlas.kerning(id, previous, rune, size)
-    result += font.advance(rune, size)
+      result += atlas.kerning(id, previous, rune, size, language)
+    result += atlas.advance(font, rune, size, language)
     previous = rune
 
-proc glyph*(atlas: Atlas; id: FontId; rune: Rune; size: float32): Glyph =
-  let font = atlas.font(id)
-  let sizeIndex = font.sizeIndexFor(size)
-  let baked = atlas.bake(font, rune.int32, sizeIndex)
-  let ratio = size / font.sizes[sizeIndex]
+
+proc toGlyph(baked: BakedGlyph; page: Page; ratio: float32): Glyph =
+  let origin = vec2(baked.origin.x.float32, baked.origin.y.float32)
   Glyph(
-    uv0: baked.uv0,
-    uv1: baked.uv1,
+    uv0: origin / page.size.float32,
+    uv1: (origin + baked.size) / page.size.float32,
     size: baked.size * ratio,
     offset: baked.offset * ratio,
-    advance: font.advance(rune, size * atlas.scale),
     exact: ratio == 1
   )
 
-proc ellipsisFor*(atlas: Atlas; id: FontId): string =
-  if findGlyphIndex(addr atlas.font(id).info, ellipsisRune) != 0: "\u2026" else: "..."
 
-proc shape*(atlas: Atlas; id: FontId; text: string; size: float32): TextShape =
+proc missingGlyph(atlas: Atlas; font: LoadedFont; bakedSize, ratio: float32): Glyph =
+  result = atlas.bake(font, missingRune, font.emOf(bakedSize)).toGlyph(atlas.alpha, ratio)
+
+
+proc colorGlyph(atlas: Atlas; font: LoadedFont; cluster: string; size: float32; glyph: var Glyph): bool =
+  let bakedSize = font.sizes[font.sizeIndexFor(size)]
+  let ratio = size / bakedSize
+  let baked = atlas.colorBaked(cluster, bakedSize)
+
+  if not baked.found:
+    return false
+
+  glyph = if baked.missing: atlas.missingGlyph(font, bakedSize, ratio) else: baked.toGlyph(atlas.color, ratio)
+  glyph.color = not baked.missing
+  glyph.advance = baked.advance * ratio
+  true
+
+
+proc glyph*(atlas: Atlas; id: FontId; rune: Rune; size: float32; language = ""): Glyph =
+  let font = atlas.font(id)
+
+  if rune.isIgnorable:
+    return
+
+  if not font.has(rune.int32) and atlas.colorGlyph(font, rune.toUTF8, size, result):
+    return
+
+  let bakedSize = font.sizes[font.sizeIndexFor(size)]
+  let ratio = size / bakedSize
+  let baked = atlas.bake(atlas.source(font, rune.int32, language), rune.int32, font.emOf(bakedSize))
+  result = if baked.missing: atlas.missingGlyph(font, bakedSize, ratio) else: baked.toGlyph(atlas.alpha, ratio)
+  result.advance = atlas.advance(font, rune, size * atlas.scale, language)
+
+
+proc unitAt*(atlas: Atlas; id: FontId; text: string; start: int; size: float32; language = ""): TextUnit =
+  var next = start
+  result.rune = text.runeAt(next)
+  let stop = text.clusterEnd(start)
+
+  if stop > next and atlas.colorGlyph(atlas.font(id), text[start ..< stop], size, result.glyph):
+    result.stop = stop
+    result.runes = text[start ..< stop].runeLen
+    result.joined = true
+    return
+
+  result.stop = next
+  result.runes = 1
+  result.glyph = atlas.glyph(id, result.rune, size, language)
+  result.joined = result.glyph.color or result.rune.isIgnorable
+
+proc ellipsisFor*(atlas: Atlas; id: FontId): string =
+  if findGlyphIndex(addr atlas.font(id).info, ellipsisRune) != 0: "…" else: "..."
+
+
+proc kindOf(rune: Rune): RuneKind =
+  if rune == Rune(10):
+    return newline
+
+  if rune.isWhiteSpace:
+    return space
+
+  letter
+
+
+proc extent(atlas: Atlas; font: LoadedFont; unit: TextUnit; size, scale: float32; language: string): tuple[ascent, descent: float32] =
+  if unit.glyph.color:
+    return (-unit.glyph.offset.y / scale, -(unit.glyph.offset.y + unit.glyph.size.y) / scale)
+
+  if unit.rune.isIgnorable:
+    return
+
+  let source = atlas.source(font, unit.rune.int32, language)
+  let emScale = source.emScale(font.emOf(size))
+  (source.ascent * emScale, source.descent * emScale)
+
+
+proc shape*(atlas: Atlas; id: FontId; text: string; size: float32; language = ""): TextShape =
   let metrics = atlas.lineMetrics(id, size)
-  result.height = metrics.ascent - metrics.descent
-  result.lineAdvance = result.height + metrics.lineGap
+  let font = atlas.font(id)
   result.ellipsis = atlas.ellipsisFor(id)
   result.ellipsisWidth = atlas.measure(id, result.ellipsis, size)
-  let font = atlas.font(id)
+  let scale = if atlas.scale > 0: atlas.scale else: 1
   var x: float32
   var previous = Rune(0)
   var offset = 0
-  for rune in text.runes:
-    if previous.int32 != 0:
-      x += atlas.kerning(id, previous, rune, size)
+
+  while offset < text.len:
+    let unit = atlas.unitAt(id, text, offset, size, language)
+
+    if previous.int32 != 0 and not unit.joined:
+      x += atlas.kerning(id, previous, unit.rune, size, language)
+
+    let fit = atlas.extent(font, unit, size, scale, language)
+    result.ascents.add fit.ascent
+    result.descents.add fit.descent
     result.offsets.add offset
     result.positions.add x
-    result.kinds.add(if rune == Rune(10): newline elif rune.isWhiteSpace: space else: letter)
-    x += font.advance(rune, size)
-    offset += rune.size
-    previous = rune
+    result.kinds.add unit.rune.kindOf
+    x += unit.glyph.advance / scale
+    var index = offset + unit.rune.size
+
+    while index < unit.stop:
+      result.offsets.add index
+      result.positions.add x
+      result.kinds.add continuation
+      result.ascents.add 0
+      result.descents.add 0
+      index += text.runeLenAt(index)
+
+    previous = if unit.joined: Rune(0) else: unit.rune
+    offset = unit.stop
+
   result.offsets.add offset
   result.positions.add x
+  result.ascent = metrics.ascent
+  result.descent = metrics.descent
+  result.lineGap = metrics.lineGap
 
 proc width*(shape: TextShape): float32 =
   if shape.positions.len > 0: shape.positions[^1] else: 0
@@ -252,17 +628,37 @@ proc trimEnd(shape: TextShape; first, last: int): int =
   while result > first and shape.kinds[result - 1] == space:
     dec result
 
+proc clusterBoundary(shape: TextShape; index: int): int =
+  result = index
+
+  while result < shape.kinds.len and shape.kinds[result] == continuation:
+    inc result
+
+
 proc truncate(shape: TextShape; line: var TextLine; width: float32) =
   var last = line.last
   while last > line.first and exceeds(shape.span(line.first, last) + shape.ellipsisWidth, width):
     dec last
-  last = shape.trimEnd(line.first, last)
+  last = shape.trimEnd(line.first, shape.clusterBoundary(last))
   if shape.ellipsisWidth <= width:
     line.last = last
     line.ellipsis = true
   else:
     line.last = line.first
   line.width = shape.span(line.first, line.last) + (if line.ellipsis: shape.ellipsisWidth else: 0)
+
+proc fit(shape: TextShape; line: var TextLine; previous: openArray[TextLine]) =
+  line.ascent = shape.ascent
+  line.descent = shape.descent
+
+  for index in line.first ..< line.last:
+    line.ascent = max(line.ascent, shape.ascents[index])
+    line.descent = min(line.descent, shape.descents[index])
+
+  if previous.len > 0:
+    let above = previous[^1]
+    line.top = above.top + above.ascent - above.descent + shape.lineGap
+
 
 proc wrapLines*(shape: TextShape; width: float32; wrap: bool; maxLines: int; ellipsis: bool): seq[TextLine] =
   let count = shape.kinds.len
@@ -297,6 +693,7 @@ proc wrapLines*(shape: TextShape; width: float32; wrap: bool; maxLines: int; ell
     let clamped = maxLines > 0 and result.len + 1 == maxLines and more
     if ellipsis and (clamped or (not wrap and exceeds(line.width, width))):
       shape.truncate(line, width)
+    shape.fit(line, result)
     result.add line
     if clamped or not more:
       break
@@ -306,4 +703,4 @@ proc size*(shape: TextShape; lines: openArray[TextLine]): tuple[width, height: f
   for line in lines:
     result.width = max(result.width, line.width)
   if lines.len > 0:
-    result.height = shape.height + shape.lineAdvance * float32(lines.len - 1)
+    result.height = lines[^1].top + lines[^1].ascent - lines[^1].descent
