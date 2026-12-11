@@ -1,5 +1,7 @@
+import std/algorithm
 import std/hashes
 import std/macros
+import std/sets
 import std/tables
 import std/unicode
 import vmath
@@ -19,6 +21,7 @@ export style
 export theme
 export image
 export curve.Anchor, curve.AnchorKind, curve.Knot, curve.anchor, curve.knot
+export layout.Placement
 export text.Atlas, text.Font, text.FontId, text.newAtlas, text.font, text.toSize, text.`==`
 
 type
@@ -50,8 +53,10 @@ type
     hovered: bool
     pressed: bool
     clicked: bool
+    dismissed: bool
 
   Bounds = object
+    parent: Id
     position: Vec2
     size: Vec2
     clip: ClipRect
@@ -65,6 +70,11 @@ type
     activeId: Id
     previousBounds: Table[Id, Bounds]
     currentBounds: Table[Id, Bounds]
+    previousOrder: seq[Id]
+    currentOrder: seq[Id]
+    hoverChain: HashSet[Id]
+    pressChain: HashSet[Id]
+    indices: Table[Id, int]
     nodes: seq[Node]
     stack: seq[int]
     scopes: seq[Id]
@@ -98,6 +108,9 @@ proc pressed*(handle: Handle): bool =
 proc clicked*(handle: Handle): bool =
   handle.clicked
 
+proc dismissed*(handle: Handle): bool =
+  handle.dismissed
+
 proc callSiteId*(file: string; line, column: int): Id =
   hash((file, line, column))
 
@@ -128,6 +141,26 @@ proc bottom*(handle: Handle; offset = vec2(0, 0)): Anchor =
 
 proc center*(handle: Handle; offset = vec2(0, 0)): Anchor =
   handle.anchor(vec2(0.5, 0.5), offset)
+
+
+proc placement*(target: Anchor; pivot: Vec2): Placement =
+  Placement(target: target, pivot: pivot)
+
+
+proc below*(handle: Handle; offset = vec2(0, 0)): Placement =
+  placement(handle.anchor(vec2(0, 1), offset), vec2(0, 0))
+
+
+proc above*(handle: Handle; offset = vec2(0, 0)): Placement =
+  placement(handle.anchor(vec2(0, 0), offset), vec2(0, 1))
+
+
+proc rightOf*(handle: Handle; offset = vec2(0, 0)): Placement =
+  placement(handle.anchor(vec2(1, 0), offset), vec2(0, 0))
+
+
+proc leftOf*(handle: Handle; offset = vec2(0, 0)): Placement =
+  placement(handle.anchor(vec2(0, 0), offset), vec2(1, 0))
 
 
 proc radiiOf(style: ComputedStyle): Vec4 =
@@ -254,14 +287,7 @@ proc popScope*(ui: var Ui) =
 
 proc interact(ui: var Ui; id: Id): Handle =
   result.id = id
-
-  if id in ui.previousBounds:
-    let bounds = ui.previousBounds[id]
-    result.hovered = bounds.contains(ui.mouse.position)
-
-    if ui.mouse.pressed and bounds.contains(ui.mouse.pressPosition):
-      ui.activeId = id
-
+  result.hovered = id in ui.hoverChain
   result.pressed = ui.activeId == id and ui.mouse.down
 
   if ui.mouse.released and ui.activeId == id:
@@ -323,9 +349,51 @@ proc lineAt*(ui: var Ui; site: Id; knots: openArray[Knot]; class: openArray[Clas
   let parent = ui.stack[^1]
   let computed = compute(ui.theme, class, ui.nodes[parent].classes, style, result.hovered, result.pressed)
   var node = newNode(id, parent, "", class, TextShape(), computed)
-  node.floating = true
+  node.kind = lineNode
   node.knots = @knots
   result.node = ui.nodes.append node
+
+
+proc anchorId(ui: Ui; anchor: Anchor; parent: int): Id =
+  if anchor.kind == parentAnchor:
+    return ui.nodes[parent].id
+
+  anchor.target
+
+
+proc overlayAt*(ui: var Ui; site: Id; placement: Placement; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+  let id = ui.scopedId(site)
+  result = ui.interact(id)
+  let parent = ui.stack[^1]
+  let outside = id notin ui.pressChain and ui.anchorId(placement.target, parent) notin ui.pressChain
+  result.dismissed = ui.mouse.pressed and outside
+  let computed = compute(ui.theme, class, [], style, result.hovered, result.pressed)
+  var node = newNode(id, parent, "", class, TextShape(), computed)
+  node.kind = overlayNode
+  node.placement = placement
+  result.node = ui.nodes.append node
+  ui.stack.add result.node
+  ui.scopes.add id
+
+
+template overlay*(ui: var Ui; placement: Placement; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+  const site = instantiationInfo(-1, true)
+  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
+  let handle = ui.overlayAt(id, placement, class, style)
+  body
+  ui.closeBox(handle)
+
+
+template overlay*(ui: var Ui; placement: Placement; body: untyped): Handle =
+  ui.overlay(placement, [], [], body)
+
+
+template overlay*(ui: var Ui; placement: Placement; class: openArray[Class]; body: untyped): Handle =
+  ui.overlay(placement, class, [], body)
+
+
+template overlay*(ui: var Ui; placement: Placement; style: openArray[Property]; body: untyped): Handle =
+  ui.overlay(placement, [], style, body)
 
 
 template line*(ui: var Ui; knots: openArray[Knot]; class: openArray[Class]; style: openArray[Property]): Handle =
@@ -376,6 +444,32 @@ template button*(ui: var Ui; label: string; class: openArray[Class]): Handle =
 template button*(ui: var Ui; label: string; style: openArray[Property]): Handle =
   ui.button(label, [], style)
 
+proc topmost(ui: Ui; point: Vec2): Id =
+  for index in countdown(ui.previousOrder.high, 0):
+    let id = ui.previousOrder[index]
+
+    if ui.previousBounds[id].contains(point):
+      return id
+
+
+proc chain(ui: Ui; id: Id): HashSet[Id] =
+  var current = id
+
+  while current != 0 and current in ui.previousBounds:
+    result.incl current
+    current = ui.previousBounds[current].parent
+
+
+proc hitTest(ui: var Ui) =
+  ui.hoverChain = ui.chain(ui.topmost(ui.mouse.position))
+  ui.pressChain.clear()
+
+  if ui.mouse.pressed:
+    let pressed = ui.topmost(ui.mouse.pressPosition)
+    ui.pressChain = ui.chain(pressed)
+    ui.activeId = pressed
+
+
 proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.size = size
   ui.scale = scale
@@ -395,6 +489,7 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
       if event.button == left:
         ui.mouse.down = false
         ui.mouse.released = true
+  ui.hitTest()
   ui.drawList.clear()
   ui.nodes.setLen(0)
   ui.stack.setLen(0)
@@ -403,21 +498,23 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.scopes.add 0
   ui.used.clear()
 
-proc recordBounds(ui: var Ui): seq[ClipRect] =
-  result = newSeq[ClipRect](ui.nodes.len)
-  result[0] = ClipRect(position: vec2(0, 0), size: ui.size)
-  ui.currentBounds[ui.nodes[0].id] = Bounds(size: ui.size, clip: result[0])
+proc recordBounds(ui: var Ui) =
+  var clips = newSeq[ClipRect](ui.nodes.len)
+  clips[0] = ClipRect(position: vec2(0, 0), size: ui.size)
+  ui.currentBounds[ui.nodes[0].id] = Bounds(size: ui.size, clip: clips[0])
 
   for index in 1 ..< ui.nodes.len:
     let node = ui.nodes[index]
-    let clip = result[node.parent]
-    result[index] = if node.style.overflow == hidden: clip.intersect(node.paddingBox) else: clip
-    ui.currentBounds[node.id] = Bounds(position: node.position, size: node.size, clip: clip)
+    let clip = if node.kind == overlayNode: clips[0] else: clips[node.parent]
+    clips[index] = if node.style.overflow == hidden: clip.intersect(node.paddingBox) else: clip
+    let parent = ui.nodes[node.parent].id
+    ui.currentBounds[node.id] = Bounds(parent: parent, position: node.position, size: node.size, clip: clip)
 
 
 proc lookup(ui: Ui; id: Id): Bounds =
-  if id in ui.currentBounds:
-    return ui.currentBounds[id]
+  if id in ui.indices:
+    let node = ui.nodes[ui.indices[id]]
+    return Bounds(position: node.position, size: node.size)
 
   ui.previousBounds.getOrDefault(id)
 
@@ -449,7 +546,8 @@ proc linePieces(ui: Ui; node: Node): seq[CurvePiece] =
 proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
   let pieces = ui.linePieces(node)
   let reach = node.style.strokeWidth * 0.5 + lineSlop
-  ui.currentBounds[node.id] = Bounds(clip: clip, pieces: pieces, reach: reach)
+  let parent = ui.nodes[node.parent].id
+  ui.currentBounds[node.id] = Bounds(parent: parent, clip: clip, pieces: pieces, reach: reach)
 
   if clip.isEmpty or node.style.stroke.a <= 0:
     return
@@ -465,10 +563,12 @@ proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
     ui.drawList.addCurve(run.pieces, node.style.stroke, node.style.strokeWidth, ui.scale, dash.roundness, run.startTangent, run.finishTangent)
 
 
-proc drawNode(ui: var Ui; index: int; clip: ClipRect) =
+proc drawNode(ui: var Ui; index: int) =
   let node = ui.nodes[index]
+  let clip = ui.currentBounds[node.id].clip
+  ui.currentOrder.add node.id
 
-  if node.floating:
+  if node.kind == lineNode:
     ui.drawLine(node, clip)
     return
 
@@ -482,12 +582,85 @@ proc drawNode(ui: var Ui; index: int; clip: ClipRect) =
     ui.drawText(node.textPosition, node)
 
 
-proc endFrame*(ui: var Ui): DrawList =
-  ui.nodes.layout(ui.size)
-  let clips = ui.recordBounds()
+proc position(ui: Ui; placement: Placement; size: Vec2; parent: Id): Vec2 =
+  ui.resolve(placement.target, parent) - size * placement.pivot
+
+
+proc flipped(placement: Placement): Placement =
+  result = placement
+  result.target.fraction = vec2(1, 1) - placement.target.fraction
+  result.target.offset = -placement.target.offset
+  result.pivot = vec2(1, 1) - placement.pivot
+
+
+proc overflow(position, size, screen: Vec2): Vec2 =
+  max(-position, vec2(0, 0)) + max(position + size - screen, vec2(0, 0))
+
+
+proc place(ui: Ui; node: Node; size: Vec2): Vec2 =
+  let parent = ui.nodes[node.parent].id
+  let preferred = ui.position(node.placement, size, parent)
+  let opposite = ui.position(node.placement.flipped, size, parent)
+  let preferredOverflow = overflow(preferred, size, ui.size)
+  let oppositeOverflow = overflow(opposite, size, ui.size)
+  vec2(
+    if oppositeOverflow.x < preferredOverflow.x: opposite.x else: preferred.x,
+    if oppositeOverflow.y < preferredOverflow.y: opposite.y else: preferred.y
+  )
+
+
+proc layoutOverlays(ui: var Ui) =
+  for index in 1 ..< ui.nodes.len:
+    if ui.nodes[index].kind == overlayNode:
+      let size = ui.nodes.measureOverlay(index, ui.size.x)
+      let position = ui.place(ui.nodes[index], size)
+      ui.nodes.arrangeOverlay(index, position, size)
+
+
+proc owners(ui: Ui): seq[int] =
+  result = newSeq[int](ui.nodes.len)
 
   for index in 1 ..< ui.nodes.len:
-    ui.drawNode(index, clips[ui.nodes[index].parent])
+    let node = ui.nodes[index]
+    result[index] = if node.kind == overlayNode: index else: result[node.parent]
+
+
+proc layerRoots(ui: Ui): seq[int] =
+  var overlays: seq[(int, int)]
+
+  for index in 1 ..< ui.nodes.len:
+    if ui.nodes[index].kind == overlayNode:
+      overlays.add (ui.nodes[index].style.layer, index)
+
+  overlays.sort()
+  result = @[0]
+
+  for overlay in overlays:
+    result.add overlay[1]
+
+
+proc drawLayers(ui: var Ui) =
+  let owners = ui.owners
+  var members = newSeq[seq[int]](ui.nodes.len)
+
+  for index in 1 ..< ui.nodes.len:
+    members[owners[index]].add index
+
+  for root in ui.layerRoots:
+    for index in members[root]:
+      ui.drawNode(index)
+
+
+proc endFrame*(ui: var Ui): DrawList =
+  ui.indices.clear()
+
+  for index, node in ui.nodes:
+    ui.indices[node.id] = index
+
+  ui.nodes.layout(ui.size)
+  ui.layoutOverlays()
+  ui.recordBounds()
+  ui.drawLayers()
 
   if ui.atlas.dirty:
     ui.drawList.textureUpdates.add TextureUpdate(
@@ -512,6 +685,8 @@ proc endFrame*(ui: var Ui): DrawList =
     ui.activeId = 0
   swap(ui.previousBounds, ui.currentBounds)
   ui.currentBounds.clear()
+  swap(ui.previousOrder, ui.currentOrder)
+  ui.currentOrder.setLen(0)
   ui.drawList
 
 template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; body: untyped): DrawList =

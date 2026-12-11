@@ -27,11 +27,8 @@
 - [ ] Text Input
 - [x] 9-Slices
 - [x] Styled line renderer (bezier) with mouse interaction
-- [ ] Layers and z-order for overlays (popups, menus, tooltips, dropdowns)
+- [x] Layers and z-order for overlays (popups, menus, tooltips, dropdowns)
 - [ ] Disabled state for a whole subtree
-- [ ] Drag and drop: sources, targets, payloads, peek before accepting
-- [ ] Per-id persistent state (open/closed, scroll offsets, sizes)
-- [ ] Settings persistence (window and dock layout)
 
 ## Input
 - [ ] Keyboard: key down, pressed and released, full key set
@@ -44,6 +41,7 @@
 - [ ] Drag threshold
 - [ ] Mouse cursor shapes
 - [ ] Clipboard: get and set text through platform-provided hooks, also usable by the app
+- [ ] Drag and drop: sources, targets, payloads, peek before accepting
 
 ## Text
 - [ ] Any Unicode codepoint, baked on demand
@@ -62,10 +60,12 @@
 - [ ] Progress bar
 - [ ] Checkbox
 - [ ] Radio Button
+- [ ] Per-id persistent state (open/closed, scroll offsets, sizes)
 - [ ] Focus and Selection
 - [ ] Focus ring and Tab navigation
 - [ ] Window
 - [ ] Docking, with programmatic layout
+- [ ] Settings persistence (window and dock layout)
 - [ ] Tooltips
 - [ ] Float, Int, Vector, Matrix input
 - [ ] Drag-to-scrub numeric input (scalar, 2, 3, 4 components)

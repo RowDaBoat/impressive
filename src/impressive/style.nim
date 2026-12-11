@@ -42,7 +42,7 @@ type
     background, backgroundImage, width, height, radius, textColor, font, fontSize,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, layer,
     hover, active, focus, disabled
 
   Property* = object
@@ -70,7 +70,7 @@ type
       backgroundImage*: BackgroundImage
     of PropertyKind.wrap, PropertyKind.ellipsis:
       enabled*: bool
-    of PropertyKind.maxLines:
+    of PropertyKind.maxLines, PropertyKind.layer:
       count*: int
     of PropertyKind.dash:
       dash*: Dash
@@ -102,6 +102,7 @@ type
     stroke*: Color = color(1, 1, 1, 1)
     strokeWidth*: float32 = 1
     dash*: Dash
+    layer*: int
 
 proc `==`*(a, b: Class): bool {.borrow.}
 proc hash*(class: Class): Hash {.borrow.}
@@ -210,6 +211,9 @@ proc maxLines*(count: int): Property =
 proc ellipsis*(enabled: bool): Property =
   Property(kind: PropertyKind.ellipsis, enabled: enabled)
 
+proc layer*(order: int): Property =
+  Property(kind: PropertyKind.layer, count: order)
+
 proc stroke*(color: Color): Property =
   Property(kind: PropertyKind.stroke, value: color)
 
@@ -260,6 +264,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.stroke: computed.stroke = property.value
     of PropertyKind.strokeWidth: computed.strokeWidth = property.length
     of PropertyKind.dash: computed.dash = property.dash
+    of PropertyKind.layer: computed.layer = property.count
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled: discard
 
 proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =

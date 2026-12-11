@@ -5,7 +5,15 @@ import text
 import curve
 
 type
+  NodeKind* = enum
+    boxNode, lineNode, overlayNode
+
+  Placement* = object
+    target*: Anchor
+    pivot*: Vec2
+
   Node* = object
+    kind*: NodeKind
     id*: Hash
     parent*: int
     firstChild*, lastChild*, next*: int
@@ -16,8 +24,8 @@ type
     textSize*: Vec2
     textPosition*: Vec2
     style*: ComputedStyle
-    floating*: bool
     knots*: seq[Knot]
+    placement*: Placement
     measured: Vec2
     wraps: bool
     position*, size*: Vec2
@@ -50,7 +58,7 @@ proc append*(nodes: var seq[Node]; node: Node): int =
 iterator children(nodes: seq[Node]; index: int): int =
   var child = nodes[index].firstChild
   while child != noNode:
-    if not nodes[child].floating:
+    if nodes[child].kind == boxNode:
       yield child
     child = nodes[child].next
 
@@ -231,3 +239,12 @@ proc layout*(nodes: var seq[Node]; size: Vec2) =
     return
   nodes.measure(0, size.x)
   nodes.arrange(0, vec2(0, 0), size)
+
+
+proc measureOverlay*(nodes: var seq[Node]; index: int; available: float32): Vec2 =
+  nodes.measure(index, available)
+  nodes[index].measured
+
+
+proc arrangeOverlay*(nodes: var seq[Node]; index: int; position, size: Vec2) =
+  nodes.arrange(index, position, size)

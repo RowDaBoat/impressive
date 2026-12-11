@@ -76,6 +76,12 @@ const
   tabs = class("tabs")
   tabButton = class("tabButton")
   selected = class("selected")
+  clipFrame = class("clipFrame")
+  combo = class("combo")
+  comboList = class("comboList")
+  option = class("option")
+  tip = class("tip")
+  help = class("help")
 
 let
   pageColor = color(0.07, 0.07, 0.09)
@@ -130,7 +136,14 @@ let theme = newTheme([
   rule(dashed, [stroke accentColor, strokeWidth 3, dash(length = 12, spacing = 6, roundness = 0)]),
   rule(pill, [stroke dangerColor, strokeWidth 6, dash(length = 16, spacing = 10, roundness = 0.5)]),
 
+  rule(clipFrame, [width 190, height 52, padding 6, radius 6, background trackColor, border 1, borderColor edgeColor, overflow Overflow.hidden]),
+  rule(comboList, [width 160, direction column, padding 4, gap 2, radius 6, background panelColor, border 1, borderColor edgeColor, hover [borderColor accentColor]]),
+  rule(tip, [layer 1, padding(4, 8), radius 4, background edgeColor]),
+
   rule(buttonClass, [padding(10, 18), radius 8, font sans, fontSize 16, textColor white]),
+  rule(buttonClass and combo, [width 160, padding(8, 12), radius 6, fontSize 14, background panelColor, border 1, borderColor edgeColor, hover [borderColor accentColor]]),
+  rule(buttonClass and option, [padding(6, 10), radius 4, fontSize 14, hover [background accentColor]]),
+  rule(buttonClass and help, [width 32, height 32, padding 0, justify Justify.center, align Align.center, radius 16, background trackColor, hover [background accentColor]]),
   rule(buttonClass and primary, [width 180, height 44, background accentColor, hover [background accentHover], active [background accentPressed, font mono]]),
   rule(tabs, [gap 4, padding 4, radius 10, background panelColor, border 1, borderColor edgeColor]),
   rule(buttonClass and tabButton, [padding(8, 14), radius 6, fontSize 14, textColor mutedColor, hover [background trackColor, textColor white]]),
@@ -150,11 +163,20 @@ type
     textTab = "Text"
     slicesTab = "9-slices"
     linesTab = "Lines"
+    overlaysTab = "Overlays"
+
+  Choice = object
+    selected: int
+    open: bool
 
   State = object
     clicks: int
     resets: int
     tab: Tab
+    top: Choice
+    bottom: Choice
+
+const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
 template section(ui: var Ui; name: string; body: untyped) =
   ui.box([card]):
@@ -327,6 +349,52 @@ proc lineDemo(ui: var Ui; state: var State) =
     ui.text("wire clicked " & $state.clicks & " times", [label], [width 240])
 
 
+proc dropdown(ui: var Ui; choice: var Choice) =
+  let picker = ui.button(fruits[choice.selected], [combo])
+
+  if picker.clicked:
+    choice.open = not choice.open
+
+  if not choice.open:
+    return
+
+  let list = ui.overlay(below(picker, vec2(0, 4)), [comboList]):
+    for index, fruit in fruits:
+      ui.keyed(index):
+        if ui.button(fruit, [option]).clicked:
+          choice.selected = index
+          choice.open = false
+
+  if list.dismissed:
+    choice.open = false
+
+
+proc overlayDemo(ui: var Ui; state: var State) =
+  ui.section("Overlays"):
+    ui.box([group], [align Align.center]):
+      ui.box([clipFrame]):
+        ui.keyed("top"):
+          ui.dropdown(state.top)
+
+      ui.text("inside overflow hidden", [caption])
+      let helpButton = ui.button("?", [help])
+
+      if helpButton.hovered:
+        ui.overlay(rightOf(helpButton, vec2(8, 0)), [tip]):
+          ui.text("overlays draw above everything", [caption], [textColor white])
+
+    if ui.button("Clicked " & $state.clicks & " times", [primary]).clicked:
+      inc state.clicks
+
+    ui.box([], [height 300]): discard
+
+    ui.box([group], [align Align.center]):
+      ui.keyed("bottom"):
+        ui.dropdown(state.bottom)
+
+      ui.text("flips above near the window edge", [caption])
+
+
 proc tabClasses(tab: Tab; state: State): seq[Class] =
   result = @[tabButton]
 
@@ -356,6 +424,7 @@ proc tabContent(ui: var Ui; state: var State) =
   of textTab: ui.textDemo()
   of slicesTab: ui.sliceDemo()
   of linesTab: ui.lineDemo(state)
+  of overlaysTab: ui.overlayDemo(state)
 
 
 proc showcase(ui: var Ui; state: var State) =
