@@ -19,11 +19,19 @@ type
   CommandKind* = enum
     draw
 
+  ShaderKind* = enum
+    boxShader, curveShader
+
+  CurvePiece* = object
+    start*, control*, finish*: Vec2
+    straight*: bool
+
   Command* = object
     kind*: CommandKind
     indexOffset*: uint32
     indexCount*: uint32
     texture*: uint32
+    shader*: ShaderKind
     clip*: ClipRect
 
   TextureFormat* = enum
@@ -40,6 +48,7 @@ type
     indices*: seq[uint32]
     commands*: seq[Command]
     textureUpdates*: seq[TextureUpdate]
+    pieces*: seq[Vec4]
     clip*: ClipRect
 
 proc intersect*(a, b: ClipRect): ClipRect =
@@ -55,14 +64,16 @@ proc clear*(drawList: DrawList) =
   drawList.indices.setLen(0)
   drawList.commands.setLen(0)
   drawList.textureUpdates.setLen(0)
+  drawList.pieces.setLen(0)
 
-proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32) =
+proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32; shader = boxShader) =
   if drawList.commands.len > 0:
     let last = addr drawList.commands[^1]
-    if last.kind == draw and last.texture == texture and last.clip == drawList.clip and last.indexOffset + last.indexCount == indexOffset:
+    let mergeable = last.kind == draw and last.texture == texture and last.shader == shader and last.clip == drawList.clip
+    if mergeable and last.indexOffset + last.indexCount == indexOffset:
       last.indexCount += indexCount
       return
-  drawList.commands.add Command(kind: draw, indexOffset: indexOffset, indexCount: indexCount, texture: texture, clip: drawList.clip)
+  drawList.commands.add Command(kind: draw, indexOffset: indexOffset, indexCount: indexCount, texture: texture, shader: shader, clip: drawList.clip)
 
 proc addPiece*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; radii: Vec4; texture: uint32; local, frame: Vec2; tile = vec4(0, 0, 0, 0); border = 0'f32) =
   let base = drawList.vertices.len.uint32
@@ -83,3 +94,49 @@ proc addPiece*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color;
 
 proc addQuad*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; radii: Vec4; texture: uint32; border = 0'f32) =
   drawList.addPiece(position, size, uv0, uv1, color, radii, texture, vec2(0, 0), size, border = border)
+
+
+proc addPieces(drawList: DrawList; pieces: openArray[CurvePiece]; scale: float32) =
+  for piece in pieces:
+    let start = piece.start * scale
+    let control = piece.control * scale
+    let finish = piece.finish * scale
+    let straight = if piece.straight: 1'f32 else: 0'f32
+    drawList.pieces.add vec4(start.x, start.y, control.x, control.y)
+    drawList.pieces.add vec4(finish.x, finish.y, straight, 0)
+
+
+proc piecesBounds(pieces: openArray[CurvePiece]): tuple[low, high: Vec2] =
+  result.low = pieces[0].start
+  result.high = pieces[0].start
+  for piece in pieces:
+    for point in [piece.start, piece.control, piece.finish]:
+      result.low = min(result.low, point)
+      result.high = max(result.high, point)
+
+
+proc addCurve*(drawList: DrawList; pieces: openArray[CurvePiece]; color: Color; width, scale: float32; roundness = -1'f32; startTangent, finishTangent = vec2(0, 0)) =
+  if pieces.len == 0:
+    return
+
+  let pixelWidth = width * scale
+  let halfWidth = max(pixelWidth, 1) * 0.5
+  let fade = min(pixelWidth, 1)
+  let first = (drawList.pieces.len div 2).float32
+  drawList.addPieces(pieces, scale)
+  let bounds = pieces.piecesBounds
+  let reach = if roundness < 0: halfWidth else: halfWidth * 1.5'f32
+  let padding = vec2(reach + 1, reach + 1)
+  let low = bounds.low * scale - padding
+  let high = bounds.high * scale + padding
+  let base = drawList.vertices.len.uint32
+  let indexOffset = drawList.indices.len.uint32
+  let parameters = vec4(first, pieces.len.float32, halfWidth, fade)
+  let tangents = vec4(startTangent.x, startTangent.y, finishTangent.x, finishTangent.y)
+
+  for corner in [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)]:
+    let position = mix(low, high, corner)
+    drawList.vertices.add Vertex(position: position, color: color.rgba, local: position, size: high - low, radii: parameters, border: roundness, tile: tangents)
+
+  drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
+  drawList.addCommand(indexOffset, 6, 0, curveShader)

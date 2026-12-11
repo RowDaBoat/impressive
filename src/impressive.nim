@@ -10,6 +10,7 @@ import impressive/text
 import impressive/layout
 import impressive/theme
 import impressive/image
+import impressive/curve
 
 export vmath
 export chroma
@@ -17,6 +18,7 @@ export drawlist
 export style
 export theme
 export image
+export curve.Anchor, curve.AnchorKind, curve.Knot, curve.anchor, curve.knot
 export text.Atlas, text.Font, text.FontId, text.newAtlas, text.font, text.toSize, text.`==`
 
 type
@@ -53,6 +55,8 @@ type
     position: Vec2
     size: Vec2
     clip: ClipRect
+    pieces: seq[CurvePiece]
+    reach: float32
 
   Ui* = object
     size: Vec2
@@ -69,7 +73,9 @@ type
     theme: Theme
     drawList: DrawList
 
-const atlasTexture = 1'u32
+const
+  atlasTexture = 1'u32
+  lineSlop = 4'f32
 
 proc imageTexture(index: int): uint32 =
   atlasTexture + 1 + index.uint32
@@ -98,6 +104,30 @@ proc callSiteId*(file: string; line, column: int): Id =
 macro callSite*(node: typed): Id =
   let info = node.lineInfoObj
   newLit(callSiteId(info.filename, info.line, info.column))
+
+
+proc anchor*(handle: Handle; fraction = vec2(0.5, 0.5); offset = vec2(0, 0)): Anchor =
+  Anchor(kind: boxAnchor, target: handle.id, fraction: fraction, offset: offset)
+
+
+proc left*(handle: Handle; offset = vec2(0, 0)): Anchor =
+  handle.anchor(vec2(0, 0.5), offset)
+
+
+proc right*(handle: Handle; offset = vec2(0, 0)): Anchor =
+  handle.anchor(vec2(1, 0.5), offset)
+
+
+proc top*(handle: Handle; offset = vec2(0, 0)): Anchor =
+  handle.anchor(vec2(0.5, 0), offset)
+
+
+proc bottom*(handle: Handle; offset = vec2(0, 0)): Anchor =
+  handle.anchor(vec2(0.5, 1), offset)
+
+
+proc center*(handle: Handle; offset = vec2(0, 0)): Anchor =
+  handle.anchor(vec2(0.5, 0.5), offset)
 
 
 proc radiiOf(style: ComputedStyle): Vec4 =
@@ -193,7 +223,13 @@ proc contains(position, size, point: Vec2): bool =
     point.x < position.x + size.x and point.y < position.y + size.y
 
 proc contains(bounds: Bounds; point: Vec2): bool =
-  contains(bounds.position, bounds.size, point) and contains(bounds.clip.position, bounds.clip.size, point)
+  if not contains(bounds.clip.position, bounds.clip.size, point):
+    return false
+
+  if bounds.pieces.len > 0:
+    return bounds.pieces.distance(point) <= bounds.reach
+
+  contains(bounds.position, bounds.size, point)
 
 proc scaled(clip: ClipRect; scale: float32): ClipRect =
   ClipRect(position: clip.position * scale, size: clip.size * scale)
@@ -216,18 +252,26 @@ proc popScope*(ui: var Ui) =
   if ui.scopes.len > 1:
     ui.scopes.setLen(ui.scopes.len - 1)
 
-proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
-  let id = ui.scopedId(site)
+proc interact(ui: var Ui; id: Id): Handle =
   result.id = id
+
   if id in ui.previousBounds:
     let bounds = ui.previousBounds[id]
     result.hovered = bounds.contains(ui.mouse.position)
+
     if ui.mouse.pressed and bounds.contains(ui.mouse.pressPosition):
       ui.activeId = id
+
   result.pressed = ui.activeId == id and ui.mouse.down
+
   if ui.mouse.released and ui.activeId == id:
     result.clicked = result.hovered
     ui.activeId = 0
+
+
+proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+  let id = ui.scopedId(site)
+  result = ui.interact(id)
   let parent = ui.stack[^1]
   let computed = compute(ui.theme, class, ui.nodes[parent].classes, style, result.hovered, result.pressed)
   result.node = ui.nodes.append newNode(id, parent, text, class, ui.shape(text, computed), computed)
@@ -272,6 +316,35 @@ template keyed*(ui: var Ui; key: typed; body: untyped) =
   ui.pushScope(hash(key))
   body
   ui.popScope()
+
+proc lineAt*(ui: var Ui; site: Id; knots: openArray[Knot]; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+  let id = ui.scopedId(site)
+  result = ui.interact(id)
+  let parent = ui.stack[^1]
+  let computed = compute(ui.theme, class, ui.nodes[parent].classes, style, result.hovered, result.pressed)
+  var node = newNode(id, parent, "", class, TextShape(), computed)
+  node.floating = true
+  node.knots = @knots
+  result.node = ui.nodes.append node
+
+
+template line*(ui: var Ui; knots: openArray[Knot]; class: openArray[Class]; style: openArray[Property]): Handle =
+  const site = instantiationInfo(-1, true)
+  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
+  ui.lineAt(id, knots, class, style)
+
+
+template line*(ui: var Ui; knots: openArray[Knot]): Handle =
+  ui.line(knots, [], [])
+
+
+template line*(ui: var Ui; knots: openArray[Knot]; class: openArray[Class]): Handle =
+  ui.line(knots, class, [])
+
+
+template line*(ui: var Ui; knots: openArray[Knot]; style: openArray[Property]): Handle =
+  ui.line(knots, [], style)
+
 
 proc withClass(class: Class; classes: openArray[Class]): seq[Class] =
   result = @[class]
@@ -330,21 +403,92 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.scopes.add 0
   ui.used.clear()
 
-proc endFrame*(ui: var Ui): DrawList =
-  ui.nodes.layout(ui.size)
-  var clips = newSeq[ClipRect](ui.nodes.len)
-  clips[0] = ClipRect(position: vec2(0, 0), size: ui.size)
+proc recordBounds(ui: var Ui): seq[ClipRect] =
+  result = newSeq[ClipRect](ui.nodes.len)
+  result[0] = ClipRect(position: vec2(0, 0), size: ui.size)
+  ui.currentBounds[ui.nodes[0].id] = Bounds(size: ui.size, clip: result[0])
+
   for index in 1 ..< ui.nodes.len:
     let node = ui.nodes[index]
-    let clip = clips[node.parent]
-    clips[index] = if node.style.overflow == hidden: clip.intersect(node.paddingBox) else: clip
+    let clip = result[node.parent]
+    result[index] = if node.style.overflow == hidden: clip.intersect(node.paddingBox) else: clip
     ui.currentBounds[node.id] = Bounds(position: node.position, size: node.size, clip: clip)
-    if clip.isEmpty:
-      continue
-    ui.drawList.clip = clip.scaled(ui.scale)
-    ui.drawBox(node.position, node.size, node.style)
-    if node.text.len > 0:
-      ui.drawText(node.textPosition, node)
+
+
+proc lookup(ui: Ui; id: Id): Bounds =
+  if id in ui.currentBounds:
+    return ui.currentBounds[id]
+
+  ui.previousBounds.getOrDefault(id)
+
+
+proc resolve(ui: Ui; anchor: Anchor; parent: Id): Vec2 =
+  let target = if anchor.kind == parentAnchor: parent else: anchor.target
+  let bounds = ui.lookup(target)
+  bounds.position + bounds.size * anchor.fraction + anchor.offset
+
+
+proc spanPieces(ui: Ui; current, next: Knot; parent: Id; tolerance: float32): seq[CurvePiece] =
+  let start = ui.resolve(current.point, parent)
+  let finish = ui.resolve(next.point, parent)
+  let after = ui.resolve(current.after, parent)
+  let before = ui.resolve(next.before, parent)
+  let hasAfter = current.after.kind != noAnchor
+  let hasBefore = next.before.kind != noAnchor
+  spanPieces(start, after, before, finish, hasAfter, hasBefore, tolerance)
+
+
+proc linePieces(ui: Ui; node: Node): seq[CurvePiece] =
+  let parent = ui.nodes[node.parent].id
+  let tolerance = 0.25 / ui.scale
+
+  for index in 0 ..< node.knots.len - 1:
+    result.add ui.spanPieces(node.knots[index], node.knots[index + 1], parent, tolerance)
+
+
+proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
+  let pieces = ui.linePieces(node)
+  let reach = node.style.strokeWidth * 0.5 + lineSlop
+  ui.currentBounds[node.id] = Bounds(clip: clip, pieces: pieces, reach: reach)
+
+  if clip.isEmpty or node.style.stroke.a <= 0:
+    return
+
+  ui.drawList.clip = clip.scaled(ui.scale)
+  let dash = node.style.dash
+
+  if dash.spacing <= 0:
+    ui.drawList.addCurve(pieces, node.style.stroke, node.style.strokeWidth, ui.scale)
+    return
+
+  for run in pieces.dashRuns(dash.length, dash.spacing):
+    ui.drawList.addCurve(run.pieces, node.style.stroke, node.style.strokeWidth, ui.scale, dash.roundness, run.startTangent, run.finishTangent)
+
+
+proc drawNode(ui: var Ui; index: int; clip: ClipRect) =
+  let node = ui.nodes[index]
+
+  if node.floating:
+    ui.drawLine(node, clip)
+    return
+
+  if clip.isEmpty:
+    return
+
+  ui.drawList.clip = clip.scaled(ui.scale)
+  ui.drawBox(node.position, node.size, node.style)
+
+  if node.text.len > 0:
+    ui.drawText(node.textPosition, node)
+
+
+proc endFrame*(ui: var Ui): DrawList =
+  ui.nodes.layout(ui.size)
+  let clips = ui.recordBounds()
+
+  for index in 1 ..< ui.nodes.len:
+    ui.drawNode(index, clips[ui.nodes[index].parent])
+
   if ui.atlas.dirty:
     ui.drawList.textureUpdates.add TextureUpdate(
       texture: atlasTexture,

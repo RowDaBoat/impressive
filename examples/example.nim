@@ -58,6 +58,13 @@ const
   stack = class("stack")
   bar = class("bar")
   primary = class("primary")
+  canvas = class("canvas")
+  node = class("node")
+  wire = class("wire")
+  guide = class("guide")
+  dotted = class("dotted")
+  dashed = class("dashed")
+  pill = class("pill")
   danger = class("danger")
   viewport = class("viewport")
   item = class("item")
@@ -115,6 +122,14 @@ let theme = newTheme([
   rule(banner, [width 220, height 60, padding(8, 24), align Align.center, textColor white, backgroundImage(ribbon, slices(4, 20, 4, 20))]),
   rule(item, [width 190, height 24, padding(0, 8), align Align.center, radius 4, background accentColor, fontSize 12]),
 
+  rule(canvas, [width 640, height 360, padding 24, gap 120, align Align.center, background trackColor, radius 8]),
+  rule(node, [width 120, height 64, justify Justify.center, align Align.center, background panelColor, radius 8, border 1, borderColor edgeColor]),
+  rule(wire, [stroke accentColor, strokeWidth 3, hover [stroke accentHover, strokeWidth 4], active [stroke dangerColor]]),
+  rule(guide, [stroke mutedColor, strokeWidth 1]),
+  rule(dotted, [stroke mutedColor, strokeWidth 4, dash(length = 0, spacing = 8, roundness = 1)]),
+  rule(dashed, [stroke accentColor, strokeWidth 3, dash(length = 12, spacing = 6, roundness = 0)]),
+  rule(pill, [stroke dangerColor, strokeWidth 6, dash(length = 16, spacing = 10, roundness = 0.5)]),
+
   rule(buttonClass, [padding(10, 18), radius 8, font sans, fontSize 16, textColor white]),
   rule(buttonClass and primary, [width 180, height 44, background accentColor, hover [background accentHover], active [background accentPressed, font mono]]),
   rule(tabs, [gap 4, padding 4, radius 10, background panelColor, border 1, borderColor edgeColor]),
@@ -134,6 +149,7 @@ type
     overflowTab = "Overflow"
     textTab = "Text"
     slicesTab = "9-slices"
+    linesTab = "Lines"
 
   State = object
     clicks: int
@@ -280,6 +296,37 @@ proc buttons(ui: var Ui; state: var State) =
         inc state.resets
       ui.text("resets: " & $state.resets, [caption])
 
+proc lineDemo(ui: var Ui; state: var State) =
+  ui.section("Lines"):
+    ui.box([canvas]):
+      let source = ui.box("Source", [node]): discard
+      let target = ui.box("Target", [node], [alignSelf Align.finish]): discard
+
+      ui.line([knot(right(source)), knot(left(target))], [dotted])
+
+      let link = ui.line([
+        knot(right(source), after = right(source, vec2(80, 0))),
+        knot(left(target), before = left(target, vec2(-80, 0)))
+      ], [wire])
+
+      if link.clicked:
+        inc state.clicks
+
+      ui.line([
+        knot(anchor(source, vec2(0.5, 0))),
+        knot(anchor(source, vec2(0.5, 0), vec2(0, -40))),
+        knot(anchor(target, vec2(0.5, 0), vec2(0, -40))),
+        knot(anchor(target, vec2(0.5, 0)))
+      ], [dashed])
+
+      ui.line([
+        knot(bottom(source), after = bottom(source, vec2(0, 120))),
+        knot(bottom(target), before = bottom(target, vec2(0, 60)))
+      ], [pill])
+
+    ui.text("wire clicked " & $state.clicks & " times", [label], [width 240])
+
+
 proc tabClasses(tab: Tab; state: State): seq[Class] =
   result = @[tabButton]
 
@@ -308,6 +355,7 @@ proc tabContent(ui: var Ui; state: var State) =
   of overflowTab: ui.overflowDemo(state)
   of textTab: ui.textDemo()
   of slicesTab: ui.sliceDemo()
+  of linesTab: ui.lineDemo(state)
 
 
 proc showcase(ui: var Ui; state: var State) =

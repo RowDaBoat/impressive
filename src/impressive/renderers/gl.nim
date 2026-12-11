@@ -12,6 +12,11 @@ type
     program: GLuint
     viewport: GLint
     atlas: GLint
+    curveProgram: GLuint
+    curveViewport: GLint
+    curvePieces: GLint
+    pieceBuffer: GLuint
+    pieceTexture: GLuint
     textures: Table[uint32, GLuint]
     vao: GLuint
     vbo: GLuint
@@ -56,6 +61,14 @@ proc newGlRenderer*(): GlRenderer =
   )
   result.viewport = glGetUniformLocation(result.program, "viewport")
   result.atlas = glGetUniformLocation(result.program, "atlas")
+  result.curveProgram = linkProgram(
+    compileShader(GL_VERTEX_SHADER, boxVertexGlsl),
+    compileShader(GL_FRAGMENT_SHADER, curveFragmentGlsl)
+  )
+  result.curveViewport = glGetUniformLocation(result.curveProgram, "viewport")
+  result.curvePieces = glGetUniformLocation(result.curveProgram, "pieces")
+  glGenBuffers(1, addr result.pieceBuffer)
+  glGenTextures(1, addr result.pieceTexture)
   glGenVertexArrays(1, addr result.vao)
   glGenBuffers(1, addr result.vbo)
   glGenBuffers(1, addr result.ebo)
@@ -92,6 +105,30 @@ proc update(renderer: GlRenderer; update: TextureUpdate) =
   of rgba:
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8.GLint, update.width.GLsizei, update.height.GLsizei, 0, GL_RGBA, GL_UNSIGNED_BYTE, update.pixels)
 
+proc uploadPieces(renderer: GlRenderer; drawList: DrawList) =
+  if drawList.pieces.len == 0:
+    return
+
+  glBindBuffer(GL_TEXTURE_BUFFER, renderer.pieceBuffer)
+  glBufferData(GL_TEXTURE_BUFFER, drawList.pieces.len * sizeof(Vec4), addr drawList.pieces[0], GL_STREAM_DRAW)
+  glActiveTexture(GL_TEXTURE1)
+  glBindTexture(GL_TEXTURE_BUFFER, renderer.pieceTexture)
+  glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, renderer.pieceBuffer)
+  glBindBuffer(GL_TEXTURE_BUFFER, 0)
+
+
+proc useProgram(renderer: GlRenderer; shader: ShaderKind; framebufferSize: IVec2) =
+  case shader
+  of boxShader:
+    glUseProgram(renderer.program)
+    glUniform2f(renderer.viewport, framebufferSize.x.GLfloat, framebufferSize.y.GLfloat)
+    glUniform1i(renderer.atlas, 0)
+  of curveShader:
+    glUseProgram(renderer.curveProgram)
+    glUniform2f(renderer.curveViewport, framebufferSize.x.GLfloat, framebufferSize.y.GLfloat)
+    glUniform1i(renderer.curvePieces, 1)
+
+
 proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
   for update in drawList.textureUpdates:
     renderer.update(update)
@@ -100,9 +137,9 @@ proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
   glViewport(0, 0, framebufferSize.x.GLsizei, framebufferSize.y.GLsizei)
   glEnable(GL_BLEND)
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-  glUseProgram(renderer.program)
-  glUniform2f(renderer.viewport, framebufferSize.x.GLfloat, framebufferSize.y.GLfloat)
-  glUniform1i(renderer.atlas, 0)
+  renderer.uploadPieces(drawList)
+  var shader = boxShader
+  renderer.useProgram(shader, framebufferSize)
   glActiveTexture(GL_TEXTURE0)
   glEnable(GL_SCISSOR_TEST)
   glBindVertexArray(renderer.vao)
@@ -116,6 +153,9 @@ proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
       let low = floor(command.clip.position)
       let high = ceil(command.clip.position + command.clip.size)
       glScissor(low.x.GLint, (framebufferSize.y.float32 - high.y).GLint, (high.x - low.x).GLsizei, (high.y - low.y).GLsizei)
+      if command.shader != shader:
+        shader = command.shader
+        renderer.useProgram(shader, framebufferSize)
       glBindTexture(GL_TEXTURE_2D, renderer.textures.getOrDefault(command.texture))
       glDrawElements(GL_TRIANGLES, command.indexCount.GLsizei, GL_UNSIGNED_INT, cast[pointer](command.indexOffset.int * sizeof(uint32)))
   glDisable(GL_SCISSOR_TEST)

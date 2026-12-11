@@ -2,6 +2,7 @@ import std/hashes
 import vmath
 import style
 import text
+import curve
 
 type
   Node* = object
@@ -15,6 +16,8 @@ type
     textSize*: Vec2
     textPosition*: Vec2
     style*: ComputedStyle
+    floating*: bool
+    knots*: seq[Knot]
     measured: Vec2
     wraps: bool
     position*, size*: Vec2
@@ -47,7 +50,8 @@ proc append*(nodes: var seq[Node]; node: Node): int =
 iterator children(nodes: seq[Node]; index: int): int =
   var child = nodes[index].firstChild
   while child != noNode:
-    yield child
+    if not nodes[child].floating:
+      yield child
     child = nodes[child].next
 
 proc main(v: Vec2; direction: Direction): float32 =

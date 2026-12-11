@@ -26,7 +26,7 @@
 - [x] Text ellipsis
 - [ ] Text Input
 - [x] 9-Slices
-- [ ] Styled line renderer (bezier) with mouse interaction
+- [x] Styled line renderer (bezier) with mouse interaction
 - [ ] Layers and z-order for overlays (popups, menus, tooltips, dropdowns)
 - [ ] Disabled state for a whole subtree
 - [ ] Drag and drop: sources, targets, payloads, peek before accepting

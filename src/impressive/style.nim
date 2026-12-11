@@ -27,6 +27,11 @@ type
   Fill* = enum
     stretch, tile
 
+  Dash* = object
+    length*: float32
+    spacing*: float32
+    roundness*: float32 = 1
+
   BackgroundImage* = object
     image*: ImageId
     slices*: Sides
@@ -37,15 +42,15 @@ type
     background, backgroundImage, width, height, radius, textColor, font, fontSize,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
-    wrap, maxLines, ellipsis,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash,
     hover, active, focus, disabled
 
   Property* = object
     case kind*: PropertyKind
-    of PropertyKind.background, PropertyKind.textColor, PropertyKind.borderColor:
+    of PropertyKind.background, PropertyKind.textColor, PropertyKind.borderColor, PropertyKind.stroke:
       value*: Color
     of PropertyKind.width, PropertyKind.height, PropertyKind.fontSize, PropertyKind.border,
-       PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink:
+       PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth:
       length*: float32
     of PropertyKind.radius:
       radii*: Radii
@@ -67,6 +72,8 @@ type
       enabled*: bool
     of PropertyKind.maxLines:
       count*: int
+    of PropertyKind.dash:
+      dash*: Dash
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled:
       properties*: seq[Property]
 
@@ -92,6 +99,9 @@ type
     wrap*: bool
     maxLines*: int
     ellipsis*: bool = true
+    stroke*: Color = color(1, 1, 1, 1)
+    strokeWidth*: float32 = 1
+    dash*: Dash
 
 proc `==`*(a, b: Class): bool {.borrow.}
 proc hash*(class: Class): Hash {.borrow.}
@@ -200,6 +210,15 @@ proc maxLines*(count: int): Property =
 proc ellipsis*(enabled: bool): Property =
   Property(kind: PropertyKind.ellipsis, enabled: enabled)
 
+proc stroke*(color: Color): Property =
+  Property(kind: PropertyKind.stroke, value: color)
+
+proc strokeWidth*(width: float32): Property =
+  Property(kind: PropertyKind.strokeWidth, length: width)
+
+proc dash*(length, spacing: float32; roundness = 1'f32): Property =
+  Property(kind: PropertyKind.dash, dash: Dash(length: max(length, 0), spacing: spacing, roundness: clamp(roundness, 0, 1)))
+
 proc hover*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.hover, properties: @properties)
 
@@ -238,6 +257,9 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.wrap: computed.wrap = property.enabled
     of PropertyKind.maxLines: computed.maxLines = property.count
     of PropertyKind.ellipsis: computed.ellipsis = property.enabled
+    of PropertyKind.stroke: computed.stroke = property.value
+    of PropertyKind.strokeWidth: computed.strokeWidth = property.length
+    of PropertyKind.dash: computed.dash = property.dash
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled: discard
 
 proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =
