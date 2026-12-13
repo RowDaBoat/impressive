@@ -1,0 +1,370 @@
+import std/hashes
+import std/macros
+import std/sets
+import std/tables
+import std/importutils
+import vmath
+import chroma
+import ../style
+import ../text
+import ../layout
+import ../image
+import ../core {.all.}
+import common {.all.}
+import scrollboxes {.all.}
+
+privateAccess(Ui)
+privateAccess(Handle)
+privateAccess(ButtonState)
+privateAccess(Mouse)
+privateAccess(WindowFrame)
+privateAccess(Bounds)
+
+const
+  windowGrip = 4'f32
+  windowVisible = 40'f32
+  windowCornerReach = 12'f32
+  windowTitleFallback = 28'f32
+
+
+proc windowBoxId(frame: Id): Id =
+  hash((frame, hash("window")))
+
+
+proc windowTitleId(frame: Id): Id =
+  hash((windowBoxId(frame), hash("title")))
+
+
+proc adoptMeasured(ui: Ui; state: var WindowState; frame: Id) =
+  if state.size != vec2(0, 0):
+    return
+
+  let id = windowBoxId(frame)
+
+  if id notin ui.previousBounds:
+    return
+
+  let bounds = ui.previousBounds[id]
+  state.position = bounds.position
+  state.size = bounds.size
+
+
+proc pressedInside(ui: Ui; id: Id): bool =
+  for button, state in ui.mouse.buttons:
+    if state.pressed and id in ui.pressChains[button]:
+      return true
+
+
+proc bringToFront(ui: Ui; state: var WindowState; frame: Id) =
+  if frame == ui.frontWindow or not ui.pressedInside(frame):
+    return
+
+  state.order = ui.topOrder + 1
+
+
+proc openWindowFrame(ui: var Ui; id: Id; state: WindowState): Handle =
+  let parent = ui.stack[^1]
+  result = ui.interact(id, ui.nodes[parent].style.disabled)
+  let computed = ui.computeStyle(result, [windowFrameClass], [], [padding(windowGrip)], {})
+  result.node = ui.openFloating(result, [windowFrameClass], computed)
+  ui.nodes[result.node].window = true
+  ui.nodes[result.node].order = state.order
+
+
+proc sizeProperties(state: WindowState): seq[Property] =
+  if state.size == vec2(0, 0):
+    return
+
+  result.add width(state.size.x)
+
+  if state.collapsed:
+    result.add minHeight(0)
+    return
+
+  result.add height(state.size.y)
+
+
+proc sideEdges(point, low, high: Vec2): set[WindowEdge] =
+  if point.x < low.x + windowGrip:
+    result.incl leftEdge
+
+  if point.x >= high.x - windowGrip:
+    result.incl rightEdge
+
+  if point.y < low.y + windowGrip:
+    result.incl topEdge
+
+  if point.y >= high.y - windowGrip:
+    result.incl bottomEdge
+
+
+proc horizontalCorners(point, low, high: Vec2): set[WindowEdge] =
+  if point.x < low.x + windowCornerReach:
+    result.incl leftEdge
+
+  if point.x >= high.x - windowCornerReach:
+    result.incl rightEdge
+
+
+proc verticalCorners(point, low, high: Vec2): set[WindowEdge] =
+  if point.y < low.y + windowCornerReach:
+    result.incl topEdge
+
+  if point.y >= high.y - windowCornerReach:
+    result.incl bottomEdge
+
+
+proc edgesAt(point: Vec2; bounds: Bounds): set[WindowEdge] =
+  let low = bounds.position
+  let high = bounds.position + bounds.size
+  result = sideEdges(point, low, high)
+
+  if result * {leftEdge, rightEdge} != {}:
+    result = result + verticalCorners(point, low, high)
+
+  if result * {topEdge, bottomEdge} != {}:
+    result = result + horizontalCorners(point, low, high)
+
+
+proc beginResize(ui: var Ui; state: WindowState; frame: Handle) =
+  if not frame.mouseDown:
+    return
+
+  let bounds = ui.previousBounds.getOrDefault(windowBoxId(frame.id))
+  ui.resizeEdges = ui.mouse.position.edgesAt(bounds)
+  ui.resizeStart = (state.position, state.size)
+  ui.resizePress = ui.mouse.position
+
+
+proc resizeSpan(start, length, delta, minimum, maximum: float32; lowEdge, highEdge: bool): tuple[start, length: float32] =
+  var low = start
+  var high = start + length
+
+  if lowEdge:
+    low += delta
+
+  if highEdge:
+    high += delta
+
+  let size = (high - low).bounded(minimum, maximum)
+
+  if lowEdge:
+    return (high - size, size)
+
+  (low, size)
+
+
+proc resize(ui: Ui; state: var WindowState; style: ComputedStyle) =
+  let delta = ui.mouse.position - ui.resizePress
+  let edges = ui.resizeEdges
+  let start = ui.resizeStart
+  let horizontal = resizeSpan(start.position.x, start.size.x, delta.x, style.minWidth, style.maxWidth, leftEdge in edges, rightEdge in edges)
+  let vertical = resizeSpan(start.position.y, start.size.y, delta.y, style.minHeight, style.maxHeight, topEdge in edges, bottomEdge in edges)
+  state.position = vec2(horizontal.start, vertical.start)
+  state.size = vec2(horizontal.length, vertical.length)
+
+
+proc sizable(state: WindowState; style: ComputedStyle): bool =
+  style.resizable and not state.collapsed and state.size != vec2(0, 0)
+
+
+proc resizing(frame: Handle; state: WindowState; style: ComputedStyle): bool =
+  frame.held and state.sizable(style)
+
+
+proc cursorFor(edges: set[WindowEdge]): MouseCursor =
+  if edges == {leftEdge, topEdge} or edges == {rightEdge, bottomEdge}:
+    return diagonalCursor
+
+  if edges == {rightEdge, topEdge} or edges == {leftEdge, bottomEdge}:
+    return antiDiagonalCursor
+
+  if edges * {leftEdge, rightEdge} != {}:
+    return horizontalCursor
+
+  if edges * {topEdge, bottomEdge} != {}:
+    return verticalCursor
+
+  arrowCursor
+
+
+proc hoveredEdges(ui: Ui; frame: Handle): set[WindowEdge] =
+  if frame.held:
+    return ui.resizeEdges
+
+  if ui.hoverId != frame.id or ui.mouse.buttons[MouseButton.left].down:
+    return
+
+  ui.mouse.position.edgesAt(ui.previousBounds.getOrDefault(windowBoxId(frame.id)))
+
+
+proc showResizeCursor(ui: var Ui; frame: Handle; state: WindowState; style: ComputedStyle) =
+  if not state.sizable(style):
+    return
+
+  let cursor = cursorFor(ui.hoveredEdges(frame))
+
+  if cursor != arrowCursor:
+    ui.mouseCursor = cursor
+
+
+proc applySize(ui: var Ui; window: Handle; state: var WindowState) =
+  if state.size == vec2(0, 0):
+    return
+
+  let style = ui.nodes[window.node].style
+  state.size.x = state.size.x.bounded(style.minWidth, style.maxWidth)
+  ui.nodes[window.node].style.width = state.size.x
+
+  if state.collapsed:
+    return
+
+  state.size.y = state.size.y.bounded(style.minHeight, style.maxHeight)
+  ui.nodes[window.node].style.height = state.size.y
+
+
+proc fitScreen(ui: var Ui; window: Handle) =
+  let room = max(ui.size - vec2(windowVisible, windowVisible) * 2, vec2(0, 0))
+  let style = ui.nodes[window.node].style
+  let maximumWidth = if style.maxWidth > 0: min(style.maxWidth, room.x) else: room.x
+  let maximumHeight = if style.maxHeight > 0: min(style.maxHeight, room.y) else: room.y
+  ui.nodes[window.node].style.maxWidth = maximumWidth
+  ui.nodes[window.node].style.maxHeight = maximumHeight
+
+
+proc drag(ui: var Ui; state: var WindowState; title: Handle) =
+  if title.mouseDown:
+    ui.windowGrab = ui.mouse.position - state.position
+
+  if title.held:
+    state.position = ui.mouse.position - ui.windowGrab
+
+
+proc keepOnScreen(ui: Ui; state: var WindowState; frame: Id) =
+  if state.size == vec2(0, 0):
+    return
+
+  let measured = ui.previousBounds.getOrDefault(windowTitleId(frame)).size.y
+  let titleHeight = if measured > 0: measured else: windowTitleFallback
+  state.position.x = clamp(state.position.x, windowVisible - state.size.x, max(ui.size.x - windowVisible, 0))
+  state.position.y = clamp(state.position.y, 0, max(ui.size.y - titleHeight, 0))
+
+
+proc windowButton(ui: var Ui; site: string; class: Class; checked = false): bool =
+  let id = ui.scopedId(hash(site))
+  let classes = [windowButtonClass, class]
+  result = ui.clickedAt(id, classes, [], checked)
+  let button = ui.openBox(id, "", classes, [], checked)
+  ui.part("mark", widgetMarkClass, [])
+  ui.closeBox(button)
+
+
+proc titleBar(ui: var Ui; state: var WindowState; title: string): tuple[bar: Handle, closed: bool] =
+  result.bar = ui.boxAt(hash("title"), "", [windowTitleClass], [])
+
+  if ui.windowButton("collapse", windowCollapseClass, state.collapsed):
+    state.collapsed = not state.collapsed
+
+  let caption = ui.boxAt(hash("caption"), title, [textClass, windowCaptionClass], [])
+  ui.closeBox(caption)
+  result.closed = ui.windowButton("close", windowCloseClass)
+  discard ui.closeBox(result.bar)
+
+
+proc pin(ui: var Ui; frame: Handle; state: WindowState; style: ComputedStyle) =
+  let grip = if style.resizable: windowGrip else: 0'f32
+  ui.nodes[frame.node].origin = state.position - vec2(grip, grip)
+  ui.nodes[frame.node].centered = state.size == vec2(0, 0)
+  ui.nodes[frame.node].style.padding = Sides(top: grip, right: grip, bottom: grip, left: grip)
+
+  if state.sizable(style):
+    ui.nodes[frame.node].grip = grip * 2
+
+
+proc openWindowBody(ui: var Ui; frame: var WindowFrame; state: var WindowState) =
+  frame.scrolls = ui.nodes[frame.window.node].style.scrolls
+
+  if frame.scrolls:
+    frame.scrollBody = ui.openScrollBox(hash("body"), state.scroll, [windowBodyClass], [], automatic, automatic)
+    return
+
+  frame.plainBody = ui.boxAt(hash("body"), "", [windowBodyClass], [])
+
+
+proc openWindow*(ui: var Ui; site: Id; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]): WindowFrame =
+  if not state.open:
+    return
+
+  let id = ui.scopedId(site)
+  ui.adoptMeasured(state, id)
+  ui.bringToFront(state, id)
+  result.shown = true
+  result.frame = ui.openWindowFrame(id, state)
+  let front = id == ui.frontWindow
+  result.window = ui.openBox(ui.scopedId(hash("window")), "", withClass(windowClass, class), @style & state.sizeProperties, false, front)
+  let windowStyle = ui.nodes[result.window.node].style
+  ui.beginResize(state, result.frame)
+
+  if result.frame.resizing(state, windowStyle):
+    ui.resize(state, windowStyle)
+
+  ui.showResizeCursor(result.frame, state, windowStyle)
+
+  ui.applySize(result.window, state)
+  ui.fitScreen(result.window)
+  let title = ui.titleBar(state, title)
+  result.closed = title.closed
+  ui.drag(state, title.bar)
+  ui.keepOnScreen(state, id)
+  ui.pin(result.frame, state, windowStyle)
+
+  if result.closed:
+    state.open = false
+
+  result.expanded = not state.collapsed
+
+  if result.expanded:
+    ui.openWindowBody(result, state)
+
+
+proc closeWindowBody(ui: var Ui; frame: WindowFrame; state: var WindowState) =
+  if frame.scrolls:
+    ui.closeScrollBox(frame.scrollBody, state.scroll)
+    return
+
+  ui.closeBox(frame.plainBody)
+
+
+proc closeWindow*(ui: var Ui; frame: WindowFrame; state: var WindowState): Handle {.discardable.} =
+  if not frame.shown:
+    return
+
+  if frame.expanded:
+    ui.closeWindowBody(frame, state)
+
+  ui.closeBox(frame.window)
+  result = ui.closeBox(frame.frame)
+  result.closed = frame.closed
+
+
+template window*(ui: var Ui; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+  const site = instantiationInfo(-1, true)
+  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
+  let windowFrame = ui.openWindow(id, state, title, class, style)
+
+  if windowFrame.expanded:
+    body
+
+  ui.closeWindow(windowFrame, state)
+
+
+template window*(ui: var Ui; state: var WindowState; title: string; body: untyped): Handle =
+  ui.window(state, title, [], [], body)
+
+
+template window*(ui: var Ui; state: var WindowState; title: string; class: openArray[Class]; body: untyped): Handle =
+  ui.window(state, title, class, [], body)
+
+
+template window*(ui: var Ui; state: var WindowState; title: string; style: openArray[Property]; body: untyped): Handle =
+  ui.window(state, title, [], style, body)

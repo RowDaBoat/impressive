@@ -1,0 +1,119 @@
+import std/hashes
+import std/macros
+import std/sets
+import std/tables
+import std/importutils
+import vmath
+import chroma
+import ../style
+import ../text
+import ../layout
+import ../image
+import ../core {.all.}
+import scrollbars {.all.}
+
+privateAccess(Ui)
+privateAccess(Handle)
+privateAccess(Mouse)
+privateAccess(ScrollFrame)
+privateAccess(Bounds)
+
+const
+  scrollStep = 40'f32
+
+
+proc visible(visibility: ScrollbarVisibility; overflowing: bool): bool =
+  case visibility
+  of automatic: overflowing
+  of always: true
+  of never: false
+
+
+proc wheel(ui: Ui; root: Handle; viewport: Id): Vec2 =
+  if ui.nodes[root.node].style.disabled or ui.scrollTarget != viewport:
+    return vec2(0, 0)
+
+  ui.mouse.scroll * scrollStep
+
+
+proc clampOffset(offset, content, view: Vec2): Vec2 =
+  vec2(clamp(offset.x, 0, max(content.x - view.x, 0)), clamp(offset.y, 0, max(content.y - view.y, 0)))
+
+
+proc openScrollBox*(ui: var Ui; site: Id; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility): ScrollFrame =
+  result.root = ui.boxAt(site, "", withClass(scrollBoxClass, class), style)
+  let viewport = hash((hash((result.root.id, hash("body"))), hash("viewport")))
+  let previous = ui.previousBounds.getOrDefault(viewport)
+  result.content = previous.content
+  result.view = previous.size
+  result.offset = offset
+  offset = clampOffset(offset - ui.wheel(result.root, viewport), result.content, result.view)
+  result.horizontalBar = horizontalBar.visible(result.content.x > result.view.x)
+  result.verticalBar = verticalBar.visible(result.content.y > result.view.y)
+  result.body = ui.boxAt(hash("body"), "", [widgetBodyClass], [])
+  result.viewport = ui.boxAt(hash("viewport"), "", [widgetViewportClass], [])
+  ui.nodes[result.viewport.node].scrollable = true
+
+
+proc barWidth(ui: Ui; bar: Handle): float32 =
+  let width = ui.nodes[bar.node].style.width
+
+  if width > 0:
+    return width
+
+  ui.previousBounds.getOrDefault(bar.id).size.x
+
+
+proc scrollCorner(ui: var Ui; bar: Handle) =
+  if bar.node == 0:
+    return
+
+  let corner = ui.boxAt(hash("corner"), "", [widgetCornerClass], [width(ui.barWidth(bar))])
+  ui.closeBox(corner)
+
+
+proc bottomBar(ui: var Ui; frame: ScrollFrame; offset: var float32; bar: Handle) =
+  let spacing = ui.nodes[frame.body.node].style.gap
+  let row = ui.boxAt(hash("bottom"), "", [], [direction(Direction.row), gap(spacing)])
+  ui.scrollbarAt(hash("horizontal"), offset, frame.content.x, frame.view.x, horizontal, [], [grow(1)])
+  ui.scrollCorner(bar)
+  ui.closeBox(row)
+
+
+proc closeScrollBox*(ui: var Ui; frame: ScrollFrame; offset: var Vec2): Handle {.discardable.} =
+  var moved = clampOffset(offset, frame.content, frame.view)
+  var bar: Handle
+  ui.closeBox(frame.viewport)
+
+  if frame.verticalBar:
+    bar = ui.scrollbarAt(hash("vertical"), moved.y, frame.content.y, frame.view.y, vertical, [], [])
+
+  ui.closeBox(frame.body)
+
+  if frame.horizontalBar:
+    ui.bottomBar(frame, moved.x, bar)
+
+  ui.nodes[frame.viewport.node].scroll = moved
+  offset = moved
+  result = ui.closeBox(frame.root)
+  result.changed = moved != frame.offset
+
+
+template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility; body: untyped): Handle =
+  const site = instantiationInfo(-1, true)
+  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
+  let frame = ui.openScrollBox(id, offset, class, style, horizontalBar, verticalBar)
+  body
+  ui.closeScrollBox(frame, offset)
+
+
+template scrollBox*(ui: var Ui; offset: var Vec2; body: untyped): Handle =
+  ui.scrollBox(offset, [], [], automatic, automatic, body)
+
+
+template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; body: untyped): Handle =
+  ui.scrollBox(offset, class, [], automatic, automatic, body)
+
+
+template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+  ui.scrollBox(offset, class, style, automatic, automatic, body)
