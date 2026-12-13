@@ -1,5 +1,6 @@
 import std/algorithm
 import style
+import icons
 
 type
   Selector* = object
@@ -59,6 +60,9 @@ proc disabled*[T: Class | Selector](selector: T): Selector =
 proc checked*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.checked)
 
+proc front*[T: Class | Selector](selector: T): Selector =
+  selector.withState(PropertyKind.front)
+
 proc rule*(selector: Selector; properties: openArray[Property]): Rule =
   Rule(selector: selector, properties: @properties)
 
@@ -76,18 +80,29 @@ let builtinRules = [
   rule(widgetRestClass, [clickThrough true]),
   rule(progressClass, [align Align.stretch]),
   rule(checkboxClass, [align Align.center]),
-  rule(checkboxClass > widgetBoxClass, [clickThrough true]),
+  rule(checkboxClass > widgetBoxClass, [justify Justify.center, align Align.center, clickThrough true]),
   rule(checkboxClass > widgetLabelClass, [clickThrough true]),
   rule(radioClass, [align Align.center]),
   rule(radioClass > widgetBoxClass, [justify Justify.center, align Align.center, clickThrough true]),
   rule(radioClass > widgetLabelClass, [clickThrough true]),
   rule(widgetMarkClass, [clickThrough true]),
+  rule(widgetCheckClass, [width 12, height 12, backgroundImage(checkIcon, slices(0))]),
   rule(scrollbarClass, [align Align.stretch]),
   rule(widgetThumbClass, [clickThrough true]),
   rule(scrollBoxClass, [direction Direction.column, align Align.stretch]),
   rule(scrollBoxClass > widgetBodyClass, [direction Direction.row, align Align.stretch, grow 1, shrink 1]),
   rule(widgetBodyClass > widgetViewportClass, [direction Direction.column, overflow Overflow.hidden, grow 1, shrink 1]),
   rule(progressClass > widgetLabelClass, [overlap true, justify Justify.center, align Align.center, clickThrough true]),
+  rule(windowFrameClass, [direction Direction.column, align Align.stretch]),
+  rule(windowClass, [direction Direction.column, align Align.stretch, overflow Overflow.hidden, minWidth 120, minHeight 64]),
+  rule(windowClass > windowTitleClass, [direction Direction.row, align Align.center]),
+  rule(windowTitleClass > windowCaptionClass, [grow 1, shrink 1]),
+  rule(windowButtonClass, [justify Justify.center, align Align.center]),
+  rule(windowButtonClass > widgetMarkClass, [width 12, height 12]),
+  rule(windowCollapseClass > widgetMarkClass, [backgroundImage(collapseIcon, slices(0))]),
+  rule(checked(windowCollapseClass) > widgetMarkClass, [backgroundImage(expandIcon, slices(0))]),
+  rule(windowCloseClass > widgetMarkClass, [backgroundImage(closeIcon, slices(0))]),
+  rule(windowClass > windowBodyClass, [grow 1, shrink 1]),
 ]
 
 proc specificity(selector: Selector): int =
@@ -109,7 +124,7 @@ proc matches(selector: Selector; classes, parentClasses: openArray[Class]; state
   classes.containsAll(selector.classes) and parentClasses.containsAll(selector.parent)
 
 
-proc statesOf(hovered, pressed, disabled, checked: bool): set[PropertyKind] =
+proc statesOf(hovered, pressed, disabled, checked, front: bool): set[PropertyKind] =
   if hovered:
     result.incl PropertyKind.hover
 
@@ -121,6 +136,9 @@ proc statesOf(hovered, pressed, disabled, checked: bool): set[PropertyKind] =
 
   if checked:
     result.incl PropertyKind.checked
+
+  if front:
+    result.incl PropertyKind.front
 
 proc hasState(properties: openArray[Property]; state: PropertyKind): bool =
   for property in properties:
@@ -135,10 +153,11 @@ proc compute*(
   pressed = false;
   disabled = false;
   parentStates: set[PropertyKind] = {};
-  checked = false
+  checked = false;
+  front = false
 ): ComputedStyle =
   result = ComputedStyle()
-  let states = statesOf(hovered, pressed, disabled, checked)
+  let states = statesOf(hovered, pressed, disabled, checked, front)
   for rule in builtinRules:
     if rule.selector.matches(classes, parentClasses, states, parentStates):
       result.apply(rule.properties)
@@ -157,6 +176,8 @@ proc compute*(
         entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.disabled)
       if checked and rule.properties.hasState(PropertyKind.checked):
         entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.checked)
+      if front and rule.properties.hasState(PropertyKind.front):
+        entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.front)
     entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
     for entry in entries:
       let properties = theme.rules[entry.rule].properties
@@ -173,3 +194,5 @@ proc compute*(
     result.applyState(inline, PropertyKind.disabled)
   if checked:
     result.applyState(inline, PropertyKind.checked)
+  if front:
+    result.applyState(inline, PropertyKind.front)

@@ -1,11 +1,18 @@
 when not defined(features.impressive.nglfw):
   {.error: "impressive/platforms/glfw needs the nglfw feature".}
 
+import std/tables
 import nglfw
 import ../../impressive
 
+const
+  resizeDiagonalShape = 0x00036007
+  resizeAntiDiagonalShape = 0x00036008
+
 var pending: seq[(Window, Event)]
 var listening: seq[Window]
+var cursors: array[MouseCursor, CursorHandle]
+var shownCursors: Table[Window, MouseCursor]
 
 proc toMouseButton(button: cint): MouseButton =
   case button
@@ -55,3 +62,24 @@ proc framebufferSize*(window: Window): IVec2 =
 proc scale*(window: Window): float32 =
   let size = window.size
   if size.x > 0: window.framebufferSize.x.float32 / size.x else: 1.0
+
+proc shape(cursor: MouseCursor): cint =
+  case cursor
+  of arrowCursor: ARROW_CURSOR
+  of horizontalCursor: HRESIZE_CURSOR
+  of verticalCursor: VRESIZE_CURSOR
+  of diagonalCursor: resizeDiagonalShape
+  of antiDiagonalCursor: resizeAntiDiagonalShape
+
+proc handle(cursor: MouseCursor): CursorHandle =
+  if cursors[cursor] == nil:
+    cursors[cursor] = createStandardCursor(cursor.shape)
+
+  cursors[cursor]
+
+proc setCursor*(window: Window; cursor: MouseCursor) =
+  if shownCursors.getOrDefault(window, arrowCursor) == cursor:
+    return
+
+  window.setCursor(cursor.handle)
+  shownCursors[window] = cursor

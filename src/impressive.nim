@@ -14,6 +14,7 @@ import impressive/theme
 import impressive/image
 import impressive/curve
 import impressive/colr
+import impressive/icons
 
 export vmath
 export chroma
@@ -21,6 +22,7 @@ export drawlist
 export style
 export theme
 export image
+export icons
 export curve.Anchor, curve.AnchorKind, curve.Knot, curve.anchor, curve.knot
 export layout.Placement
 export colr.ColorGlyph, colr.ColorRasterizer, colr.colrRasterizer
@@ -68,6 +70,8 @@ type
     dismissedButtons: set[MouseButton]
     changed: bool
     checked: bool
+    closed: bool
+    front: bool
 
   Orientation* = enum
     horizontal, vertical
@@ -85,6 +89,30 @@ type
     horizontalBar: bool
     verticalBar: bool
 
+  WindowState* = object
+    position*: Vec2
+    size*: Vec2
+    open*: bool = true
+    collapsed*: bool
+    order*: int
+    scroll*: Vec2
+
+  WindowEdge = enum
+    leftEdge, topEdge, rightEdge, bottomEdge
+
+  MouseCursor* = enum
+    arrowCursor, horizontalCursor, verticalCursor, diagonalCursor, antiDiagonalCursor
+
+  WindowFrame* = object
+    shown: bool
+    expanded: bool
+    closed: bool
+    frame: Handle
+    window: Handle
+    scrolls: bool
+    scrollBody: ScrollFrame
+    plainBody: Handle
+
   Bounds = object
     parent: Id
     position: Vec2
@@ -94,6 +122,9 @@ type
     reach: float32
     content: Vec2
     scrollable: bool
+    floating: bool
+    window: bool
+    grip: float32
 
   Ui* = object
     size: Vec2
@@ -106,6 +137,15 @@ type
     previousBounds: Table[Id, Bounds]
     scrollTarget: Id
     grabOffset: float32
+    windowGrab: Vec2
+    resizeEdges: set[WindowEdge]
+    resizeStart: tuple[position, size: Vec2]
+    resizePress: Vec2
+    mouseCursor: MouseCursor
+    frontWindow: Id
+    currentFrontWindow: Id
+    topOrder: int
+    currentTopOrder: int
     currentBounds: Table[Id, Bounds]
     previousOrder: seq[Id]
     currentOrder: seq[Id]
@@ -125,11 +165,18 @@ const
   colorTexture = 2'u32
   lineSlop = 4'f32
   scrollStep = 40'f32
+  windowGrip = 4'f32
+  windowVisible = 40'f32
+  windowCornerReach = 12'f32
+  windowTitleFallback = 28'f32
 
 proc imageTexture(index: int): uint32 =
   colorTexture + 1 + index.uint32
 
 proc newImpressive*(atlas: Atlas; theme: Theme = nil): Ui =
+  for icon in builtinIcons:
+    atlas.add(icon)
+
   Ui(atlas: atlas, theme: theme, mouse: Mouse(position: vec2(-Inf, -Inf)), drawList: DrawList())
 
 proc `theme=`*(ui: var Ui; theme: Theme) =
@@ -164,6 +211,12 @@ proc dismissed*(handle: Handle; button = MouseButton.left): bool =
 
 proc changed*(handle: Handle): bool =
   handle.changed
+
+proc closed*(handle: Handle): bool =
+  handle.closed
+
+proc mouseCursor*(ui: Ui): MouseCursor =
+  ui.mouseCursor
 
 proc callSiteId*(file: string; line, column: int): Id =
   hash((file, line, column))
@@ -453,7 +506,7 @@ proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
 
 
 proc stateStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[Class]; style: openArray[Property]; inherited: bool; parentStates: set[PropertyKind]): ComputedStyle =
-  result = compute(ui.theme, class, parentClasses, style, handle.hovered, handle.held(left), inherited, parentStates, handle.checked)
+  result = compute(ui.theme, class, parentClasses, style, handle.hovered, handle.held(left), inherited, parentStates, handle.checked, handle.front)
 
   if inherited:
     result.disabled = true
@@ -462,8 +515,8 @@ proc stateStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[
   if not result.disabled:
     return
 
-  handle = Handle(id: handle.id, checked: handle.checked)
-  result = compute(ui.theme, class, parentClasses, style, disabled = true, parentStates = parentStates, checked = handle.checked)
+  handle = Handle(id: handle.id, checked: handle.checked, front: handle.front)
+  result = compute(ui.theme, class, parentClasses, style, disabled = true, parentStates = parentStates, checked = handle.checked, front = handle.front)
 
 
 proc computeStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[Class]; style: openArray[Property]; parentStates: set[PropertyKind]): ComputedStyle =
@@ -487,11 +540,15 @@ proc statesOf(handle: Handle; style: ComputedStyle): set[PropertyKind] =
   if handle.checked:
     result.incl PropertyKind.checked
 
+  if handle.front:
+    result.incl PropertyKind.front
 
-proc openBox(ui: var Ui; id: Id; text: string; class: openArray[Class]; style: openArray[Property]; checked: bool): Handle =
+
+proc openBox(ui: var Ui; id: Id; text: string; class: openArray[Class]; style: openArray[Property]; checked: bool; front = false): Handle =
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
   result.checked = checked
+  result.front = front
   let computed = ui.computeStyle(result, class, ui.nodes[parent].classes, style, ui.nodes[parent].states)
   var node = newNode(id, parent, text, class, ui.shape(text, computed), computed)
   node.states = result.statesOf(computed)
@@ -570,6 +627,15 @@ proc anchorId(ui: Ui; anchor: Anchor; parent: int): Id =
   anchor.target
 
 
+proc openFloating(ui: var Ui; handle: Handle; class: openArray[Class]; computed: ComputedStyle): int =
+  var node = newNode(handle.id, ui.stack[^1], "", class, TextShape(), computed)
+  node.states = handle.statesOf(computed)
+  node.kind = overlayNode
+  result = ui.nodes.append node
+  ui.stack.add result
+  ui.scopes.add handle.id
+
+
 proc overlayAt*(ui: var Ui; site: Id; placement: Placement; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
   let id = ui.scopedId(site)
   let parent = ui.stack[^1]
@@ -582,13 +648,9 @@ proc overlayAt*(ui: var Ui; site: Id; placement: Placement; class: openArray[Cla
 
     if state.pressed and outside and not computed.disabled:
       result.dismissedButtons.incl button
-  var node = newNode(id, parent, "", class, TextShape(), computed)
-  node.states = result.statesOf(computed)
-  node.kind = overlayNode
-  node.placement = placement
-  result.node = ui.nodes.append node
-  ui.stack.add result.node
-  ui.scopes.add id
+
+  result.node = ui.openFloating(result, class, computed)
+  ui.nodes[result.node].placement = placement
 
 
 template overlay*(ui: var Ui; placement: Placement; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
@@ -899,12 +961,8 @@ proc checkMark(ui: var Ui; checked: bool) =
   if not checked:
     return
 
-  let knots = [
-    knot(anchor(vec2(0.22, 0.52))),
-    knot(anchor(vec2(0.42, 0.72))),
-    knot(anchor(vec2(0.78, 0.3)))
-  ]
-  ui.lineAt(hash("mark"), knots, [widgetMarkClass], [], checked)
+  let mark = ui.boxAt(hash("mark"), "", [widgetMarkClass, widgetCheckClass], [], checked)
+  ui.closeBox(mark)
 
 
 proc toggleLabel(ui: var Ui; label: string; checked: bool) =
@@ -943,7 +1001,7 @@ proc radioDot(ui: var Ui; checked: bool) =
   if not checked:
     return
 
-  let dot = ui.boxAt(hash("mark"), "", [widgetMarkClass], [], checked)
+  let dot = ui.boxAt(hash("mark"), "", [widgetMarkClass, widgetDotClass], [], checked)
   ui.closeBox(dot)
 
 
@@ -1114,12 +1172,381 @@ template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; style
   ui.scrollBox(offset, class, style, automatic, automatic, body)
 
 
-proc topmost(ui: Ui; point: Vec2): Id =
+proc windowBoxId(frame: Id): Id =
+  hash((frame, hash("window")))
+
+
+proc windowTitleId(frame: Id): Id =
+  hash((windowBoxId(frame), hash("title")))
+
+
+proc adoptMeasured(ui: Ui; state: var WindowState; frame: Id) =
+  if state.size != vec2(0, 0):
+    return
+
+  let id = windowBoxId(frame)
+
+  if id notin ui.previousBounds:
+    return
+
+  let bounds = ui.previousBounds[id]
+  state.position = bounds.position
+  state.size = bounds.size
+
+
+proc pressedInside(ui: Ui; id: Id): bool =
+  for button, state in ui.mouse.buttons:
+    if state.pressed and id in ui.pressChains[button]:
+      return true
+
+
+proc bringToFront(ui: Ui; state: var WindowState; frame: Id) =
+  if frame == ui.frontWindow or not ui.pressedInside(frame):
+    return
+
+  state.order = ui.topOrder + 1
+
+
+proc openWindowFrame(ui: var Ui; id: Id; state: WindowState): Handle =
+  let parent = ui.stack[^1]
+  result = ui.interact(id, ui.nodes[parent].style.disabled)
+  let computed = ui.computeStyle(result, [windowFrameClass], [], [padding(windowGrip)], {})
+  result.node = ui.openFloating(result, [windowFrameClass], computed)
+  ui.nodes[result.node].window = true
+  ui.nodes[result.node].order = state.order
+
+
+proc sizeProperties(state: WindowState): seq[Property] =
+  if state.size == vec2(0, 0):
+    return
+
+  result.add width(state.size.x)
+
+  if state.collapsed:
+    result.add minHeight(0)
+    return
+
+  result.add height(state.size.y)
+
+
+proc sideEdges(point, low, high: Vec2): set[WindowEdge] =
+  if point.x < low.x + windowGrip:
+    result.incl leftEdge
+
+  if point.x >= high.x - windowGrip:
+    result.incl rightEdge
+
+  if point.y < low.y + windowGrip:
+    result.incl topEdge
+
+  if point.y >= high.y - windowGrip:
+    result.incl bottomEdge
+
+
+proc horizontalCorners(point, low, high: Vec2): set[WindowEdge] =
+  if point.x < low.x + windowCornerReach:
+    result.incl leftEdge
+
+  if point.x >= high.x - windowCornerReach:
+    result.incl rightEdge
+
+
+proc verticalCorners(point, low, high: Vec2): set[WindowEdge] =
+  if point.y < low.y + windowCornerReach:
+    result.incl topEdge
+
+  if point.y >= high.y - windowCornerReach:
+    result.incl bottomEdge
+
+
+proc edgesAt(point: Vec2; bounds: Bounds): set[WindowEdge] =
+  let low = bounds.position
+  let high = bounds.position + bounds.size
+  result = sideEdges(point, low, high)
+
+  if result * {leftEdge, rightEdge} != {}:
+    result = result + verticalCorners(point, low, high)
+
+  if result * {topEdge, bottomEdge} != {}:
+    result = result + horizontalCorners(point, low, high)
+
+
+proc beginResize(ui: var Ui; state: WindowState; frame: Handle) =
+  if not frame.mouseDown:
+    return
+
+  let bounds = ui.previousBounds.getOrDefault(windowBoxId(frame.id))
+  ui.resizeEdges = ui.mouse.position.edgesAt(bounds)
+  ui.resizeStart = (state.position, state.size)
+  ui.resizePress = ui.mouse.position
+
+
+proc resizeSpan(start, length, delta, minimum, maximum: float32; lowEdge, highEdge: bool): tuple[start, length: float32] =
+  var low = start
+  var high = start + length
+
+  if lowEdge:
+    low += delta
+
+  if highEdge:
+    high += delta
+
+  let size = (high - low).bounded(minimum, maximum)
+
+  if lowEdge:
+    return (high - size, size)
+
+  (low, size)
+
+
+proc resize(ui: Ui; state: var WindowState; style: ComputedStyle) =
+  let delta = ui.mouse.position - ui.resizePress
+  let edges = ui.resizeEdges
+  let start = ui.resizeStart
+  let horizontal = resizeSpan(start.position.x, start.size.x, delta.x, style.minWidth, style.maxWidth, leftEdge in edges, rightEdge in edges)
+  let vertical = resizeSpan(start.position.y, start.size.y, delta.y, style.minHeight, style.maxHeight, topEdge in edges, bottomEdge in edges)
+  state.position = vec2(horizontal.start, vertical.start)
+  state.size = vec2(horizontal.length, vertical.length)
+
+
+proc sizable(state: WindowState; style: ComputedStyle): bool =
+  style.resizable and not state.collapsed and state.size != vec2(0, 0)
+
+
+proc resizing(frame: Handle; state: WindowState; style: ComputedStyle): bool =
+  frame.held and state.sizable(style)
+
+
+proc cursorFor(edges: set[WindowEdge]): MouseCursor =
+  if edges == {leftEdge, topEdge} or edges == {rightEdge, bottomEdge}:
+    return diagonalCursor
+
+  if edges == {rightEdge, topEdge} or edges == {leftEdge, bottomEdge}:
+    return antiDiagonalCursor
+
+  if edges * {leftEdge, rightEdge} != {}:
+    return horizontalCursor
+
+  if edges * {topEdge, bottomEdge} != {}:
+    return verticalCursor
+
+  arrowCursor
+
+
+proc hoveredEdges(ui: Ui; frame: Handle): set[WindowEdge] =
+  if frame.held:
+    return ui.resizeEdges
+
+  if ui.hoverId != frame.id or ui.mouse.buttons[left].down:
+    return
+
+  ui.mouse.position.edgesAt(ui.previousBounds.getOrDefault(windowBoxId(frame.id)))
+
+
+proc showResizeCursor(ui: var Ui; frame: Handle; state: WindowState; style: ComputedStyle) =
+  if not state.sizable(style):
+    return
+
+  let cursor = cursorFor(ui.hoveredEdges(frame))
+
+  if cursor != arrowCursor:
+    ui.mouseCursor = cursor
+
+
+proc applySize(ui: var Ui; window: Handle; state: var WindowState) =
+  if state.size == vec2(0, 0):
+    return
+
+  let style = ui.nodes[window.node].style
+  state.size.x = state.size.x.bounded(style.minWidth, style.maxWidth)
+  ui.nodes[window.node].style.width = state.size.x
+
+  if state.collapsed:
+    return
+
+  state.size.y = state.size.y.bounded(style.minHeight, style.maxHeight)
+  ui.nodes[window.node].style.height = state.size.y
+
+
+proc fitScreen(ui: var Ui; window: Handle) =
+  let room = max(ui.size - vec2(windowVisible, windowVisible) * 2, vec2(0, 0))
+  let style = ui.nodes[window.node].style
+  let maximumWidth = if style.maxWidth > 0: min(style.maxWidth, room.x) else: room.x
+  let maximumHeight = if style.maxHeight > 0: min(style.maxHeight, room.y) else: room.y
+  ui.nodes[window.node].style.maxWidth = maximumWidth
+  ui.nodes[window.node].style.maxHeight = maximumHeight
+
+
+proc drag(ui: var Ui; state: var WindowState; title: Handle) =
+  if title.mouseDown:
+    ui.windowGrab = ui.mouse.position - state.position
+
+  if title.held:
+    state.position = ui.mouse.position - ui.windowGrab
+
+
+proc keepOnScreen(ui: Ui; state: var WindowState; frame: Id) =
+  if state.size == vec2(0, 0):
+    return
+
+  let measured = ui.previousBounds.getOrDefault(windowTitleId(frame)).size.y
+  let titleHeight = if measured > 0: measured else: windowTitleFallback
+  state.position.x = clamp(state.position.x, windowVisible - state.size.x, max(ui.size.x - windowVisible, 0))
+  state.position.y = clamp(state.position.y, 0, max(ui.size.y - titleHeight, 0))
+
+
+proc windowButton(ui: var Ui; site: string; class: Class; checked = false): bool =
+  let id = ui.scopedId(hash(site))
+  let classes = [windowButtonClass, class]
+  result = ui.clickedAt(id, classes, [], checked)
+  let button = ui.openBox(id, "", classes, [], checked)
+  ui.part("mark", widgetMarkClass, [])
+  ui.closeBox(button)
+
+
+proc titleBar(ui: var Ui; state: var WindowState; title: string): tuple[bar: Handle, closed: bool] =
+  result.bar = ui.boxAt(hash("title"), "", [windowTitleClass], [])
+
+  if ui.windowButton("collapse", windowCollapseClass, state.collapsed):
+    state.collapsed = not state.collapsed
+
+  let caption = ui.boxAt(hash("caption"), title, [textClass, windowCaptionClass], [])
+  ui.closeBox(caption)
+  result.closed = ui.windowButton("close", windowCloseClass)
+  discard ui.closeBox(result.bar)
+
+
+proc pin(ui: var Ui; frame: Handle; state: WindowState; style: ComputedStyle) =
+  let grip = if style.resizable: windowGrip else: 0'f32
+  ui.nodes[frame.node].origin = state.position - vec2(grip, grip)
+  ui.nodes[frame.node].centered = state.size == vec2(0, 0)
+  ui.nodes[frame.node].style.padding = Sides(top: grip, right: grip, bottom: grip, left: grip)
+
+  if state.sizable(style):
+    ui.nodes[frame.node].grip = grip * 2
+
+
+proc openWindowBody(ui: var Ui; frame: var WindowFrame; state: var WindowState) =
+  frame.scrolls = ui.nodes[frame.window.node].style.scrolls
+
+  if frame.scrolls:
+    frame.scrollBody = ui.openScrollBox(hash("body"), state.scroll, [windowBodyClass], [], automatic, automatic)
+    return
+
+  frame.plainBody = ui.boxAt(hash("body"), "", [windowBodyClass], [])
+
+
+proc openWindow*(ui: var Ui; site: Id; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]): WindowFrame =
+  if not state.open:
+    return
+
+  let id = ui.scopedId(site)
+  ui.adoptMeasured(state, id)
+  ui.bringToFront(state, id)
+  result.shown = true
+  result.frame = ui.openWindowFrame(id, state)
+  let front = id == ui.frontWindow
+  result.window = ui.openBox(ui.scopedId(hash("window")), "", withClass(windowClass, class), @style & state.sizeProperties, false, front)
+  let windowStyle = ui.nodes[result.window.node].style
+  ui.beginResize(state, result.frame)
+
+  if result.frame.resizing(state, windowStyle):
+    ui.resize(state, windowStyle)
+
+  ui.showResizeCursor(result.frame, state, windowStyle)
+
+  ui.applySize(result.window, state)
+  ui.fitScreen(result.window)
+  let title = ui.titleBar(state, title)
+  result.closed = title.closed
+  ui.drag(state, title.bar)
+  ui.keepOnScreen(state, id)
+  ui.pin(result.frame, state, windowStyle)
+
+  if result.closed:
+    state.open = false
+
+  result.expanded = not state.collapsed
+
+  if result.expanded:
+    ui.openWindowBody(result, state)
+
+
+proc closeWindowBody(ui: var Ui; frame: WindowFrame; state: var WindowState) =
+  if frame.scrolls:
+    ui.closeScrollBox(frame.scrollBody, state.scroll)
+    return
+
+  ui.closeBox(frame.plainBody)
+
+
+proc closeWindow*(ui: var Ui; frame: WindowFrame; state: var WindowState): Handle {.discardable.} =
+  if not frame.shown:
+    return
+
+  if frame.expanded:
+    ui.closeWindowBody(frame, state)
+
+  ui.closeBox(frame.window)
+  result = ui.closeBox(frame.frame)
+  result.closed = frame.closed
+
+
+template window*(ui: var Ui; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+  const site = instantiationInfo(-1, true)
+  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
+  let windowFrame = ui.openWindow(id, state, title, class, style)
+
+  if windowFrame.expanded:
+    body
+
+  ui.closeWindow(windowFrame, state)
+
+
+template window*(ui: var Ui; state: var WindowState; title: string; body: untyped): Handle =
+  ui.window(state, title, [], [], body)
+
+
+template window*(ui: var Ui; state: var WindowState; title: string; class: openArray[Class]; body: untyped): Handle =
+  ui.window(state, title, class, [], body)
+
+
+template window*(ui: var Ui; state: var WindowState; title: string; style: openArray[Property]; body: untyped): Handle =
+  ui.window(state, title, [], style, body)
+
+
+proc inGrip(bounds: Bounds; point: Vec2): bool =
+  let inset = vec2(bounds.grip, bounds.grip)
+  bounds.grip > 0 and not contains(bounds.position + inset, bounds.size - inset * 2, point)
+
+
+proc gripOwner(ui: Ui; id: Id; point: Vec2): Id =
+  var current = id
+
+  while current != 0 and current in ui.previousBounds:
+    let bounds = ui.previousBounds[current]
+
+    if bounds.window and bounds.inGrip(point):
+      return current
+
+    if bounds.floating:
+      return id
+
+    current = bounds.parent
+
+  id
+
+
+proc hitAt(ui: Ui; point: Vec2): Id =
   for index in countdown(ui.previousOrder.high, 0):
     let id = ui.previousOrder[index]
 
     if ui.previousBounds[id].contains(point):
       return id
+
+
+proc topmost(ui: Ui; point: Vec2): Id =
+  ui.gripOwner(ui.hitAt(point), point)
 
 
 proc chain(ui: Ui; id: Id): HashSet[Id] =
@@ -1187,6 +1614,7 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.scale = scale
   ui.atlas.prepare(scale)
   ui.mouse.beginInput()
+  ui.mouseCursor = arrowCursor
 
   for event in events:
     ui.mouse.apply(event)
@@ -1210,7 +1638,17 @@ proc recordBounds(ui: var Ui) =
     let clip = if node.kind == overlayNode: clips[0] else: clips[node.parent]
     clips[index] = if node.style.overflow == hidden: clip.intersect(node.paddingBox) else: clip
     let parent = ui.nodes[node.parent].id
-    ui.currentBounds[node.id] = Bounds(parent: parent, position: node.position, size: node.size, clip: clip, content: node.content, scrollable: node.scrollable)
+    ui.currentBounds[node.id] = Bounds(
+      parent: parent,
+      position: node.position,
+      size: node.size,
+      clip: clip,
+      content: node.content,
+      scrollable: node.scrollable,
+      floating: node.kind == overlayNode,
+      window: node.window,
+      grip: node.grip
+    )
 
 
 proc lookup(ui: Ui; id: Id): Bounds =
@@ -1317,11 +1755,21 @@ proc place(ui: Ui; node: Node; size: Vec2): Vec2 =
   )
 
 
+proc floatingPosition(ui: Ui; node: Node; size: Vec2): Vec2 =
+  if not node.window:
+    return ui.place(node, size)
+
+  if node.centered:
+    return (ui.size - size) / 2
+
+  node.origin
+
+
 proc layoutOverlays(ui: var Ui) =
   for index in 1 ..< ui.nodes.len:
     if ui.nodes[index].kind == overlayNode:
       let size = ui.nodes.measureOverlay(index, ui.size.x)
-      let position = ui.place(ui.nodes[index], size)
+      let position = ui.floatingPosition(ui.nodes[index], size)
       ui.nodes.arrangeOverlay(index, position, size)
 
 
@@ -1333,18 +1781,43 @@ proc owners(ui: Ui): seq[int] =
     result[index] = if node.kind == overlayNode: index else: result[node.parent]
 
 
+proc windowOrders(ui: Ui): seq[int] =
+  result = newSeq[int](ui.nodes.len)
+
+  for index in 1 ..< ui.nodes.len:
+    let node = ui.nodes[index]
+    result[index] = if node.window: node.order else: result[node.parent]
+
+
 proc layerRoots(ui: Ui): seq[int] =
-  var overlays: seq[(int, int)]
+  let orders = ui.windowOrders
+  var overlays: seq[(int, int, int)]
 
   for index in 1 ..< ui.nodes.len:
     if ui.nodes[index].kind == overlayNode:
-      overlays.add (ui.nodes[index].style.layer, index)
+      overlays.add (ui.nodes[index].style.layer, orders[index], index)
 
   overlays.sort()
   result = @[0]
 
   for overlay in overlays:
-    result.add overlay[1]
+    result.add overlay[2]
+
+
+proc trackWindow(ui: var Ui; node: Node) =
+  if not node.window:
+    return
+
+  ui.currentFrontWindow = node.id
+  ui.currentTopOrder = max(ui.currentTopOrder, node.order)
+
+
+proc trackWindows(ui: var Ui; roots: openArray[int]) =
+  ui.currentFrontWindow = 0
+  ui.currentTopOrder = 0
+
+  for root in roots:
+    ui.trackWindow(ui.nodes[root])
 
 
 proc drawLayers(ui: var Ui) =
@@ -1354,7 +1827,10 @@ proc drawLayers(ui: var Ui) =
   for index in 1 ..< ui.nodes.len:
     members[owners[index]].add index
 
-  for root in ui.layerRoots:
+  let roots = ui.layerRoots
+  ui.trackWindows(roots)
+
+  for root in roots:
     for index in members[root]:
       ui.drawNode(index)
 
@@ -1429,6 +1905,8 @@ proc endFrame*(ui: var Ui): DrawList =
   ui.currentBounds.clear()
   swap(ui.previousOrder, ui.currentOrder)
   ui.currentOrder.setLen(0)
+  ui.frontWindow = ui.currentFrontWindow
+  ui.topOrder = ui.currentTopOrder
   ui.drawList
 
 template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; body: untyped): DrawList =

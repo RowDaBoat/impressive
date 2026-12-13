@@ -76,11 +76,6 @@ proc playShape(x, y: float32): bool =
   x > 0.25 and x < 0.8 and abs(y - 0.5) < (0.8 - x) * 0.75
 
 
-proc closeShape(x, y: float32): bool =
-  let inside = abs(x - 0.5) < 0.38 and abs(y - 0.5) < 0.38
-  inside and (abs(x - y) < 0.12 or abs(x + y - 1) < 0.12)
-
-
 proc coverPixels(width, height: int): seq[ColorRGBA] =
   for y in 0 ..< height:
     for x in 0 ..< width:
@@ -98,7 +93,6 @@ const
   ribbon = image(48, 16, ribbonPixels(48, 16, 20))
   plusIcon = image(iconSize, iconSize, iconPixels(iconSize, plusShape))
   playIcon = image(iconSize, iconSize, iconPixels(iconSize, playShape))
-  closeIcon = image(iconSize, iconSize, iconPixels(iconSize, closeShape))
   cover = image(240, 160, coverPixels(240, 160))
   liveSize = 256
 
@@ -664,10 +658,6 @@ let theme = newTheme([
   rule(hover(checkboxClass) > widgetBoxClass, [
     borderColor mutedColor
   ]),
-  rule(widgetBoxClass > widgetMarkClass, [
-    stroke white,
-    strokeWidth 2
-  ]),
   rule(checkboxClass > widgetLabelClass, [
     fontSize 14,
     textColor mutedColor,
@@ -700,7 +690,7 @@ let theme = newTheme([
   rule(hover(radioClass) > widgetBoxClass, [
     borderColor mutedColor
   ]),
-  rule(widgetBoxClass > widgetMarkClass, [
+  rule(widgetDotClass, [
     width 8,
     height 8,
     radius 4,
@@ -761,6 +751,51 @@ let theme = newTheme([
     radius 8,
     background trackColor
   ]),
+
+  rule(windowClass, [
+    background panelColor,
+    radius 8,
+    border 1,
+    borderColor edgeColor,
+    front [
+      borderColor accentColor
+    ]
+  ]),
+  rule(windowClass > windowTitleClass, [
+    padding(4, 6),
+    gap 6,
+    radius(7, 7, 0, 0),
+    background trackColor
+  ]),
+  rule(front(windowClass) > windowTitleClass, [
+    background edgeColor
+  ]),
+  rule(windowTitleClass > windowCaptionClass, [
+    fontSize 14
+  ]),
+  rule(windowButtonClass, [
+    width 22,
+    height 22,
+    radius 4,
+    hover [
+      background edgeColor
+    ]
+  ]),
+  rule(windowButtonClass > widgetMarkClass, [
+    tint mutedColor
+  ]),
+  rule(hover(windowButtonClass) > widgetMarkClass, [
+    tint white
+  ]),
+  rule(windowClass > windowBodyClass, [
+    width 0,
+    height 0,
+    direction column,
+    padding 10,
+    gap 8,
+    radius 0,
+    background color(0, 0, 0, 0)
+  ]),
 ])
 
 type
@@ -776,6 +811,7 @@ type
     interactionTab = "Interaction"
     widgetsTab = "Widgets"
     scrollingTab = "Scrolling"
+    windowsTab = "Windows"
 
   Choice = object
     selected: int
@@ -820,6 +856,14 @@ type
     qualityChanges: int
     size: int
 
+  Windows = object
+    inspector: WindowState
+    log: WindowState
+    notes: WindowState
+    zoom: float32
+    snap: bool
+    choice: Choice
+
   State = object
     clicks: int
     resets: int
@@ -830,6 +874,7 @@ type
     lockedChoice: Choice
     interaction: Interaction
     widgets: Widgets
+    windows: Windows
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
@@ -1724,6 +1769,63 @@ proc widgetsDemo(ui: var Ui; state: var State) =
       ui.liveTexture()
 
 
+proc initialWindows(): Windows =
+  Windows(
+    inspector: WindowState(position: vec2(90, 330), size: vec2(260, 220)),
+    log: WindowState(position: vec2(800, 290), size: vec2(300, 260)),
+    zoom: 1
+  )
+
+
+proc windowToggles(ui: var Ui; windows: var Windows) =
+  ui.box([group], [
+    gap 16,
+    align Align.center
+  ]):
+    ui.checkbox(windows.inspector.open, "Inspector")
+    ui.checkbox(windows.log.open, "Log")
+    ui.checkbox(windows.notes.open, "Notes")
+
+    if ui.button("Reset layout", [primary]).clicked:
+      windows = initialWindows()
+
+
+proc inspectorWindow(ui: var Ui; windows: var Windows) =
+  ui.window(windows.inspector, "Inspector"):
+    ui.text("zoom " & formatFloat(windows.zoom, ffDecimal, 2), [label])
+    ui.slider(windows.zoom, 0.5, 4)
+    ui.checkbox(windows.snap, "Snap to grid")
+
+    ui.keyed("fruit"):
+      ui.dropdown(windows.choice)
+
+
+proc logWindow(ui: var Ui; windows: var Windows) =
+  ui.window(windows.log, "Log", [minWidth 220]):
+    for index in 0 ..< 40:
+      ui.keyed(index):
+        ui.text("frame " & $index & " rendered", [caption])
+
+
+proc notesWindow(ui: var Ui; windows: var Windows) =
+  ui.window(windows.notes, "Notes", [
+    width 240,
+    scroll false,
+    resizable false
+  ]):
+    ui.text("Sized from its content and centered on the first frame. It doesn't scroll or resize.", [caption], [wrap true])
+
+
+proc windowsDemo(ui: var Ui; windows: var Windows) =
+  ui.section("Windows"):
+    ui.windowToggles(windows)
+    ui.text("drag titles to move, edges to resize, press a window to bring it to front", [caption])
+
+  ui.inspectorWindow(windows)
+  ui.logWindow(windows)
+  ui.notesWindow(windows)
+
+
 proc tabClasses(tab: Tab; state: State): seq[Class] =
   result = @[tabButton]
 
@@ -1754,6 +1856,7 @@ proc tabContent(ui: var Ui; state: var State) =
   of interactionTab: ui.interactionDemo(state)
   of widgetsTab: ui.widgetsDemo(state)
   of scrollingTab: ui.scrolling(state.widgets)
+  of windowsTab: ui.windowsDemo(state.windows)
 
 
 proc showcase(ui: var Ui; state: var State) =
@@ -1782,7 +1885,7 @@ loadExtensions()
 let renderer = newGlRenderer()
 let atlas = newAtlas(
   [sans, mono, karla, proggy],
-  images = [panel, ribbon, plusIcon, playIcon, closeIcon],
+  images = [panel, ribbon, plusIcon, playIcon],
   fallbacks = systemFonts("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"),
   emoji = twemoji,
   languages = {
@@ -1827,12 +1930,14 @@ proc renderLive(framebuffer: GLuint; time: float) =
 let liveTarget = newLiveTarget()
 atlas.attach(liveView, liveTarget.texture.uint64)
 var ui = newImpressive(atlas, theme)
-var state = State(widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4))
+var state = State(widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4), windows: initialWindows())
 
 while not window.windowShouldClose():
   renderLive(liveTarget.framebuffer, getTime())
   let drawList = ui.frame(window.events, window.size, window.scale):
     ui.showcase(state)
+
+  window.setCursor(ui.mouseCursor)
 
   glClearColor(0, 0, 0, 1)
   glClear(GL_COLOR_BUFFER_BIT)

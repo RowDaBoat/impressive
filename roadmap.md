@@ -64,7 +64,7 @@
 - [ ] Per-id persistent state (open/closed, scroll offsets, sizes)
 - [ ] Focus and Selection
 - [ ] Focus ring and Tab navigation
-- [ ] Window
+- [x] Window
 - [ ] Docking, with programmatic layout
 - [ ] Settings persistence (window and dock layout)
 - [ ] Tooltips
@@ -89,6 +89,7 @@
 - [ ] Tinted icons
 - [ ] Linear and Projection Transforms
 - [ ] Clipping (stencil)
+  - Clip to rounded corners, then drop the example's `radius(7, 7, 0, 0)` on `windowTitleClass` (collapsed windows still show square bottom corners).
 - [ ] Blur
 - [ ] Blur filter
 - [ ] Drop shadow
@@ -98,7 +99,7 @@
 - [ ] Opacity
 - [ ] Transitions
 - [ ] Text alignment and line height
-- [ ] Min and max width and height
+- [x] Min and max width and height
 - [ ] Percentage sizes
 - [ ] Aspect ratio
 - [ ] Absolute positioning with anchors

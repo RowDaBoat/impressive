@@ -27,6 +27,11 @@ type
     states*: set[PropertyKind]
     knots*: seq[Knot]
     placement*: Placement
+    window*: bool
+    centered*: bool
+    origin*: Vec2
+    order*: int
+    grip*: float32
     measured: Vec2
     wraps: bool
     position*, size*: Vec2
@@ -42,6 +47,8 @@ type
     align: Align
     explicitCross: bool
     grow, shrink: float32
+    minMain, maxMain: float32
+    minCross, maxCross: float32
 
 const noNode = -1
 
@@ -96,6 +103,15 @@ proc insetTotal(style: ComputedStyle): Vec2 =
     style.padding.top + style.padding.bottom + style.border * 2
   )
 
+proc bounded*(length, minimum, maximum: float32): float32 =
+  let upper = if maximum > 0: max(maximum, minimum) else: Inf
+  clamp(length, minimum, upper)
+
+
+proc limited*(style: ComputedStyle; size: Vec2): Vec2 =
+  vec2(size.x.bounded(style.minWidth, style.maxWidth), size.y.bounded(style.minHeight, style.maxHeight))
+
+
 proc marginTotal(style: ComputedStyle): Vec2 =
   vec2(style.margin.left + style.margin.right, style.margin.top + style.margin.bottom)
 
@@ -117,12 +133,20 @@ proc item(nodes: seq[Node]; child: int; parent: ComputedStyle): Item =
     result.marginCrossStart = margin.top
     result.marginCrossEnd = margin.bottom
     result.explicitCross = style.height > 0
+    result.minMain = style.minWidth
+    result.maxMain = style.maxWidth
+    result.minCross = style.minHeight
+    result.maxCross = style.maxHeight
   else:
     result.marginMainStart = margin.top
     result.marginMainEnd = margin.bottom
     result.marginCrossStart = margin.left
     result.marginCrossEnd = margin.right
     result.explicitCross = style.width > 0
+    result.minMain = style.minHeight
+    result.maxMain = style.maxHeight
+    result.minCross = style.minWidth
+    result.maxCross = style.maxWidth
 
 proc distribute(items: var seq[Item]; available, gap: float32): float32 =
   if items.len == 0:
@@ -142,6 +166,8 @@ proc distribute(items: var seq[Item]; available, gap: float32): float32 =
     for item in items.mitems:
       item.main = max(0'f32, item.main + result * item.shrink * item.main / totalShrink)
     result = 0
+  for item in items.mitems:
+    item.main = item.main.bounded(item.minMain, item.maxMain)
   result = max(result, 0)
 
 proc shapeLines(nodes: var seq[Node]; index: int; width: float32) =
@@ -159,7 +185,9 @@ proc textItem(node: Node): Item =
 proc measure(nodes: var seq[Node]; index: int; available: float32) =
   let style = nodes[index].style
   let direction = style.direction
-  let limit = max((if style.width > 0: style.width else: available) - style.insetTotal.x, 0)
+  let outer = if style.width > 0: style.width else: available
+  let capped = if style.maxWidth > 0: min(outer, style.maxWidth) else: outer
+  let limit = max(capped - style.insetTotal.x, 0)
   var wraps = false
   if nodes[index].text.len > 0:
     nodes.shapeLines(index, if style.wrap: limit else: Inf)
@@ -194,7 +222,7 @@ proc measure(nodes: var seq[Node]; index: int; available: float32) =
   var measured = axes(mainSum, crossMax, direction) + style.insetTotal
   if style.width > 0: measured.x = style.width
   if style.height > 0: measured.y = style.height
-  nodes[index].measured = measured
+  nodes[index].measured = style.limited(measured)
 
 proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2)
 
@@ -286,6 +314,7 @@ proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
     let crossMargins = item.marginCrossStart + item.marginCrossEnd
     if item.align == stretch and not item.explicitCross:
       itemCross = nodes[index].stretchCross(item, crossAvailable - crossMargins)
+    itemCross = itemCross.bounded(item.minCross, item.maxCross)
     let crossOffset =
       case item.align
       of Align.center: item.marginCrossStart + (crossAvailable - itemCross - crossMargins) / 2
