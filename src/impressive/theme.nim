@@ -103,6 +103,15 @@ let builtinRules = [
   rule(checked(windowCollapseClass) > widgetMarkClass, [backgroundImage(expandIcon, slices(0))]),
   rule(windowCloseClass > widgetMarkClass, [backgroundImage(closeIcon, slices(0))]),
   rule(windowClass > windowBodyClass, [grow 1, shrink 1]),
+  rule(tabsClass, [direction Direction.column, align Align.stretch]),
+  rule(tabsClass and widgetVerticalClass, [direction Direction.row]),
+  rule(tabsClass > tabStripClass, [direction Direction.row, align Align.stretch, overflow Overflow.hidden]),
+  rule((tabsClass and widgetVerticalClass) > tabStripClass, [direction Direction.column]),
+  rule(tabClass, [direction Direction.row, align Align.center, shrink 1]),
+  rule(tabClass > tabLabelClass, [shrink 1, clickThrough true]),
+  rule(tabCloseClass, [justify Justify.center, align Align.center]),
+  rule(tabCloseClass > widgetMarkClass, [width 12, height 12, backgroundImage(closeIcon, slices(0))]),
+  rule(tabsClass > tabPanelClass, [grow 1, shrink 1]),
 ]
 
 proc specificity(selector: Selector): int =

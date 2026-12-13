@@ -46,7 +46,7 @@ type
     minWidth, maxWidth, minHeight, maxHeight,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable, clickThrough, overlap, resizable, scroll, language,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable, clickThrough, overlap, resizable, reorderable, scroll, language,
     hover, active, focus, disabled, checked, front
 
   Property* = object
@@ -76,7 +76,7 @@ type
     of PropertyKind.backgroundImage:
       backgroundImage*: BackgroundImage
     of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough, PropertyKind.overlap,
-       PropertyKind.resizable, PropertyKind.scroll:
+       PropertyKind.resizable, PropertyKind.reorderable, PropertyKind.scroll:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.layer:
       count*: int
@@ -120,6 +120,7 @@ type
     clickThrough*: bool
     overlap*: bool
     resizable*: bool = true
+    reorderable*: bool
     scrolls*: bool = true
     language*: string
 
@@ -163,6 +164,13 @@ const
   windowCollapseClass* = class("windowCollapse")
   windowCloseClass* = class("windowClose")
   windowBodyClass* = class("windowBody")
+  tabsClass* = class("tabs")
+  tabStripClass* = class("tabStrip")
+  tabClass* = class("tab")
+  tabLabelClass* = class("tabLabel")
+  tabCloseClass* = class("tabClose")
+  tabPanelClass* = class("tabPanel")
+  tabContentClass* = class("tabContent")
 
 proc sides(top, right, bottom, left: float32): Sides =
   Sides(top: top, right: right, bottom: bottom, left: left)
@@ -323,6 +331,9 @@ proc front*(properties: openArray[Property]): Property =
 proc resizable*(enabled: bool): Property =
   Property(kind: PropertyKind.resizable, enabled: enabled)
 
+proc reorderable*(enabled: bool): Property =
+  Property(kind: PropertyKind.reorderable, enabled: enabled)
+
 proc scroll*(enabled: bool): Property =
   Property(kind: PropertyKind.scroll, enabled: enabled)
 
@@ -366,6 +377,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.clickThrough: computed.clickThrough = property.enabled
     of PropertyKind.overlap: computed.overlap = property.enabled
     of PropertyKind.resizable: computed.resizable = property.enabled
+    of PropertyKind.reorderable: computed.reorderable = property.enabled
     of PropertyKind.scroll: computed.scrolls = property.enabled
     of PropertyKind.language: computed.language = property.name
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled, PropertyKind.checked, PropertyKind.front: discard

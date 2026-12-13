@@ -65,6 +65,7 @@
 - [ ] Focus and Selection
 - [ ] Focus ring and Tab navigation
 - [x] Window
+- [ ] Tab bar
 - [ ] Docking, with programmatic layout
 - [ ] Settings persistence (window and dock layout)
 - [ ] Tooltips
@@ -80,7 +81,6 @@
 - [ ] Popups and modals
 - [ ] Combo / dropdown
 - [ ] Selectable list items
-- [ ] Tab bar
 - [ ] Collapsing headers
 - [ ] Separators (plain and with text)
 - [ ] Hyperlink

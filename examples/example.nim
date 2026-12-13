@@ -134,11 +134,8 @@ const
   sliced = class("sliced")
   tiled = class("tiled")
   banner = class("banner")
-  tabs = class("tabs")
   large = class("large")
   picture = class("picture")
-  tabButton = class("tabButton")
-  selected = class("selected")
   clipFrame = class("clipFrame")
   combo = class("combo")
   comboList = class("comboList")
@@ -498,30 +495,43 @@ let theme = newTheme([
       background accentPressed
     ]
   ]),
-  rule(tabs, [
-    gap 4,
-    padding 4,
-    radius 10,
+  rule(tabsClass, [
+    grow 1
+  ]),
+  rule(tabStripClass, [
+    gap 2
+  ]),
+  rule(tabClass, [
+    padding(9, 16),
+    radius(8, 8, 0, 0),
+    gap 8,
+    background trackColor,
+    hover [
+      background edgeColor
+    ]
+  ]),
+  rule(checked(tabClass), [
     background panelColor,
-    border 1,
-    borderColor edgeColor
+    hover [
+      background panelColor
+    ]
   ]),
-  rule(buttonClass and tabButton, [
-    padding(8, 14),
-    radius 6,
+  rule(tabsClass > tabPanelClass, [
+    width 0,
+    height 0,
+    padding 16,
+    radius(0, 10, 10, 10),
+    background panelColor
+  ]),
+  rule(tabLabelClass, [
     fontSize 14,
-    textColor mutedColor,
-    hover [
-      background trackColor,
-      textColor white
-    ]
+    textColor mutedColor
   ]),
-  rule(buttonClass and tabButton and selected, [
-    background accentColor,
-    textColor white,
-    hover [
-      background accentHover
-    ]
+  rule(hover(tabClass) > tabLabelClass, [
+    textColor white
+  ]),
+  rule(checked(tabClass) > tabLabelClass, [
+    textColor white
   ]),
   rule(buttonClass and danger, [
     border 2,
@@ -867,7 +877,7 @@ type
   State = object
     clicks: int
     resets: int
-    tab: Tab
+    tabs: TabsState
     top: Choice
     bottom: Choice
     locked: bool
@@ -1826,25 +1836,8 @@ proc windowsDemo(ui: var Ui; windows: var Windows) =
   ui.notesWindow(windows)
 
 
-proc tabClasses(tab: Tab; state: State): seq[Class] =
-  result = @[tabButton]
-
-  if tab == state.tab:
-    result.add selected
-
-
-proc tabBar(ui: var Ui; state: var State) =
-  ui.box([tabs]):
-    for tab in Tab:
-      ui.keyed(tab):
-        let classes = tabClasses(tab, state)
-
-        if ui.button($tab, classes).clicked:
-          state.tab = tab
-
-
-proc tabContent(ui: var Ui; state: var State) =
-  case state.tab
+proc tabContent(ui: var Ui; demo: Tab; state: var State) =
+  case demo
   of boxesTab: ui.boxesAndButtons(state)
   of justifyTab: ui.justifyAndAlign()
   of growTab: ui.growAndOverflow(state)
@@ -1865,10 +1858,10 @@ proc showcase(ui: var Ui; state: var State) =
       ui.text("Impressive", [title])
       ui.text("everything here is a box, styled by rules", [subtitle])
 
-    ui.tabBar(state)
-
-    ui.box([group]):
-      ui.tabContent(state)
+    ui.tabs(state.tabs, [], [reorderable true]):
+      for demo in Tab:
+        ui.tab($demo, [group]):
+          ui.tabContent(demo, state)
 
 if not init():
   quit "Failed to initialize GLFW"
