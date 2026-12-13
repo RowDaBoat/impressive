@@ -1,6 +1,7 @@
 when not defined(features.impressive.opengl):
   {.error: "impressive/renderers/gl needs the opengl feature".}
 
+import std/sets
 import std/tables
 import opengl
 import vmath
@@ -18,6 +19,7 @@ type
     pieceBuffer: GLuint
     pieceTexture: GLuint
     textures: Table[uint32, GLuint]
+    natives: HashSet[uint32]
     maxTextureSize*: int
     vao: GLuint
     vbo: GLuint
@@ -103,7 +105,33 @@ proc uploadRegion(update: TextureUpdate; format: GLenum) =
   glPixelStorei(GL_UNPACK_ROW_LENGTH, 0)
 
 
+proc release(renderer: GlRenderer; texture: uint32) =
+  if texture notin renderer.textures:
+    return
+
+  if texture notin renderer.natives:
+    var name = renderer.textures[texture]
+    glDeleteTextures(1, addr name)
+
+  renderer.natives.excl texture
+  renderer.textures.del texture
+
+
+proc attach(renderer: GlRenderer; texture: uint32; handle: uint64) =
+  renderer.release(texture)
+  renderer.textures[texture] = GLuint(handle)
+  renderer.natives.incl texture
+
+
 proc update(renderer: GlRenderer; update: TextureUpdate) =
+  if update.release:
+    renderer.release(update.texture)
+    return
+
+  if update.native:
+    renderer.attach(update.texture, update.handle)
+    return
+
   let allocate = update.allocate or update.texture notin renderer.textures
 
   if update.texture notin renderer.textures:

@@ -5,6 +5,8 @@ type
   Selector* = object
     classes*: seq[Class]
     parent*: seq[Class]
+    states*: set[PropertyKind]
+    parentStates*: set[PropertyKind]
 
   Rule* = object
     selector*: Selector
@@ -20,33 +22,45 @@ type
     state: PropertyKind
     base: bool
 
-proc selector*(class: Class): Selector =
+converter toSelector*(class: Class): Selector =
   Selector(classes: @[class])
 
-proc `and`*(a, b: Class): Selector =
-  Selector(classes: @[a, b])
+proc toSelector(selector: Selector): Selector =
+  selector
 
-proc `and`*(a: Selector; b: Class): Selector =
-  result = a
-  result.classes.add b
+proc `and`*[A, B: Class | Selector](a: A; b: B): Selector =
+  let left = a.toSelector
+  let right = b.toSelector
+  Selector(
+    classes: left.classes & right.classes,
+    parent: left.parent & right.parent,
+    states: left.states + right.states,
+    parentStates: left.parentStates + right.parentStates
+  )
 
-proc `>`*(parent, child: Selector): Selector =
-  Selector(classes: child.classes, parent: parent.classes)
+proc `>`*[A, B: Class | Selector](parent: A; child: B): Selector =
+  let outer = parent.toSelector
+  let inner = child.toSelector
+  Selector(classes: inner.classes, parent: outer.classes, states: inner.states, parentStates: outer.states)
 
-proc `>`*(parent: Class; child: Class): Selector =
-  Selector(classes: @[child], parent: @[parent])
+proc withState[T: Class | Selector](selector: T; state: PropertyKind): Selector =
+  result = selector.toSelector
+  result.states.incl state
 
-proc `>`*(parent: Selector; child: Class): Selector =
-  Selector(classes: @[child], parent: parent.classes)
+proc hover*[T: Class | Selector](selector: T): Selector =
+  selector.withState(PropertyKind.hover)
 
-proc `>`*(parent: Class; child: Selector): Selector =
-  Selector(classes: child.classes, parent: @[parent])
+proc active*[T: Class | Selector](selector: T): Selector =
+  selector.withState(PropertyKind.active)
+
+proc disabled*[T: Class | Selector](selector: T): Selector =
+  selector.withState(PropertyKind.disabled)
+
+proc checked*[T: Class | Selector](selector: T): Selector =
+  selector.withState(PropertyKind.checked)
 
 proc rule*(selector: Selector; properties: openArray[Property]): Rule =
   Rule(selector: selector, properties: @properties)
-
-proc rule*(class: Class; properties: openArray[Property]): Rule =
-  rule(selector(class), properties)
 
 proc newTheme*(rules: openArray[Rule]): Theme =
   Theme(rules: @rules)
@@ -54,10 +68,30 @@ proc newTheme*(rules: openArray[Rule]): Theme =
 let builtinRules = [
   rule(buttonClass, [justify Justify.center, align Align.center]),
   rule(textClass, [clickThrough true]),
+  rule(iconButtonClass, [justify Justify.center, align Align.center]),
+  rule(widgetIconClass, [clickThrough true]),
+  rule(sliderClass, [align Align.center]),
+  rule(widgetFillClass, [clickThrough true]),
+  rule(widgetKnobClass, [clickThrough true]),
+  rule(widgetRestClass, [clickThrough true]),
+  rule(progressClass, [align Align.stretch]),
+  rule(checkboxClass, [align Align.center]),
+  rule(checkboxClass > widgetBoxClass, [clickThrough true]),
+  rule(checkboxClass > widgetLabelClass, [clickThrough true]),
+  rule(radioClass, [align Align.center]),
+  rule(radioClass > widgetBoxClass, [justify Justify.center, align Align.center, clickThrough true]),
+  rule(radioClass > widgetLabelClass, [clickThrough true]),
+  rule(widgetMarkClass, [clickThrough true]),
+  rule(scrollbarClass, [align Align.stretch]),
+  rule(widgetThumbClass, [clickThrough true]),
+  rule(scrollBoxClass, [direction Direction.column, align Align.stretch]),
+  rule(scrollBoxClass > widgetBodyClass, [direction Direction.row, align Align.stretch, grow 1, shrink 1]),
+  rule(widgetBodyClass > widgetViewportClass, [direction Direction.column, overflow Overflow.hidden, grow 1, shrink 1]),
+  rule(progressClass > widgetLabelClass, [overlap true, justify Justify.center, align Align.center, clickThrough true]),
 ]
 
 proc specificity(selector: Selector): int =
-  selector.classes.len + selector.parent.len
+  selector.classes.len + selector.parent.len + selector.states.card + selector.parentStates.card
 
 proc containsAll(classes, required: openArray[Class]): bool =
   for class in required:
@@ -65,8 +99,28 @@ proc containsAll(classes, required: openArray[Class]): bool =
       return false
   true
 
-proc matches(selector: Selector; classes, parentClasses: openArray[Class]): bool =
-  selector.classes.len > 0 and classes.containsAll(selector.classes) and parentClasses.containsAll(selector.parent)
+proc matches(selector: Selector; classes, parentClasses: openArray[Class]; states, parentStates: set[PropertyKind]): bool =
+  if selector.classes.len == 0:
+    return false
+
+  if not (selector.states <= states and selector.parentStates <= parentStates):
+    return false
+
+  classes.containsAll(selector.classes) and parentClasses.containsAll(selector.parent)
+
+
+proc statesOf(hovered, pressed, disabled, checked: bool): set[PropertyKind] =
+  if hovered:
+    result.incl PropertyKind.hover
+
+  if pressed:
+    result.incl PropertyKind.active
+
+  if disabled:
+    result.incl PropertyKind.disabled
+
+  if checked:
+    result.incl PropertyKind.checked
 
 proc hasState(properties: openArray[Property]; state: PropertyKind): bool =
   for property in properties:
@@ -79,16 +133,19 @@ proc compute*(
   inline: openArray[Property];
   hovered = false;
   pressed = false;
-  disabled = false
+  disabled = false;
+  parentStates: set[PropertyKind] = {};
+  checked = false
 ): ComputedStyle =
   result = ComputedStyle()
+  let states = statesOf(hovered, pressed, disabled, checked)
   for rule in builtinRules:
-    if rule.selector.matches(classes, parentClasses):
+    if rule.selector.matches(classes, parentClasses, states, parentStates):
       result.apply(rule.properties)
   if not theme.isNil:
     var entries: seq[Entry]
     for index, rule in theme.rules:
-      if not rule.selector.matches(classes, parentClasses):
+      if not rule.selector.matches(classes, parentClasses, states, parentStates):
         continue
       let specificity = rule.selector.specificity
       entries.add Entry(specificity: specificity, order: entries.len, rule: index, base: true)
@@ -98,6 +155,8 @@ proc compute*(
         entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.active)
       if disabled and rule.properties.hasState(PropertyKind.disabled):
         entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.disabled)
+      if checked and rule.properties.hasState(PropertyKind.checked):
+        entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.checked)
     entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
     for entry in entries:
       let properties = theme.rules[entry.rule].properties
@@ -112,3 +171,5 @@ proc compute*(
     result.applyState(inline, PropertyKind.active)
   if disabled:
     result.applyState(inline, PropertyKind.disabled)
+  if checked:
+    result.applyState(inline, PropertyKind.checked)

@@ -46,6 +46,9 @@ type
     width*, height*: int
     pixels*: ptr UncheckedArray[uint8]
     allocate*: bool
+    release*: bool
+    native*: bool
+    handle*: uint64
     region*: TextureRegion
 
   DrawList* = ref object

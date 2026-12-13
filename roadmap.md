@@ -51,16 +51,16 @@
 - [x] Growing atlas
 
 ## Widgets
-- [ ] Buttons
-- [ ] Scrollbars
-- [ ] ClipBox
-- [ ] Image
-- [ ] Slider
-- [ ] Vertical slider
+- [x] Buttons
+- [x] Scrollbars
+- [x] ClipBox
+- [x] Image
+- [x] Slider
+- [x] Vertical slider
 - [ ] Stepper
-- [ ] Progress bar
-- [ ] Checkbox
-- [ ] Radio Button
+- [x] Progress bar
+- [x] Checkbox
+- [x] Radio Button
 - [ ] Per-id persistent state (open/closed, scroll offsets, sizes)
 - [ ] Focus and Selection
 - [ ] Focus ring and Tab navigation

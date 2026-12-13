@@ -24,11 +24,15 @@ type
     textSize*: Vec2
     textPosition*: Vec2
     style*: ComputedStyle
+    states*: set[PropertyKind]
     knots*: seq[Knot]
     placement*: Placement
     measured: Vec2
     wraps: bool
     position*, size*: Vec2
+    scroll*: Vec2
+    scrollable*: bool
+    content*: Vec2
 
   Item = object
     node: int
@@ -61,6 +65,18 @@ iterator children(nodes: seq[Node]; index: int): int =
     if nodes[child].kind == boxNode:
       yield child
     child = nodes[child].next
+
+iterator flowChildren(nodes: seq[Node]; index: int): int =
+  for child in nodes.children(index):
+    if not nodes[child].style.overlap:
+      yield child
+
+
+iterator overlapChildren(nodes: seq[Node]; index: int): int =
+  for child in nodes.children(index):
+    if nodes[child].style.overlap:
+      yield child
+
 
 proc main(v: Vec2; direction: Direction): float32 =
   if direction == row: v.x else: v.y
@@ -154,7 +170,7 @@ proc measure(nodes: var seq[Node]; index: int; available: float32) =
   nodes[index].wraps = wraps
   if wraps and direction == row and limit < Inf:
     var items: seq[Item]
-    for child in nodes.children(index):
+    for child in nodes.flowChildren(index):
       items.add nodes.item(child, style)
     if nodes[index].text.len > 0:
       items.add nodes[index].textItem
@@ -168,7 +184,7 @@ proc measure(nodes: var seq[Node]; index: int; available: float32) =
     mainSum += nodes[index].textSize.main(direction)
     crossMax = max(crossMax, nodes[index].textSize.cross(direction))
     inc count
-  for child in nodes.children(index):
+  for child in nodes.flowChildren(index):
     let outer = nodes[child].measured + nodes[child].style.marginTotal
     mainSum += outer.main(direction)
     crossMax = max(crossMax, outer.cross(direction))
@@ -180,13 +196,59 @@ proc measure(nodes: var seq[Node]; index: int; available: float32) =
   if style.height > 0: measured.y = style.height
   nodes[index].measured = measured
 
+proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2)
+
+
+proc overlapSpan(align: Align; explicit, measured, available, marginStart, marginEnd: float32): (float32, float32) =
+  let room = max(available - marginStart - marginEnd, 0)
+  var length = measured
+
+  if explicit > 0:
+    length = explicit
+  elif align in {inherit, stretch}:
+    length = room
+
+  let offset =
+    case align
+    of Align.center: (room - length) / 2
+    of Align.finish: room - length
+    else: 0'f32
+
+  (marginStart + offset, length)
+
+
+proc arrangeOverlap(nodes: var seq[Node]; child: int; position, size: Vec2) =
+  let style = nodes[child].style
+  let measured = nodes[child].measured
+  let horizontal = overlapSpan(style.alignSelf, style.width, measured.x, size.x, style.margin.left, style.margin.right)
+  let vertical = overlapSpan(style.alignSelf, style.height, measured.y, size.y, style.margin.top, style.margin.bottom)
+  nodes.arrange(child, position + vec2(horizontal[0], vertical[0]), vec2(horizontal[1], vertical[1]))
+
+
+proc arrangeOverlaps(nodes: var seq[Node]; index: int) =
+  let border = nodes[index].style.border
+  let position = nodes[index].position + vec2(border, border)
+  let size = max(nodes[index].size - vec2(border, border) * 2, vec2(0, 0))
+
+  for child in nodes.overlapChildren(index):
+    nodes.arrangeOverlap(child, position, size)
+
+
+proc stretchCross(node: Node; item: Item; available: float32): float32 =
+  if node.scrollable:
+    return max(available, item.cross)
+
+  max(0'f32, available)
+
+
 proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
   nodes[index].position = position
   nodes[index].size = size
   let style = nodes[index].style
   let direction = style.direction
-  let contentPosition = position + style.insetStart
+  let contentPosition = position + style.insetStart - nodes[index].scroll
   let contentSize = max(size - style.insetTotal, vec2(0, 0))
+  nodes[index].content = style.insetTotal
   let available = contentSize.main(direction)
   let crossAvailable = contentSize.cross(direction)
 
@@ -194,8 +256,9 @@ proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
   if nodes[index].text.len > 0:
     nodes.shapeLines(index, contentSize.x)
     items.add nodes[index].textItem
-  for child in nodes.children(index):
+  for child in nodes.flowChildren(index):
     items.add nodes.item(child, style)
+  nodes.arrangeOverlaps(index)
   if items.len == 0:
     return
 
@@ -217,11 +280,12 @@ proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
     lead = between
 
   var cursor = lead
+  var extent: Vec2
   for item in items:
     var itemCross = item.cross
     let crossMargins = item.marginCrossStart + item.marginCrossEnd
     if item.align == stretch and not item.explicitCross:
-      itemCross = max(0'f32, crossAvailable - crossMargins)
+      itemCross = nodes[index].stretchCross(item, crossAvailable - crossMargins)
     let crossOffset =
       case item.align
       of Align.center: item.marginCrossStart + (crossAvailable - itemCross - crossMargins) / 2
@@ -232,7 +296,11 @@ proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
       nodes[index].textPosition = itemPosition
     else:
       nodes.arrange(item.node, itemPosition, axes(item.main, itemCross, direction))
+    let mainEnd = cursor + item.marginMainStart + item.main + item.marginMainEnd
+    let crossEnd = crossOffset + itemCross + item.marginCrossEnd
+    extent = max(extent, axes(mainEnd, crossEnd, direction))
     cursor += item.marginMainStart + item.main + item.marginMainEnd + style.gap + between
+  nodes[index].content = extent + style.insetTotal
 
 proc layout*(nodes: var seq[Node]; size: Vec2) =
   if nodes.len == 0:

@@ -42,8 +42,67 @@ proc ribbonPixels(width, height, cap: int): seq[ColorRGBA] =
         else: rgba(60, 40, 30, 255)
 
 const
+  iconSize = 64
+  iconSamples = 4
+
+
+proc coverage(x, y, size: int; inside: proc (x, y: float32): bool {.nimcall.}): uint8 =
+  var hits = 0
+
+  for sampleY in 0 ..< iconSamples:
+    for sampleX in 0 ..< iconSamples:
+      let pointX = (x.float32 + (sampleX.float32 + 0.5) / iconSamples) / size.float32
+      let pointY = (y.float32 + (sampleY.float32 + 0.5) / iconSamples) / size.float32
+
+      if inside(pointX, pointY):
+        inc hits
+
+  uint8(hits * 255 div (iconSamples * iconSamples))
+
+
+proc iconPixels(size: int; inside: proc (x, y: float32): bool {.nimcall.}): seq[ColorRGBA] =
+  for y in 0 ..< size:
+    for x in 0 ..< size:
+      result.add rgba(255, 255, 255, coverage(x, y, size, inside))
+
+
+proc plusShape(x, y: float32): bool =
+  let horizontal = abs(y - 0.5) < 0.1 and abs(x - 0.5) < 0.38
+  let vertical = abs(x - 0.5) < 0.1 and abs(y - 0.5) < 0.38
+  horizontal or vertical
+
+
+proc playShape(x, y: float32): bool =
+  x > 0.25 and x < 0.8 and abs(y - 0.5) < (0.8 - x) * 0.75
+
+
+proc closeShape(x, y: float32): bool =
+  let inside = abs(x - 0.5) < 0.38 and abs(y - 0.5) < 0.38
+  inside and (abs(x - y) < 0.12 or abs(x + y - 1) < 0.12)
+
+
+proc coverPixels(width, height: int): seq[ColorRGBA] =
+  for y in 0 ..< height:
+    for x in 0 ..< width:
+      let horizontal = x / (width - 1)
+      let vertical = y / (height - 1)
+      let distance = hypot(horizontal - 0.5, (vertical - 0.5) * height.float / width.float)
+      let sun = distance < 0.18
+      result.add:
+        if sun: rgba(255, 210, 90, 255)
+        else: rgba(uint8(40 + 160 * horizontal), uint8(60 + 60 * vertical), uint8(200 - 120 * vertical), 255)
+
+
+const
   panel = image(24, 24, framePixels(24, 6))
   ribbon = image(48, 16, ribbonPixels(48, 16, 20))
+  plusIcon = image(iconSize, iconSize, iconPixels(iconSize, plusShape))
+  playIcon = image(iconSize, iconSize, iconPixels(iconSize, playShape))
+  closeIcon = image(iconSize, iconSize, iconPixels(iconSize, closeShape))
+  cover = image(240, 160, coverPixels(240, 160))
+  liveSize = 256
+
+let liveView = nativeImage(liveSize, liveSize, flipped = true)
 
 const
   page = class("page")
@@ -82,6 +141,8 @@ const
   tiled = class("tiled")
   banner = class("banner")
   tabs = class("tabs")
+  large = class("large")
+  picture = class("picture")
   tabButton = class("tabButton")
   selected = class("selected")
   clipFrame = class("clipFrame")
@@ -481,24 +542,240 @@ let theme = newTheme([
       textColor mutedColor
     ]
   ]),
+
+  rule(iconButtonClass, [
+    padding 6,
+    radius 6,
+    background trackColor,
+    hover [
+      background edgeColor
+    ],
+    active [
+      background accentPressed
+    ]
+  ]),
+  rule(iconButtonClass > widgetIconClass, [
+    width 16,
+    height 16,
+    tint mutedColor
+  ]),
+  rule(hover(iconButtonClass) > widgetIconClass, [
+    tint white
+  ]),
+  rule((iconButtonClass and danger) > widgetIconClass, [
+    tint dangerColor
+  ]),
+  rule(hover(iconButtonClass and danger) > widgetIconClass, [
+    tint white
+  ]),
+  rule((iconButtonClass and large) > widgetIconClass, [
+    width 32,
+    height 32
+  ]),
+  rule(disabled(iconButtonClass) > widgetIconClass, [
+    tint edgeColor
+  ]),
+
+  rule(sliderClass, [
+    width 200,
+    height 20
+  ]),
+  rule(sliderClass and widgetVerticalClass, [
+    width 20,
+    height 140
+  ]),
+  rule(sliderClass > widgetFillClass, [
+    width 4,
+    height 4,
+    radius 2,
+    background accentColor
+  ]),
+  rule(sliderClass > widgetRestClass, [
+    width 4,
+    height 4,
+    radius 2,
+    background trackColor
+  ]),
+  rule(sliderClass > widgetKnobClass, [
+    width 14,
+    height 14,
+    radius 7,
+    background mutedColor
+  ]),
+  rule(hover(sliderClass) > widgetKnobClass, [
+    background white
+  ]),
+  rule(active(sliderClass) > widgetKnobClass, [
+    background accentHover
+  ]),
+  rule((sliderClass and large) > widgetKnobClass, [
+    width 20,
+    height 20,
+    radius 10
+  ]),
+  rule(disabled(sliderClass) > widgetFillClass, [
+    background edgeColor
+  ]),
+  rule(disabled(sliderClass) > widgetKnobClass, [
+    background edgeColor
+  ]),
+
+  rule(progressClass, [
+    width 200,
+    height 18,
+    radius 4
+  ]),
+  rule(progressClass and widgetVerticalClass, [
+    width 18,
+    height 120
+  ]),
+  rule(progressClass > widgetFillClass, [
+    radius 4,
+    background accentColor
+  ]),
+  rule(progressClass > widgetRestClass, [
+    radius 4,
+    background trackColor
+  ]),
+  rule(progressClass > widgetLabelClass, [
+    font mono,
+    fontSize 12,
+    textColor white
+  ]),
+  rule(progressClass and large, [
+    height 28
+  ]),
+
+  rule(checkboxClass, [
+    gap 8
+  ]),
+  rule(checkboxClass > widgetBoxClass, [
+    width 18,
+    height 18,
+    radius 4,
+    border 1,
+    borderColor edgeColor,
+    background trackColor,
+    checked [
+      borderColor accentColor,
+      background accentColor
+    ]
+  ]),
+  rule(hover(checkboxClass) > widgetBoxClass, [
+    borderColor mutedColor
+  ]),
+  rule(widgetBoxClass > widgetMarkClass, [
+    stroke white,
+    strokeWidth 2
+  ]),
+  rule(checkboxClass > widgetLabelClass, [
+    fontSize 14,
+    textColor mutedColor,
+    checked [
+      textColor white
+    ]
+  ]),
+  rule(disabled(checkboxClass) > widgetBoxClass, [
+    borderColor edgeColor,
+    background panelColor
+  ]),
+  rule(disabled(checkboxClass) > widgetLabelClass, [
+    textColor edgeColor
+  ]),
+
+  rule(radioClass, [
+    gap 8
+  ]),
+  rule(radioClass > widgetBoxClass, [
+    width 18,
+    height 18,
+    radius 9,
+    border 1,
+    borderColor edgeColor,
+    background trackColor,
+    checked [
+      borderColor accentColor
+    ]
+  ]),
+  rule(hover(radioClass) > widgetBoxClass, [
+    borderColor mutedColor
+  ]),
+  rule(widgetBoxClass > widgetMarkClass, [
+    width 8,
+    height 8,
+    radius 4,
+    background accentColor
+  ]),
+  rule(radioClass > widgetLabelClass, [
+    fontSize 14,
+    textColor mutedColor,
+    checked [
+      textColor white
+    ]
+  ]),
+  rule(disabled(radioClass) > widgetBoxClass, [
+    borderColor edgeColor,
+    background panelColor
+  ]),
+  rule(disabled(radioClass) > widgetLabelClass, [
+    textColor edgeColor
+  ]),
+
+  rule(scrollbarClass, [
+    height 8,
+    radius 4,
+    background trackColor
+  ]),
+  rule(scrollbarClass and widgetVerticalClass, [
+    width 8,
+    height 0
+  ]),
+  rule(scrollbarClass > widgetThumbClass, [
+    radius 4,
+    background edgeColor
+  ]),
+  rule(hover(scrollbarClass) > widgetThumbClass, [
+    background mutedColor
+  ]),
+  rule(active(scrollbarClass) > widgetThumbClass, [
+    background accentColor
+  ]),
+  rule(scrollBoxClass, [
+    width 220,
+    height 140,
+    gap 4,
+    radius 6,
+    padding 4,
+    background trackColor
+  ]),
+  rule(scrollBoxClass > widgetBodyClass, [
+    gap 4
+  ]),
+  rule(widgetBodyClass > widgetViewportClass, [
+    gap 4
+  ]),
+
+  rule(imageClass and picture, [
+    width 96,
+    height 96,
+    radius 8,
+    background trackColor
+  ]),
 ])
 
 type
   Tab = enum
-    fontsTab = "Fonts"
-    boxesTab = "Boxes"
-    justifyTab = "Justify"
-    alignTab = "Align"
-    growTab = "Grow and gap"
-    buttonsTab = "Buttons"
-    overflowTab = "Overflow"
     textTab = "Text"
-    slicesTab = "9-slices"
+    boxesTab = "Boxes and buttons"
+    justifyTab = "Justify and align"
+    growTab = "Grow, gap and overflow"
     linesTab = "Lines"
     overlaysTab = "Overlays"
     disabledTab = "Disabled"
     unicodeTab = "Unicode"
     interactionTab = "Interaction"
+    widgetsTab = "Widgets"
+    scrollingTab = "Scrolling"
 
   Choice = object
     selected: int
@@ -516,6 +793,32 @@ type
     menuOpen: bool
     choice: string
 
+  Quality = enum
+    draft = "Draft"
+    standard = "Standard"
+    best = "Best"
+
+  Widgets = object
+    atlas: Atlas
+    count: int
+    playing: bool
+    loaded: bool
+    coverClicks: int
+    volume: float32
+    volumeChanges: int
+    gain: float32
+    steps: float32
+    levels: array[3, float32]
+    muted: bool
+    looping: bool
+    toggles: int
+    seek: float32
+    listBox: Handle
+    standalone: float32
+    quality: Quality
+    qualityChanges: int
+    size: int
+
   State = object
     clicks: int
     resets: int
@@ -525,6 +828,7 @@ type
     locked: bool
     lockedChoice: Choice
     interaction: Interaction
+    widgets: Widgets
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
@@ -627,6 +931,16 @@ proc alignDemo(ui: var Ui) =
               ]): discard
             ui.box([marker]): discard
 
+
+proc justifyAndAlign(ui: var Ui) =
+  ui.box([stack], [
+    grow 1,
+    gap 16
+  ]):
+    ui.justifyDemo()
+    ui.alignDemo()
+
+
 proc growDemo(ui: var Ui) =
   ui.section("Grow and gap"):
     ui.box([group], [
@@ -674,6 +988,16 @@ proc overflowDemo(ui: var Ui; state: var State) =
           if ui.button("half hidden", [primary]).clicked:
             inc state.clicks
 
+
+proc growAndOverflow(ui: var Ui; state: var State) =
+  ui.box([stack], [
+    grow 1,
+    gap 16
+  ]):
+    ui.growDemo()
+    ui.overflowDemo(state)
+
+
 const lorem = "Impressive wraps text at word boundaries, breaks words longer than the line, and clamps to a number of lines with an ellipsis."
 
 proc textDemo(ui: var Ui) =
@@ -719,6 +1043,16 @@ proc textDemo(ui: var Ui) =
             shrink 1
           ])
 
+
+proc typography(ui: var Ui) =
+  ui.box([stack], [
+    grow 1,
+    gap 16
+  ]):
+    ui.fonts()
+    ui.textDemo()
+
+
 proc sliceDemo(ui: var Ui) =
   ui.section("9-slices"):
     ui.box([group], [
@@ -760,6 +1094,17 @@ proc buttons(ui: var Ui; state: var State) =
         state.clicks = 0
         inc state.resets
       ui.text("resets: " & $state.resets, [caption])
+
+
+proc boxesAndButtons(ui: var Ui; state: var State) =
+  ui.box([stack], [
+    grow 1,
+    gap 16
+  ]):
+    ui.boxes()
+    ui.sliceDemo()
+    ui.buttons(state)
+
 
 proc lineDemo(ui: var Ui; state: var State) =
   ui.section("Lines"):
@@ -1101,6 +1446,285 @@ proc interactionDemo(ui: var Ui; state: var State) =
       ui.contextMenuDemo(state.interaction)
 
 
+proc playLabel(widgets: Widgets): string =
+  if widgets.playing:
+    return "playing"
+
+  "paused"
+
+
+proc iconButtons(ui: var Ui; widgets: var Widgets) =
+  ui.section("Icon buttons"):
+    ui.box([group], [
+      gap 12,
+      align Align.center
+    ]):
+      if ui.iconButton(plusIcon).clicked:
+        inc widgets.count
+
+      if ui.iconButton(playIcon).clicked:
+        widgets.playing = not widgets.playing
+
+      if ui.iconButton(closeIcon, [danger]).clicked:
+        widgets.count = 0
+
+      if ui.iconButton(plusIcon, [large]).clicked:
+        widgets.count += 10
+
+      ui.iconButton(closeIcon, [disabled true])
+      ui.text("count " & $widgets.count & ", " & widgets.playLabel, [caption])
+
+
+proc loadLabel(widgets: Widgets): string =
+  if widgets.loaded:
+    return "Unload cover"
+
+  "Load cover"
+
+
+proc toggleCover(widgets: var Widgets) =
+  widgets.loaded = not widgets.loaded
+
+  if widgets.loaded:
+    widgets.atlas.add(cover)
+    return
+
+  widgets.atlas.remove(cover)
+
+
+proc fitted(ui: var Ui; name: string; mode: Fit) =
+  ui.box([stack], [gap 6]):
+    ui.image(cover, [picture], [fit mode])
+    ui.text(name, [caption])
+
+
+proc coverPictures(ui: var Ui; widgets: var Widgets) =
+  if not widgets.loaded:
+    ui.text("atlas.add(cover) at runtime", [caption])
+    return
+
+  ui.box([group], [
+    gap 16,
+    align Align.start
+  ]):
+    ui.keyed("fill"):
+      ui.fitted("fill", fill)
+
+    ui.keyed("contain"):
+      ui.fitted("contain", contain)
+
+    ui.keyed("cover"):
+      ui.fitted("cover", Fit.cover)
+
+    ui.box([stack], [gap 6]):
+      if ui.image(cover, [], [
+        width 160,
+        radius 12
+      ]).clicked:
+        inc widgets.coverClicks
+
+      ui.text("width 160, clicked " & $widgets.coverClicks, [caption])
+
+
+proc images(ui: var Ui; widgets: var Widgets) =
+  ui.section("Images"):
+    if ui.button(widgets.loadLabel, [primary]).clicked:
+      widgets.toggleCover()
+
+    ui.coverPictures(widgets)
+
+
+proc liveTexture(ui: var Ui) =
+  ui.section("External texture"):
+    ui.image(liveView, [picture], [
+      width 192,
+      height 192
+    ])
+    ui.text("a GL framebuffer texture, redrawn every frame, red marker at the top left", [caption], [
+      width 192,
+      wrap true
+    ])
+
+
+proc percent(value: float32): string =
+  $int(round(value * 100)) & "%"
+
+
+proc horizontalSliders(ui: var Ui; widgets: var Widgets) =
+  ui.box([stack], [gap 8]):
+    if ui.slider(widgets.volume, 0, 1).changed:
+      inc widgets.volumeChanges
+
+    ui.text("volume " & widgets.volume.percent & ", changes " & $widgets.volumeChanges, [caption])
+    ui.slider(widgets.steps, 0, 10, step = 1, class = [large])
+    ui.text("step 1: " & $int(widgets.steps), [caption])
+    ui.slider(widgets.gain, 0, 1, style = [disabled true])
+    ui.text("disabled", [caption])
+
+
+proc verticalSliders(ui: var Ui; widgets: var Widgets) =
+  ui.box([group], [gap 16]):
+    for index in 0 ..< widgets.levels.len:
+      ui.keyed(index):
+        ui.slider(widgets.levels[index], 0, 1, orientation = vertical)
+
+
+proc sliders(ui: var Ui; widgets: var Widgets) =
+  ui.section("Sliders"):
+    ui.box([group], [
+      gap 32,
+      align Align.start
+    ]):
+      ui.horizontalSliders(widgets)
+      ui.verticalSliders(widgets)
+
+
+proc horizontalBars(ui: var Ui; widgets: var Widgets) =
+  ui.box([stack], [gap 8]):
+    ui.progress(widgets.volume, 0, 1)
+    ui.progress(widgets.volume, 0, 1, label = widgets.volume.percent)
+    ui.progress(widgets.steps, 0, 10, label = $int(widgets.steps) & " / 10", class = [large])
+    ui.text("driven by the sliders above", [caption])
+    ui.progress(widgets.seek, 0, 1, interactive = true, label = widgets.seek.percent)
+    ui.text("interactive: click or drag to seek", [caption])
+
+
+proc verticalBars(ui: var Ui; widgets: Widgets) =
+  ui.box([group], [gap 16]):
+    for index in 0 ..< widgets.levels.len:
+      ui.keyed(index):
+        ui.progress(widgets.levels[index], 0, 1, orientation = vertical)
+
+
+proc progressBars(ui: var Ui; widgets: var Widgets) =
+  ui.section("Progress"):
+    ui.box([group], [
+      gap 32,
+      align Align.start
+    ]):
+      ui.horizontalBars(widgets)
+      ui.verticalBars(widgets)
+
+
+proc checkboxes(ui: var Ui; widgets: var Widgets) =
+  ui.section("Checkboxes"):
+    ui.box([stack], [gap 8]):
+      if ui.checkbox(widgets.muted, "Mute").changed:
+        inc widgets.toggles
+
+      ui.checkbox(widgets.looping, "Loop")
+      ui.checkbox(widgets.looping)
+      ui.checkbox(widgets.muted, "Disabled", style = [disabled true])
+      ui.text("toggles " & $widgets.toggles, [caption])
+
+
+proc qualityRadios(ui: var Ui; widgets: var Widgets) =
+  ui.box([stack], [gap 8]):
+    for option in Quality:
+      ui.keyed(option):
+        if ui.radio(widgets.quality, option, $option).changed:
+          inc widgets.qualityChanges
+
+    ui.text($widgets.quality & ", changes " & $widgets.qualityChanges, [caption])
+
+
+proc sizeRadios(ui: var Ui; widgets: var Widgets) =
+  ui.box([stack], [gap 8]):
+    for size in [8, 16, 32]:
+      ui.keyed(size):
+        ui.radio(widgets.size, size, $size & " px")
+
+    ui.radio(widgets.size, 64, "64 px", style = [disabled true])
+
+
+proc radios(ui: var Ui; widgets: var Widgets) =
+  ui.section("Radio buttons"):
+    ui.box([group], [
+      gap 32,
+      align Align.start
+    ]):
+      ui.qualityRadios(widgets)
+      ui.sizeRadios(widgets)
+
+
+proc listRows(ui: var Ui; count: int) =
+  for index in 1 .. count:
+    ui.text("row " & $index & " of " & $count, [caption])
+
+
+proc wideRows(ui: var Ui) =
+  for index in 1 .. 12:
+    ui.text("a long line that is wider than the box, number " & $index, [caption])
+
+
+proc scrollList(ui: var Ui; widgets: var Widgets) =
+  ui.box([stack], [gap 8]):
+    widgets.listBox = ui.scrollBox([]):
+      ui.listRows(20)
+
+    let offset = ui.scrollOffset(widgets.listBox)
+
+    if ui.button("Back to top", [option]).clicked:
+      ui.setScrollOffset(widgets.listBox, vec2(0, 0))
+
+    ui.text("automatic, offset " & $int(offset.y), [caption])
+
+
+proc scrollModes(ui: var Ui) =
+  ui.box([stack], [gap 8]):
+    ui.scrollBox([], [], always, always):
+      ui.listRows(3)
+
+    ui.text("always, content fits", [caption])
+
+  ui.box([stack], [gap 8]):
+    ui.scrollBox([], [], never, never):
+      ui.wideRows()
+
+    ui.text("never, wheel only", [caption])
+
+  ui.box([stack], [gap 8]):
+    ui.scrollBox:
+      ui.wideRows()
+
+    ui.text("automatic, both axes", [caption])
+
+
+proc standaloneScrollbar(ui: var Ui; widgets: var Widgets) =
+  ui.box([stack], [gap 8]):
+    ui.scrollbar(widgets.standalone, 1000, 250, orientation = horizontal, style = [width 220])
+    ui.text("scrollbar(offset, 1000, 250): " & $int(widgets.standalone), [caption])
+
+
+proc scrolling(ui: var Ui; widgets: var Widgets) =
+  ui.section("Scroll boxes"):
+    ui.box([group], [
+      gap 24,
+      align Align.start
+    ]):
+      ui.scrollList(widgets)
+      ui.scrollModes()
+
+    ui.standaloneScrollbar(widgets)
+
+
+proc widgetsDemo(ui: var Ui; state: var State) =
+  ui.box([stack], [
+    grow 1,
+    gap 16
+  ]):
+    ui.box([group]):
+      ui.iconButtons(state.widgets)
+      ui.sliders(state.widgets)
+      ui.progressBars(state.widgets)
+
+    ui.box([group]):
+      ui.checkboxes(state.widgets)
+      ui.radios(state.widgets)
+      ui.images(state.widgets)
+      ui.liveTexture()
+
+
 proc tabClasses(tab: Tab; state: State): seq[Class] =
   result = @[tabButton]
 
@@ -1120,20 +1744,17 @@ proc tabBar(ui: var Ui; state: var State) =
 
 proc tabContent(ui: var Ui; state: var State) =
   case state.tab
-  of fontsTab: ui.fonts()
-  of boxesTab: ui.boxes()
-  of justifyTab: ui.justifyDemo()
-  of alignTab: ui.alignDemo()
-  of growTab: ui.growDemo()
-  of buttonsTab: ui.buttons(state)
-  of overflowTab: ui.overflowDemo(state)
-  of textTab: ui.textDemo()
-  of slicesTab: ui.sliceDemo()
+  of boxesTab: ui.boxesAndButtons(state)
+  of justifyTab: ui.justifyAndAlign()
+  of growTab: ui.growAndOverflow(state)
+  of textTab: ui.typography()
   of linesTab: ui.lineDemo(state)
   of overlaysTab: ui.overlayDemo(state)
   of disabledTab: ui.disabledDemo(state)
   of unicodeTab: ui.unicodeDemo()
   of interactionTab: ui.interactionDemo(state)
+  of widgetsTab: ui.widgetsDemo(state)
+  of scrollingTab: ui.scrolling(state.widgets)
 
 
 proc showcase(ui: var Ui; state: var State) =
@@ -1162,7 +1783,7 @@ loadExtensions()
 let renderer = newGlRenderer()
 let atlas = newAtlas(
   [sans, mono, karla, proggy],
-  images = [panel, ribbon],
+  images = [panel, ribbon, plusIcon, playIcon, closeIcon],
   fallbacks = systemFonts("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"),
   emoji = twemoji,
   languages = {
@@ -1172,10 +1793,45 @@ let atlas = newAtlas(
   },
   maxSize = renderer.maxTextureSize
 )
+proc newLiveTarget(): tuple[framebuffer, texture: GLuint] =
+  glGenTextures(1, addr result.texture)
+  glBindTexture(GL_TEXTURE_2D, result.texture)
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR.GLint)
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR.GLint)
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8.GLint, liveSize, liveSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, nil)
+  glGenFramebuffers(1, addr result.framebuffer)
+  glBindFramebuffer(GL_FRAMEBUFFER, result.framebuffer)
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, result.texture, 0)
+  glBindFramebuffer(GL_FRAMEBUFFER, 0)
+
+
+proc clearRect(x, y, size: int; red, green, blue: float32) =
+  glScissor(x.GLint, y.GLint, size.GLsizei, size.GLsizei)
+  glClearColor(red, green, blue, 1)
+  glClear(GL_COLOR_BUFFER_BIT)
+
+
+proc renderLive(framebuffer: GLuint; time: float) =
+  let wave = (sin(time) * 0.5 + 0.5).float32
+  let travel = int((sin(time * 1.3) * 0.5 + 0.5) * float(liveSize - 64))
+  glBindFramebuffer(GL_FRAMEBUFFER, framebuffer)
+  glViewport(0, 0, liveSize, liveSize)
+  glEnable(GL_SCISSOR_TEST)
+  clearRect(0, 0, liveSize, 0.10, 0.12 + 0.2 * wave, 0.30)
+  clearRect(travel, travel, 64, 1.0, 0.8, 0.3)
+  clearRect(liveSize - 64 - travel, travel, 64, 0.3, 0.6, 1.0)
+  clearRect(0, liveSize - 24, 24, 0.9, 0.2, 0.2)
+  glDisable(GL_SCISSOR_TEST)
+  glBindFramebuffer(GL_FRAMEBUFFER, 0)
+
+
+let liveTarget = newLiveTarget()
+atlas.attach(liveView, liveTarget.texture.uint64)
 var ui = newImpressive(atlas, theme)
-var state = State()
+var state = State(widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4))
 
 while not window.windowShouldClose():
+  renderLive(liveTarget.framebuffer, getTime())
   let drawList = ui.frame(window.events, window.size, window.scale):
     ui.showcase(state)
 

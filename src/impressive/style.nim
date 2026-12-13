@@ -27,6 +27,9 @@ type
   Fill* = enum
     stretch, tile
 
+  Fit* = enum
+    fill, contain, cover
+
   Dash* = object
     length*: float32
     spacing*: float32
@@ -42,12 +45,12 @@ type
     background, backgroundImage, width, height, radius, textColor, font, fontSize,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, layer, disable, clickThrough, language,
-    hover, active, focus, disabled
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable, clickThrough, overlap, language,
+    hover, active, focus, disabled, checked
 
   Property* = object
     case kind*: PropertyKind
-    of PropertyKind.background, PropertyKind.textColor, PropertyKind.borderColor, PropertyKind.stroke:
+    of PropertyKind.background, PropertyKind.textColor, PropertyKind.borderColor, PropertyKind.stroke, PropertyKind.tint:
       value*: Color
     of PropertyKind.width, PropertyKind.height, PropertyKind.fontSize, PropertyKind.border,
        PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth:
@@ -66,9 +69,11 @@ type
       align*: Align
     of PropertyKind.overflow:
       overflow*: Overflow
+    of PropertyKind.fit:
+      fit*: Fit
     of PropertyKind.backgroundImage:
       backgroundImage*: BackgroundImage
-    of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough:
+    of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough, PropertyKind.overlap:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.layer:
       count*: int
@@ -76,7 +81,7 @@ type
       dash*: Dash
     of PropertyKind.language:
       name*: string
-    of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled:
+    of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled, PropertyKind.checked:
       properties*: seq[Property]
 
   ComputedStyle* = object
@@ -98,15 +103,18 @@ type
     grow*: float32
     shrink*: float32
     overflow*: Overflow = visible
+    fit*: Fit = fill
     wrap*: bool
     maxLines*: int
     ellipsis*: bool = true
     stroke*: Color = color(1, 1, 1, 1)
+    tint*: Color = color(1, 1, 1, 1)
     strokeWidth*: float32 = 1
     dash*: Dash
     layer*: int
     disabled*: bool
     clickThrough*: bool
+    overlap*: bool
     language*: string
 
 proc `==`*(a, b: Class): bool {.borrow.}
@@ -119,6 +127,26 @@ const
   boxClass* = class("box")
   textClass* = class("text")
   buttonClass* = class("button")
+  iconButtonClass* = class("iconButton")
+  widgetIconClass* = class("widgetIcon")
+  imageClass* = class("image")
+  progressClass* = class("progress")
+  widgetLabelClass* = class("widgetLabel")
+  sliderClass* = class("slider")
+  checkboxClass* = class("checkbox")
+  radioClass* = class("radio")
+  scrollbarClass* = class("scrollbar")
+  scrollBoxClass* = class("scrollBox")
+  widgetThumbClass* = class("widgetThumb")
+  widgetBodyClass* = class("widgetBody")
+  widgetViewportClass* = class("widgetViewport")
+  widgetCornerClass* = class("widgetCorner")
+  widgetBoxClass* = class("widgetBox")
+  widgetMarkClass* = class("widgetMark")
+  widgetFillClass* = class("widgetFill")
+  widgetKnobClass* = class("widgetKnob")
+  widgetRestClass* = class("widgetRest")
+  widgetVerticalClass* = class("widgetVertical")
 
 proc sides(top, right, bottom, left: float32): Sides =
   Sides(top: top, right: right, bottom: bottom, left: left)
@@ -207,6 +235,9 @@ proc shrink*(factor: float32): Property =
 proc overflow*(overflow: Overflow): Property =
   Property(kind: PropertyKind.overflow, overflow: overflow)
 
+proc fit*(fit: Fit): Property =
+  Property(kind: PropertyKind.fit, fit: fit)
+
 proc wrap*(enabled: bool): Property =
   Property(kind: PropertyKind.wrap, enabled: enabled)
 
@@ -222,6 +253,9 @@ proc disabled*(enabled: bool): Property =
 proc clickThrough*(enabled: bool): Property =
   Property(kind: PropertyKind.clickThrough, enabled: enabled)
 
+proc overlap*(enabled: bool): Property =
+  Property(kind: PropertyKind.overlap, enabled: enabled)
+
 proc language*(name: string): Property =
   Property(kind: PropertyKind.language, name: name)
 
@@ -230,6 +264,9 @@ proc layer*(order: int): Property =
 
 proc stroke*(color: Color): Property =
   Property(kind: PropertyKind.stroke, value: color)
+
+proc tint*(color: Color): Property =
+  Property(kind: PropertyKind.tint, value: color)
 
 proc strokeWidth*(width: float32): Property =
   Property(kind: PropertyKind.strokeWidth, length: width)
@@ -248,6 +285,9 @@ proc focus*(properties: openArray[Property]): Property =
 
 proc disabled*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.disabled, properties: @properties)
+
+proc checked*(properties: openArray[Property]): Property =
+  Property(kind: PropertyKind.checked, properties: @properties)
 
 proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
   for property in properties:
@@ -271,18 +311,21 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.grow: computed.grow = property.length
     of PropertyKind.shrink: computed.shrink = property.length
     of PropertyKind.overflow: computed.overflow = property.overflow
+    of PropertyKind.fit: computed.fit = property.fit
     of PropertyKind.backgroundImage: computed.backgroundImage = property.backgroundImage
     of PropertyKind.wrap: computed.wrap = property.enabled
     of PropertyKind.maxLines: computed.maxLines = property.count
     of PropertyKind.ellipsis: computed.ellipsis = property.enabled
     of PropertyKind.stroke: computed.stroke = property.value
+    of PropertyKind.tint: computed.tint = property.value
     of PropertyKind.strokeWidth: computed.strokeWidth = property.length
     of PropertyKind.dash: computed.dash = property.dash
     of PropertyKind.layer: computed.layer = property.count
     of PropertyKind.disable: computed.disabled = property.enabled
     of PropertyKind.clickThrough: computed.clickThrough = property.enabled
+    of PropertyKind.overlap: computed.overlap = property.enabled
     of PropertyKind.language: computed.language = property.name
-    of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled: discard
+    of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled, PropertyKind.checked: discard
 
 proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =
   for property in properties:

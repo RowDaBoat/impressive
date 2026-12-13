@@ -88,8 +88,11 @@ type
     rasterizer: ColorRasterizer
     clusters: Table[ClusterKey, BakedGlyph]
     images*: seq[Image]
-    imagesDirty*: bool
     imageIndices: Table[ImageId, int]
+    freeImages: seq[int]
+    addedImages*: seq[int]
+    removedImages*: seq[int]
+    attachedImages*: seq[(int, uint64)]
 
   LineMetrics* = object
     ascent*, descent*, lineGap*: float32
@@ -231,6 +234,37 @@ proc add(atlas: Atlas; font: Font): LoadedFont =
   atlas.fonts[atlas.indices[font.id]]
 
 
+proc add*(atlas: Atlas; image: Image) =
+  if image.id in atlas.imageIndices:
+    return
+
+  if atlas.freeImages.len == 0:
+    atlas.freeImages.add atlas.images.len
+    atlas.images.add Image()
+
+  let index = atlas.freeImages.pop
+  atlas.images[index] = image
+  atlas.imageIndices[image.id] = index
+  atlas.addedImages.add index
+
+
+proc remove*(atlas: Atlas; image: Image) =
+  if image.id notin atlas.imageIndices:
+    return
+
+  let index = atlas.imageIndices[image.id]
+  atlas.imageIndices.del image.id
+  atlas.images[index] = Image()
+  atlas.freeImages.add index
+  atlas.removedImages.add index
+
+
+proc attach*(atlas: Atlas; image: Image; handle: uint64) =
+  assert image.native
+  atlas.add(image)
+  atlas.attachedImages.add (atlas.imageIndices[image.id], handle)
+
+
 proc newAtlas*(
   fonts: openArray[Font];
   images: openArray[Image] = [];
@@ -244,13 +278,10 @@ proc newAtlas*(
   result = Atlas(
     alpha: newPage(size, maxSize, 1),
     color: newPage(colorPageSize, maxSize, 4),
-    rasterizer: colorGlyphs,
-    imagesDirty: images.len > 0
+    rasterizer: colorGlyphs
   )
   for image in images:
-    if image.id notin result.imageIndices:
-      result.imageIndices[image.id] = result.images.len
-      result.images.add image
+    result.add(image)
   for font in fonts:
     discard result.add(font)
 
