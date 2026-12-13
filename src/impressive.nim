@@ -104,8 +104,8 @@ type
     pressIds: array[MouseButton, Id]
     releaseIds: array[MouseButton, Id]
     previousBounds: Table[Id, Bounds]
-    scrollOffsets: Table[Id, Vec2]
     scrollTarget: Id
+    grabOffset: float32
     currentBounds: Table[Id, Bounds]
     previousOrder: seq[Id]
     currentOrder: seq[Id]
@@ -488,8 +488,7 @@ proc statesOf(handle: Handle; style: ComputedStyle): set[PropertyKind] =
     result.incl PropertyKind.checked
 
 
-proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: openArray[Property]; checked = false): Handle {.discardable.} =
-  let id = ui.scopedId(site)
+proc openBox(ui: var Ui; id: Id; text: string; class: openArray[Class]; style: openArray[Property]; checked: bool): Handle =
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
   result.checked = checked
@@ -499,6 +498,18 @@ proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: 
   result.node = ui.nodes.append node
   ui.stack.add result.node
   ui.scopes.add id
+
+
+proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: openArray[Property]; checked = false): Handle {.discardable.} =
+  ui.openBox(ui.scopedId(site), text, class, style, checked)
+
+
+proc clickedAt(ui: var Ui; id: Id; class: openArray[Class]; style: openArray[Property]; checked: bool): bool =
+  let parent = ui.stack[^1]
+  var handle = ui.interact(id, ui.nodes[parent].style.disabled)
+  handle.checked = checked
+  discard ui.computeStyle(handle, class, ui.nodes[parent].classes, style, ui.nodes[parent].states)
+  handle.clicked
 
 proc closeBox*(ui: var Ui; handle: Handle): Handle {.discardable.} =
   if ui.stack.len > 1:
@@ -740,12 +751,28 @@ proc dragFraction(ui: Ui; id: Id; orientation: Orientation): float32 =
   if span <= 0:
     return 0
 
-  let offset = clamp((ui.mouse.position[axis] - bounds.position[axis] - knob.size[axis] / 2) / span, 0, 1)
+  let offset = clamp((ui.mouse.position[axis] - bounds.position[axis] - ui.grabOffset) / span, 0, 1)
 
   if orientation == vertical:
     return 1 - offset
 
   offset
+
+
+proc grabbed(ui: Ui; id: Id; orientation: Orientation): float32 =
+  let knob = ui.previousBounds.getOrDefault(hash((id, hash("knob"))))
+  let axis = if orientation == horizontal: 0 else: 1
+  let offset = ui.mouse.position[axis] - knob.position[axis]
+
+  if offset < 0 or offset > knob.size[axis]:
+    return knob.size[axis] / 2
+
+  offset
+
+
+proc grab(ui: var Ui; handle: Handle; orientation: Orientation) =
+  if handle.mouseDown:
+    ui.grabOffset = ui.grabbed(handle.id, orientation)
 
 
 proc mainSize(orientation: Orientation; length: float32): Property =
@@ -791,6 +818,7 @@ proc orientedDirection(orientation: Orientation): Property =
 
 proc sliderAt*(ui: var Ui; site: Id; value: var float32; min, max, step: float32; orientation: Orientation; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
   result = ui.boxAt(site, "", sliderClass.orientedClasses(orientation, class), @[orientedDirection(orientation)] & @style)
+  ui.grab(result, orientation)
 
   if result.held:
     let dragged = snap(min + ui.dragFraction(result.id, orientation) * (max - min), min, max, step)
@@ -845,6 +873,7 @@ proc progressAt*(ui: var Ui; site: Id; value, min, max: float32; label: string; 
 
 proc progressAt*(ui: var Ui; site: Id; value: var float32; min, max: float32; interactive: bool; label: string; orientation: Orientation; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
   result = ui.openProgress(site, orientation, class, style)
+  ui.grab(result, orientation)
 
   if interactive and result.held:
     let dragged = min + ui.dragFraction(result.id, orientation) * (max - min)
@@ -887,11 +916,15 @@ proc toggleLabel(ui: var Ui; label: string; checked: bool) =
 
 
 proc checkboxAt*(ui: var Ui; site: Id; value: var bool; label: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
-  result = ui.boxAt(site, "", withClass(checkboxClass, class), style, value)
+  let id = ui.scopedId(site)
+  let classes = withClass(checkboxClass, class)
+  let clicked = ui.clickedAt(id, classes, style, value)
 
-  if result.clicked:
+  if clicked:
     value = not value
-    result.changed = true
+
+  result = ui.openBox(id, "", classes, style, value)
+  result.changed = clicked
 
   let box = ui.boxAt(hash("box"), "", [widgetBoxClass], [], value)
   ui.checkMark(value)
@@ -915,11 +948,15 @@ proc radioDot(ui: var Ui; checked: bool) =
 
 
 proc radioAt*[T](ui: var Ui; site: Id; selected: var T; option: T; label: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
-  result = ui.boxAt(site, "", withClass(radioClass, class), style, selected == option)
+  let id = ui.scopedId(site)
+  let classes = withClass(radioClass, class)
+  let clicked = ui.clickedAt(id, classes, style, selected == option) and selected != option
 
-  if result.clicked and selected != option:
+  if clicked:
     selected = option
-    result.changed = true
+
+  result = ui.openBox(id, "", classes, style, selected == option)
+  result.changed = clicked
 
   let checked = selected == option
   let box = ui.boxAt(hash("box"), "", [widgetBoxClass], [], checked)
@@ -963,6 +1000,7 @@ proc scrollbarAt*(ui: var Ui; site: Id; offset: var float32; content, viewport: 
   result = ui.boxAt(site, "", scrollbarClass.orientedClasses(orientation, class), @[orientedDirection(orientation)] & @style)
   let range = max(content - viewport, 0)
   var moved = clamp(offset, 0, range)
+  ui.grab(result, orientation)
 
   if result.held and range > 0:
     moved = ui.thumbFraction(result.id, orientation) * range
@@ -977,14 +1015,6 @@ template scrollbar*(ui: var Ui; offset: var float32; content, viewport: float32;
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.scrollbarAt(id, offset, content, viewport, orientation, class, style)
-
-
-proc scrollOffset*(ui: Ui; handle: Handle): Vec2 =
-  ui.scrollOffsets.getOrDefault(handle.id)
-
-
-proc setScrollOffset*(ui: var Ui; handle: Handle; offset: Vec2) =
-  ui.scrollOffsets[handle.id] = offset
 
 
 proc visible(visibility: ScrollbarVisibility; overflowing: bool): bool =
@@ -1005,14 +1035,14 @@ proc clampOffset(offset, content, view: Vec2): Vec2 =
   vec2(clamp(offset.x, 0, max(content.x - view.x, 0)), clamp(offset.y, 0, max(content.y - view.y, 0)))
 
 
-proc openScrollBox*(ui: var Ui; site: Id; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility): ScrollFrame =
+proc openScrollBox*(ui: var Ui; site: Id; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility): ScrollFrame =
   result.root = ui.boxAt(site, "", withClass(scrollBoxClass, class), style)
   let viewport = hash((hash((result.root.id, hash("body"))), hash("viewport")))
   let previous = ui.previousBounds.getOrDefault(viewport)
   result.content = previous.content
   result.view = previous.size
-  let offset = ui.scrollOffsets.getOrDefault(result.root.id) - ui.wheel(result.root, viewport)
-  result.offset = clampOffset(offset, result.content, result.view)
+  result.offset = offset
+  offset = clampOffset(offset - ui.wheel(result.root, viewport), result.content, result.view)
   result.horizontalBar = horizontalBar.visible(result.content.x > result.view.x)
   result.verticalBar = verticalBar.visible(result.content.y > result.view.y)
   result.body = ui.boxAt(hash("body"), "", [widgetBodyClass], [])
@@ -1020,58 +1050,68 @@ proc openScrollBox*(ui: var Ui; site: Id; class: openArray[Class]; style: openAr
   ui.nodes[result.viewport.node].scrollable = true
 
 
-proc scrollCorner(ui: var Ui; frame: ScrollFrame) =
-  if not frame.verticalBar:
+proc barWidth(ui: Ui; bar: Handle): float32 =
+  let width = ui.nodes[bar.node].style.width
+
+  if width > 0:
+    return width
+
+  ui.previousBounds.getOrDefault(bar.id).size.x
+
+
+proc scrollCorner(ui: var Ui; bar: Handle) =
+  if bar.node == 0:
     return
 
-  let bar = ui.previousBounds.getOrDefault(hash((frame.body.id, hash("vertical"))))
-  let corner = ui.boxAt(hash("corner"), "", [widgetCornerClass], [width(bar.size.x)])
+  let corner = ui.boxAt(hash("corner"), "", [widgetCornerClass], [width(ui.barWidth(bar))])
   ui.closeBox(corner)
 
 
-proc bottomBar(ui: var Ui; frame: ScrollFrame; offset: var float32) =
+proc bottomBar(ui: var Ui; frame: ScrollFrame; offset: var float32; bar: Handle) =
   let spacing = ui.nodes[frame.body.node].style.gap
   let row = ui.boxAt(hash("bottom"), "", [], [direction(Direction.row), gap(spacing)])
   ui.scrollbarAt(hash("horizontal"), offset, frame.content.x, frame.view.x, horizontal, [], [grow(1)])
-  ui.scrollCorner(frame)
+  ui.scrollCorner(bar)
   ui.closeBox(row)
 
 
-proc closeScrollBox*(ui: var Ui; frame: ScrollFrame): Handle {.discardable.} =
-  var offset = frame.offset
+proc closeScrollBox*(ui: var Ui; frame: ScrollFrame; offset: var Vec2): Handle {.discardable.} =
+  var moved = clampOffset(offset, frame.content, frame.view)
+  var bar: Handle
   ui.closeBox(frame.viewport)
 
   if frame.verticalBar:
-    ui.scrollbarAt(hash("vertical"), offset.y, frame.content.y, frame.view.y, vertical, [], [])
+    bar = ui.scrollbarAt(hash("vertical"), moved.y, frame.content.y, frame.view.y, vertical, [], [])
 
   ui.closeBox(frame.body)
 
   if frame.horizontalBar:
-    ui.bottomBar(frame, offset.x)
+    ui.bottomBar(frame, moved.x, bar)
 
-  ui.nodes[frame.viewport.node].scroll = offset
-  ui.scrollOffsets[frame.root.id] = offset
-  ui.closeBox(frame.root)
+  ui.nodes[frame.viewport.node].scroll = moved
+  offset = moved
+  result = ui.closeBox(frame.root)
+  result.changed = moved != frame.offset
 
 
-template scrollBox*(ui: var Ui; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility; body: untyped): Handle =
+template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility; body: untyped): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
-  let frame = ui.openScrollBox(id, class, style, horizontalBar, verticalBar)
+  let frame = ui.openScrollBox(id, offset, class, style, horizontalBar, verticalBar)
   body
-  ui.closeScrollBox(frame)
+  ui.closeScrollBox(frame, offset)
 
 
-template scrollBox*(ui: var Ui; body: untyped): Handle =
-  ui.scrollBox([], [], automatic, automatic, body)
+template scrollBox*(ui: var Ui; offset: var Vec2; body: untyped): Handle =
+  ui.scrollBox(offset, [], [], automatic, automatic, body)
 
 
-template scrollBox*(ui: var Ui; class: openArray[Class]; body: untyped): Handle =
-  ui.scrollBox(class, [], automatic, automatic, body)
+template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; body: untyped): Handle =
+  ui.scrollBox(offset, class, [], automatic, automatic, body)
 
 
-template scrollBox*(ui: var Ui; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
-  ui.scrollBox(class, style, automatic, automatic, body)
+template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+  ui.scrollBox(offset, class, style, automatic, automatic, body)
 
 
 proc topmost(ui: Ui; point: Vec2): Id =

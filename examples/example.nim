@@ -813,7 +813,8 @@ type
     looping: bool
     toggles: int
     seek: float32
-    listBox: Handle
+    listOffset: Vec2
+    modeOffsets: array[3, Vec2]
     standalone: float32
     quality: Quality
     qualityChanges: int
@@ -1659,32 +1660,30 @@ proc wideRows(ui: var Ui) =
 
 proc scrollList(ui: var Ui; widgets: var Widgets) =
   ui.box([stack], [gap 8]):
-    widgets.listBox = ui.scrollBox([]):
+    ui.scrollBox(widgets.listOffset):
       ui.listRows(20)
 
-    let offset = ui.scrollOffset(widgets.listBox)
-
     if ui.button("Back to top", [option]).clicked:
-      ui.setScrollOffset(widgets.listBox, vec2(0, 0))
+      widgets.listOffset = vec2(0, 0)
 
-    ui.text("automatic, offset " & $int(offset.y), [caption])
+    ui.text("automatic, offset " & $int(widgets.listOffset.y), [caption])
 
 
-proc scrollModes(ui: var Ui) =
+proc scrollModes(ui: var Ui; widgets: var Widgets) =
   ui.box([stack], [gap 8]):
-    ui.scrollBox([], [], always, always):
+    ui.scrollBox(widgets.modeOffsets[0], [], [], always, always):
       ui.listRows(3)
 
     ui.text("always, content fits", [caption])
 
   ui.box([stack], [gap 8]):
-    ui.scrollBox([], [], never, never):
+    ui.scrollBox(widgets.modeOffsets[1], [], [], never, never):
       ui.wideRows()
 
     ui.text("never, wheel only", [caption])
 
   ui.box([stack], [gap 8]):
-    ui.scrollBox:
+    ui.scrollBox(widgets.modeOffsets[2]):
       ui.wideRows()
 
     ui.text("automatic, both axes", [caption])
@@ -1703,7 +1702,7 @@ proc scrolling(ui: var Ui; widgets: var Widgets) =
       align Align.start
     ]):
       ui.scrollList(widgets)
-      ui.scrollModes()
+      ui.scrollModes(widgets)
 
     ui.standaloneScrollbar(widgets)
 

@@ -53,14 +53,14 @@
 ## Widgets
 - [x] Buttons
 - [x] Scrollbars
-- [x] ClipBox
+- [x] ScrollBox
 - [x] Image
 - [x] Slider
 - [x] Vertical slider
-- [ ] Stepper
 - [x] Progress bar
 - [x] Checkbox
 - [x] Radio Button
+- [ ] Stepper
 - [ ] Per-id persistent state (open/closed, scroll offsets, sizes)
 - [ ] Focus and Selection
 - [ ] Focus ring and Tab navigation
@@ -81,16 +81,12 @@
 - [ ] Combo / dropdown
 - [ ] Selectable list items
 - [ ] Tab bar
-- [ ] Tree nodes
 - [ ] Collapsing headers
 - [ ] Separators (plain and with text)
 - [ ] Hyperlink
 
-## Icons
-- [ ] Vector icons (SVG paths) rasterized into the atlas
-- [ ] Tinted icons
-
 ## More style
+- [ ] Tinted icons
 - [ ] Linear and Projection Transforms
 - [ ] Clipping (stencil)
 - [ ] Blur
