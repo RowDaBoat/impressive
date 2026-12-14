@@ -33,9 +33,16 @@ type
     left, right, middle
 
   EventKind* = enum
-    mouseMove, mouseDown, mouseUp, mouseScroll
+    mouseMove, mouseDown, mouseUp, mouseScroll, keyDown, character
+
+  Modifier* = enum
+    shift, control, alt, super
+
+  Key* = enum
+    backspaceKey, deleteKey, leftKey, rightKey, homeKey, endKey, enterKey, escapeKey, aKey
 
   Event* = object
+    modifiers*: set[Modifier]
     case kind*: EventKind
     of mouseMove:
       position*: Vec2
@@ -43,12 +50,17 @@ type
       button*: MouseButton
     of mouseScroll:
       delta*: Vec2
+    of keyDown:
+      key*: Key
+    of character:
+      rune*: Rune
 
   ButtonState = object
     down: bool
     pressed: bool
     released: bool
     pressPosition: Vec2
+    pressModifiers: set[Modifier]
 
   Mouse = object
     position: Vec2
@@ -72,6 +84,8 @@ type
     checked: bool
     closed: bool
     front: bool
+    focused: bool
+    submitted: bool
 
   Orientation* = enum
     horizontal, vertical
@@ -126,7 +140,7 @@ type
     leftEdge, topEdge, rightEdge, bottomEdge
 
   MouseCursor* = enum
-    arrowCursor, horizontalCursor, verticalCursor, diagonalCursor, antiDiagonalCursor
+    arrowCursor, horizontalCursor, verticalCursor, diagonalCursor, antiDiagonalCursor, textCursor
 
   WindowFrame* = object
     shown: bool
@@ -184,6 +198,11 @@ type
     dropped: DockDrop
     undocked: seq[string]
 
+  TextEdit = object
+    caret: int
+    anchor: int
+    scroll: float32
+
   Bounds = object
     parent: Id
     position: Vec2
@@ -219,6 +238,10 @@ type
     currentTopOrder: int
     tabFrames: seq[TabsFrame]
     dockFrames: seq[DockFrame]
+    keyboard: seq[Event]
+    focusId: Id
+    focusSeen: bool
+    textEdit: TextEdit
     currentBounds: Table[Id, Bounds]
     previousOrder: seq[Id]
     currentOrder: seq[Id]
@@ -285,6 +308,12 @@ proc checked*(handle: Handle): bool =
 
 proc closed*(handle: Handle): bool =
   handle.closed
+
+proc focused*(handle: Handle): bool =
+  handle.focused
+
+proc submitted*(handle: Handle): bool =
+  handle.submitted
 
 proc expanded*(frame: WindowFrame): bool =
   frame.expanded
@@ -580,7 +609,7 @@ proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
 
 
 proc stateStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[Class]; style: openArray[Property]; inherited: bool; parentStates: set[PropertyKind]): ComputedStyle =
-  result = compute(ui.theme, class, parentClasses, style, handle.hovered, handle.held(left), inherited, parentStates, handle.checked, handle.front)
+  result = compute(ui.theme, class, parentClasses, style, handle.hovered, handle.held(left), inherited, parentStates, handle.checked, handle.front, handle.focused)
 
   if inherited:
     result.disabled = true
@@ -617,12 +646,16 @@ proc statesOf(handle: Handle; style: ComputedStyle): set[PropertyKind] =
   if handle.front:
     result.incl PropertyKind.front
 
+  if handle.focused:
+    result.incl PropertyKind.focus
 
-proc openBox(ui: var Ui; id: Id; text: string; class: openArray[Class]; style: openArray[Property]; checked: bool; front = false): Handle =
+
+proc openBox(ui: var Ui; id: Id; text: string; class: openArray[Class]; style: openArray[Property]; checked: bool; front = false; focused = false): Handle =
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
   result.checked = checked
   result.front = front
+  result.focused = focused
   let computed = ui.computeStyle(result, class, ui.nodes[parent].classes, style, ui.nodes[parent].states)
   var node = newNode(id, parent, text, class, ui.shape(text, computed), computed)
   node.states = result.statesOf(computed)
@@ -844,6 +877,12 @@ proc hitTest(ui: var Ui) =
       ui.releaseIds[button] = ui.hoverId
 
 
+proc blurOutside(ui: var Ui) =
+  for button, state in ui.mouse.buttons:
+    if state.pressed and ui.focusId notin ui.pressChains[button]:
+      ui.focusId = 0
+
+
 proc beginInput(mouse: var Mouse) =
   mouse.scroll = vec2(0, 0)
 
@@ -860,11 +899,19 @@ proc apply(mouse: var Mouse; event: Event) =
     mouse.buttons[event.button].down = true
     mouse.buttons[event.button].pressed = true
     mouse.buttons[event.button].pressPosition = mouse.position
+    mouse.buttons[event.button].pressModifiers = event.modifiers
   of mouseUp:
     mouse.buttons[event.button].down = false
     mouse.buttons[event.button].released = true
   of mouseScroll:
     mouse.scroll += event.delta
+  of keyDown, character:
+    discard
+
+
+proc collectKeyboard(ui: var Ui; event: Event) =
+  if event.kind in {keyDown, character}:
+    ui.keyboard.add event
 
 
 proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
@@ -873,11 +920,15 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.atlas.prepare(scale)
   ui.mouse.beginInput()
   ui.mouseCursor = arrowCursor
+  ui.keyboard.setLen(0)
+  ui.focusSeen = false
 
   for event in events:
     ui.mouse.apply(event)
+    ui.collectKeyboard(event)
 
   ui.hitTest()
+  ui.blurOutside()
   ui.drawList.clear()
   ui.nodes.setLen(0)
   ui.stack.setLen(0)
@@ -1163,6 +1214,10 @@ proc endFrame*(ui: var Ui): DrawList =
   ui.currentBounds.clear()
   swap(ui.previousOrder, ui.currentOrder)
   ui.currentOrder.setLen(0)
+
+  if not ui.focusSeen:
+    ui.focusId = 0
+
   ui.frontWindow = ui.currentFrontWindow
   ui.topOrder = ui.currentTopOrder
   ui.drawList

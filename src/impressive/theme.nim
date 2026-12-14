@@ -1,4 +1,5 @@
 import std/algorithm
+import chroma
 import style
 import icons
 
@@ -63,6 +64,9 @@ proc checked*[T: Class | Selector](selector: T): Selector =
 proc front*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.front)
 
+proc focus*[T: Class | Selector](selector: T): Selector =
+  selector.withState(PropertyKind.focus)
+
 proc rule*(selector: Selector; properties: openArray[Property]): Rule =
   Rule(selector: selector, properties: @properties)
 
@@ -121,6 +125,10 @@ let builtinRules = [
   rule(dockLeafClass > tabPanelClass, [direction Direction.column, align Align.stretch]),
   rule(dockTargetClass, [clickThrough true, layer 1]),
   rule(dockMarkerClass, [clickThrough true, layer 1]),
+  rule(textInputClass, [align Align.center, overflow Overflow.hidden]),
+  rule(textInputClass > widgetTextClass, [clickThrough true]),
+  rule(widgetSelectionClass, [overlap true, clickThrough true, background color(1, 1, 1, 0.3)]),
+  rule(widgetCaretClass, [overlap true, clickThrough true, width 1, background color(1, 1, 1, 1)]),
 ]
 
 proc specificity(selector: Selector): int =
@@ -142,7 +150,7 @@ proc matches(selector: Selector; classes, parentClasses: openArray[Class]; state
   classes.containsAll(selector.classes) and parentClasses.containsAll(selector.parent)
 
 
-proc statesOf(hovered, pressed, disabled, checked, front: bool): set[PropertyKind] =
+proc statesOf(hovered, pressed, disabled, checked, front, focused: bool): set[PropertyKind] =
   if hovered:
     result.incl PropertyKind.hover
 
@@ -158,6 +166,9 @@ proc statesOf(hovered, pressed, disabled, checked, front: bool): set[PropertyKin
   if front:
     result.incl PropertyKind.front
 
+  if focused:
+    result.incl PropertyKind.focus
+
 proc hasState(properties: openArray[Property]; state: PropertyKind): bool =
   for property in properties:
     if property.kind == state:
@@ -172,10 +183,11 @@ proc compute*(
   disabled = false;
   parentStates: set[PropertyKind] = {};
   checked = false;
-  front = false
+  front = false;
+  focused = false
 ): ComputedStyle =
   result = ComputedStyle()
-  let states = statesOf(hovered, pressed, disabled, checked, front)
+  let states = statesOf(hovered, pressed, disabled, checked, front, focused)
   for rule in builtinRules:
     if rule.selector.matches(classes, parentClasses, states, parentStates):
       result.apply(rule.properties)
@@ -196,6 +208,8 @@ proc compute*(
         entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.checked)
       if front and rule.properties.hasState(PropertyKind.front):
         entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.front)
+      if focused and rule.properties.hasState(PropertyKind.focus):
+        entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.focus)
     entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
     for entry in entries:
       let properties = theme.rules[entry.rule].properties
@@ -214,3 +228,5 @@ proc compute*(
     result.applyState(inline, PropertyKind.checked)
   if front:
     result.applyState(inline, PropertyKind.front)
+  if focused:
+    result.applyState(inline, PropertyKind.focus)

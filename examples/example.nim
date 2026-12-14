@@ -849,6 +849,41 @@ let theme = newTheme([
     radius 8,
     background color(0.30, 0.60, 1.00, 0.20)
   ]),
+
+  rule(textInputClass, [
+    padding(7, 10),
+    radius 6,
+    background trackColor,
+    border 1,
+    borderColor edgeColor,
+    hover [
+      borderColor mutedColor
+    ],
+    focus [
+      borderColor accentColor
+    ],
+    disabled [
+      background panelColor,
+      borderColor edgeColor
+    ]
+  ]),
+  rule(textInputClass > widgetTextClass, [
+    font sans,
+    fontSize 14,
+    textColor white
+  ]),
+  rule(textInputClass > widgetPlaceholderClass, [
+    textColor mutedColor
+  ]),
+  rule(disabled(textInputClass) > widgetTextClass, [
+    textColor mutedColor
+  ]),
+  rule(widgetCaretClass, [
+    background accentHover
+  ]),
+  rule(widgetSelectionClass, [
+    background color(0.30, 0.60, 1.00, 0.35)
+  ]),
 ])
 
 type
@@ -863,6 +898,7 @@ type
     unicodeTab = "Unicode"
     interactionTab = "Interaction"
     widgetsTab = "Widgets"
+    textInputTab = "Text input"
     scrollingTab = "Scrolling"
     windowsTab = "Windows"
     dockingTab = "Docking"
@@ -910,6 +946,16 @@ type
     qualityChanges: int
     size: int
 
+  TextInputs = object
+    name: string
+    city: string
+    command: string
+    history: seq[string]
+    sentence: string
+    scripts: string
+    changes: int
+    locked: bool
+
   Windows = object
     inspector: WindowState
     log: WindowState
@@ -937,6 +983,7 @@ type
     lockedChoice: Choice
     interaction: Interaction
     widgets: Widgets
+    textInputs: TextInputs
     windows: Windows
     docking: Docking
 
@@ -1833,6 +1880,78 @@ proc widgetsDemo(ui: var Ui; state: var State) =
       ui.liveTexture()
 
 
+proc greeting(inputs: TextInputs): string =
+  if inputs.name.len == 0:
+    return "type a name"
+
+  "hello, " & inputs.name
+
+
+proc basicInputs(ui: var Ui; inputs: var TextInputs) =
+  ui.section("Text input"):
+    let name = ui.textInput(inputs.name, "Name")
+
+    if name.changed:
+      inc inputs.changes
+
+    ui.textInput(inputs.city, "City")
+    ui.text(inputs.greeting & ", changes " & $inputs.changes, [caption])
+    ui.text("name focused " & $name.focused, [caption])
+
+
+proc commandInput(ui: var Ui; inputs: var TextInputs) =
+  ui.section("Submit"):
+    let command = ui.textInput(inputs.command, "Type a command and press Enter")
+
+    if command.submitted and inputs.command.len > 0:
+      inputs.history.add inputs.command
+      inputs.command = ""
+
+    for index in max(inputs.history.len - 5, 0) ..< inputs.history.len:
+      ui.keyed(index):
+        ui.text("> " & inputs.history[index], [caption])
+
+
+proc longInputs(ui: var Ui; inputs: var TextInputs) =
+  ui.section("Scrolling and Unicode"):
+    ui.textInput(inputs.sentence)
+    ui.textInput(inputs.scripts)
+    ui.text("arrows, home and end move, shift selects, ctrl moves and deletes by words, ctrl+a selects all, escape leaves", [caption], [wrap true])
+
+
+proc lockedInput(ui: var Ui; inputs: var TextInputs) =
+  ui.section("Disabled"):
+    ui.checkbox(inputs.locked, "Lock")
+    ui.textInput(inputs.city, "City", style = [disabled inputs.locked])
+
+
+proc textInputDemo(ui: var Ui; inputs: var TextInputs) =
+  ui.box([], [
+    gap 16,
+    align Align.start
+  ]):
+    ui.box([stack], [
+      gap 16,
+      grow 1
+    ]):
+      ui.basicInputs(inputs)
+      ui.commandInput(inputs)
+
+    ui.box([stack], [
+      gap 16,
+      grow 1
+    ]):
+      ui.longInputs(inputs)
+      ui.lockedInput(inputs)
+
+
+proc initialTextInputs(): TextInputs =
+  TextInputs(
+    sentence: "Long values scroll inside the field to keep the caret in view: press End to jump to the end of this sentence, Home to come back, or keep typing past the edge.",
+    scripts: "日本語, 한국어, Ελληνικά, русский and emoji 👍🏽🎉"
+  )
+
+
 proc initialWindows(): Windows =
   Windows(
     inspector: WindowState(position: vec2(90, 330), size: vec2(260, 220)),
@@ -1956,6 +2075,7 @@ proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   of unicodeTab: ui.unicodeDemo()
   of interactionTab: ui.interactionDemo(state)
   of widgetsTab: ui.widgetsDemo(state)
+  of textInputTab: ui.textInputDemo(state.textInputs)
   of scrollingTab: ui.scrolling(state.widgets)
   of windowsTab: ui.windowsDemo(state.windows)
   of dockingTab: ui.dockingDemo(state.docking)
@@ -2031,7 +2151,7 @@ proc renderLive(framebuffer: GLuint; time: float) =
 let liveTarget = newLiveTarget()
 atlas.attach(liveView, liveTarget.texture.uint64)
 var ui = newImpressive(atlas, theme)
-var state = State(widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4), windows: initialWindows(), docking: initialDocking())
+var state = State(widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4), textInputs: initialTextInputs(), windows: initialWindows(), docking: initialDocking())
 
 while not window.windowShouldClose():
   renderLive(liveTarget.framebuffer, getTime())

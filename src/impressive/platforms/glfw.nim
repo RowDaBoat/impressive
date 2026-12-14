@@ -2,12 +2,25 @@ when not defined(features.impressive.nglfw):
   {.error: "impressive/platforms/glfw needs the nglfw feature".}
 
 import std/tables
+import std/unicode
 import nglfw
 import ../../impressive
 
 const
   resizeDiagonalShape = 0x00036007
   resizeAntiDiagonalShape = 0x00036008
+  keyCodes = [
+    (KEY_BACKSPACE, backspaceKey),
+    (KEY_DELETE, deleteKey),
+    (KEY_LEFT, leftKey),
+    (KEY_RIGHT, rightKey),
+    (KEY_HOME, homeKey),
+    (KEY_END, endKey),
+    (KEY_ENTER, enterKey),
+    (KEY_KP_ENTER, enterKey),
+    (KEY_ESCAPE, escapeKey),
+    (KEY_A, aKey)
+  ]
 
 var pending: seq[(Window, Event)]
 var listening: seq[Window]
@@ -20,14 +33,38 @@ proc toMouseButton(button: cint): MouseButton =
   of MOUSE_BUTTON_MIDDLE: middle
   else: left
 
+proc toModifiers(modifiers: cint): set[Modifier] =
+  if (modifiers and MOD_SHIFT) != 0:
+    result.incl shift
+
+  if (modifiers and MOD_CONTROL) != 0:
+    result.incl control
+
+  if (modifiers and MOD_ALT) != 0:
+    result.incl alt
+
+  if (modifiers and MOD_SUPER) != 0:
+    result.incl super
+
 proc onCursorPos(window: Window; x, y: cdouble) {.cdecl.} =
   pending.add (window, Event(kind: mouseMove, position: vec2(x.float32, y.float32)))
 
 proc onMouseButton(window: Window; button, action, modifiers: cint) {.cdecl.} =
   let event =
-    if action == PRESS: Event(kind: mouseDown, button: toMouseButton(button))
-    else: Event(kind: mouseUp, button: toMouseButton(button))
+    if action == PRESS: Event(kind: mouseDown, button: toMouseButton(button), modifiers: toModifiers(modifiers))
+    else: Event(kind: mouseUp, button: toMouseButton(button), modifiers: toModifiers(modifiers))
   pending.add (window, event)
+
+proc onKey(window: Window; key, scancode, action, modifiers: cint) {.cdecl.} =
+  if action == RELEASE:
+    return
+
+  for (code, mapped) in keyCodes:
+    if code == key:
+      pending.add (window, Event(kind: keyDown, key: mapped, modifiers: toModifiers(modifiers)))
+
+proc onCharacter(window: Window; codepoint: cuint) {.cdecl.} =
+  pending.add (window, Event(kind: character, rune: Rune(codepoint.int32)))
 
 proc onScroll(window: Window; x, y: cdouble) {.cdecl.} =
   pending.add (window, Event(kind: mouseScroll, delta: vec2(x.float32, y.float32)))
@@ -37,6 +74,8 @@ proc listen(window: Window) =
     discard window.setCursorPosCallback(onCursorPos)
     discard window.setMouseButtonCallback(onMouseButton)
     discard window.setScrollCallback(onScroll)
+    discard window.setKeyCallback(onKey)
+    discard window.setCharCallback(onCharacter)
     listening.add window
 
 proc events*(window: Window): seq[Event] =
@@ -70,6 +109,7 @@ proc shape(cursor: MouseCursor): cint =
   of verticalCursor: VRESIZE_CURSOR
   of diagonalCursor: resizeDiagonalShape
   of antiDiagonalCursor: resizeAntiDiagonalShape
+  of textCursor: IBEAM_CURSOR
 
 proc handle(cursor: MouseCursor): CursorHandle =
   if cursors[cursor] == nil:

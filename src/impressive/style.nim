@@ -179,6 +179,11 @@ const
   dockCentralClass* = class("dockCentral")
   dockTargetClass* = class("dockTarget")
   dockMarkerClass* = class("dockMarker")
+  textInputClass* = class("textInput")
+  widgetTextClass* = class("widgetText")
+  widgetPlaceholderClass* = class("widgetPlaceholder")
+  widgetSelectionClass* = class("widgetSelection")
+  widgetCaretClass* = class("widgetCaret")
 
 proc sides(top, right, bottom, left: float32): Sides =
   Sides(top: top, right: right, bottom: bottom, left: left)

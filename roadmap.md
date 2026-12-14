@@ -28,16 +28,18 @@
 - [x] Styled line renderer (bezier) with mouse interaction
 - [x] Layers and z-order for overlays (popups, menus, tooltips, dropdowns)
 - [x] Disabled state for a whole subtree
-- [ ] Text Input
+- [x] Text Input
 
 ## Input
 - [x] Interaction states per mouse button: hovered, pressed, held, clicked, mouse down and up, scroll
 - [x] Mouse wheel
 - [x] Right and middle mouse buttons
 - [ ] Keyboard: key down, pressed and released, full key set
+  - Text input brought key down events for the editing keys and A; key up, the other keys and per-key queries remain.
 - [ ] Modifiers: shift, ctrl, alt, super
+  - Key and mouse button events carry them; queries for the app remain.
 - [ ] Shortcuts
-- [ ] Character input
+- [x] Character input
 - [ ] Double and triple click
 - [ ] Drag threshold
 - [ ] Mouse cursor shapes
