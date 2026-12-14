@@ -1965,6 +1965,16 @@ proc textAreas(ui: var Ui; inputs: var TextInputs) =
     ui.text("wrap false scrolls sideways instead", [caption])
 
 
+proc selectableTexts(ui: var Ui) =
+  ui.section("Selectable text"):
+    ui.text("Status: connected", [selectable true])
+    ui.text("Session id: 7f3a-91c2-e0b4", [selectable true])
+    ui.text("selectable true lets a label be selected and copied: drag, double click a word, triple click everything, shift with arrows, home or end extends, ctrl+a selects all, ctrl+c copies, escape leaves", [caption], [
+      wrap true,
+      selectable true
+    ])
+
+
 proc lockedInput(ui: var Ui; inputs: var TextInputs) =
   ui.section("Disabled"):
     ui.checkbox(inputs.locked, "Lock")
@@ -1994,6 +2004,7 @@ proc textInputDemo(ui: var Ui; inputs: var TextInputs) =
     ]):
       ui.longInputs(inputs)
       ui.textAreas(inputs)
+      ui.selectableTexts()
       ui.lockedInput(inputs)
 
 

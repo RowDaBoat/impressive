@@ -46,7 +46,7 @@ type
     minWidth, maxWidth, minHeight, maxHeight,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable, clickThrough, overlap, resizable, reorderable, scroll, language,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable, clickThrough, selectable, overlap, resizable, reorderable, scroll, language,
     hover, active, focus, disabled, checked, front
 
   Property* = object
@@ -75,7 +75,7 @@ type
       fit*: Fit
     of PropertyKind.backgroundImage:
       backgroundImage*: BackgroundImage
-    of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough, PropertyKind.overlap,
+    of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough, PropertyKind.selectable, PropertyKind.overlap,
        PropertyKind.resizable, PropertyKind.reorderable, PropertyKind.scroll:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.layer:
@@ -118,6 +118,7 @@ type
     layer*: int
     disabled*: bool
     clickThrough*: bool
+    selectable*: bool
     overlap*: bool
     resizable*: bool = true
     reorderable*: bool
@@ -304,6 +305,9 @@ proc disabled*(enabled: bool): Property =
 proc clickThrough*(enabled: bool): Property =
   Property(kind: PropertyKind.clickThrough, enabled: enabled)
 
+proc selectable*(enabled: bool): Property =
+  Property(kind: PropertyKind.selectable, enabled: enabled)
+
 proc overlap*(enabled: bool): Property =
   Property(kind: PropertyKind.overlap, enabled: enabled)
 
@@ -390,6 +394,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.layer: computed.layer = property.count
     of PropertyKind.disable: computed.disabled = property.enabled
     of PropertyKind.clickThrough: computed.clickThrough = property.enabled
+    of PropertyKind.selectable: computed.selectable = property.enabled
     of PropertyKind.overlap: computed.overlap = property.enabled
     of PropertyKind.resizable: computed.resizable = property.enabled
     of PropertyKind.reorderable: computed.reorderable = property.enabled

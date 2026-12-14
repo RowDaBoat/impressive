@@ -240,6 +240,7 @@ type
     parent: Id
     position: Vec2
     size: Vec2
+    textPosition: Vec2
     clip: ClipRect
     pieces: seq[CurvePiece]
     reach: float32
@@ -1019,6 +1020,7 @@ proc recordBounds(ui: var Ui) =
       parent: parent,
       position: node.position,
       size: node.size,
+      textPosition: node.textPosition,
       clip: clip,
       content: node.content,
       scrollable: node.scrollable,

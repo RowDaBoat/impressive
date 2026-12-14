@@ -92,6 +92,7 @@
 - [x] Text field word selection (double click, word drag)
 - [x] Text field undo and redo
 - [x] Text field drag to move the selection
+- [x] Selectable labels: `selectable` style property, with copy
 - [ ] Text field chips
 - [ ] Color Picker
 - [ ] Menu bar, menus, submenus, menu items (check, radio, shortcut)

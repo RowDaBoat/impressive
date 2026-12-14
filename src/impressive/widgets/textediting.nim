@@ -177,7 +177,7 @@ proc shapeOf(atlas: Atlas; text: string; style: ComputedStyle): TextShape =
 
 proc geometry(atlas: Atlas; text: string; layout: TextLayout): Geometry =
   result.shape = atlas.shapeOf(text, layout.style)
-  result.lines = result.shape.wrapLines(layout.width, layout.style.wrap, 0, false)
+  result.lines = result.shape.wrapLines(layout.width, layout.style.wrap, layout.style.maxLines, layout.style.ellipsis)
   result.stops = text.clusterStops
 
   for line in result.lines:
@@ -668,7 +668,49 @@ proc typeInto(ui: var Ui; text: var string; layout: TextLayout): Typing =
     ui.clipboardText = result.clipboard
 
 
-proc mouseInput(ui: Ui; surfaces: openArray[Id]; textId: Id): MouseInput =
+proc extendKey(text: string; edit: var TextEdit; key: Key; modifiers: set[Modifier]; atlas: Atlas; layout: TextLayout) =
+  if shift notin modifiers:
+    return
+
+  case key
+  of leftKey: text.stepLeft(edit, modifiers)
+  of rightKey: text.stepRight(edit, modifiers)
+  of upKey: text.stepLines(edit, atlas, layout, -1, true)
+  of downKey: text.stepLines(edit, atlas, layout, 1, true)
+  of pageUpKey: text.stepPage(edit, atlas, layout, -1, true)
+  of pageDownKey: text.stepPage(edit, atlas, layout, 1, true)
+  of homeKey: text.home(edit, atlas, layout, modifiers)
+  of endKey: text.toEnd(edit, atlas, layout, modifiers)
+  else: discard
+
+
+proc readKey(text: string; edit: var TextEdit; key: Key; modifiers: set[Modifier]; atlas: Atlas; layout: TextLayout; typing: var Typing) =
+  if key notin {upKey, downKey, pageUpKey, pageDownKey}:
+    edit.hasGoal = false
+
+  case key
+  of aKey: text.selectAll(edit, modifiers)
+  of cKey: text.copy(edit, modifiers, typing)
+  else: text.extendKey(edit, key, modifiers, atlas, layout)
+
+
+proc readFrom(ui: var Ui; text: string; layout: TextLayout) =
+  var edit = move ui.textEdit
+  var typing: Typing
+  edit.snap(text)
+
+  for event in ui.keyboard:
+    if event.kind == keyDown:
+      text.readKey(edit, event.key, event.modifiers, ui.atlas, layout, typing)
+
+  edit.snap(text)
+  ui.textEdit = move edit
+
+  if typing.copied:
+    ui.clipboardText = typing.clipboard
+
+
+proc mouseInput(ui: Ui; surfaces: openArray[Id]; origin: Vec2): MouseInput =
   let state = ui.mouse.buttons[MouseButton.left]
   let active = ui.activeIds[MouseButton.left] in surfaces
   result.pressed = state.pressed and ui.pressIds[MouseButton.left] in surfaces
@@ -676,7 +718,7 @@ proc mouseInput(ui: Ui; surfaces: openArray[Id]; textId: Id): MouseInput =
   result.released = state.released and active
   result.clicks = state.clicks
   result.modifiers = state.pressModifiers
-  result.point = ui.mouse.position - ui.previousBounds.getOrDefault(textId).position
+  result.point = ui.mouse.position - origin
   result.travel = (ui.mouse.position - state.pressPosition).length
 
 
@@ -705,7 +747,7 @@ proc selectWord(edit: var TextEdit; text: string; geometry: Geometry; point: Vec
   edit.caret = edit.word.b
 
 
-proc pressPointer(edit: var TextEdit; text: string; geometry: Geometry; mouse: MouseInput) =
+proc pressPointer(edit: var TextEdit; text: string; geometry: Geometry; mouse: MouseInput; movable: bool) =
   edit.group = noGroup
   edit.hasGoal = false
   edit.keepView = mouse.clicks >= 3
@@ -726,7 +768,7 @@ proc pressPointer(edit: var TextEdit; text: string; geometry: Geometry; mouse: M
     edit.pointer = charPointer
     return
 
-  if edit.insideSelection(text, geometry, mouse.point):
+  if movable and edit.insideSelection(text, geometry, mouse.point):
     edit.pointer = pendingDrag
     edit.pressStop = stop
     return
@@ -747,6 +789,16 @@ proc extendWord(edit: var TextEdit; text: string; geometry: Geometry; point: Vec
   edit.caret = max(run.b, edit.word.b)
 
 
+proc pastText(geometry: Geometry; point: Vec2): Vec2 =
+  if point.y < 0:
+    return vec2(0, point.y)
+
+  if point.y >= geometry.height:
+    return vec2(geometry.width + 1, point.y)
+
+  point
+
+
 proc startDrag(edit: var TextEdit; geometry: Geometry; mouse: MouseInput) =
   if mouse.travel <= dragThreshold:
     return
@@ -755,7 +807,10 @@ proc startDrag(edit: var TextEdit; geometry: Geometry; mouse: MouseInput) =
   edit.drop = geometry.pointStop(mouse.point)
 
 
-proc dragPointer(edit: var TextEdit; text: string; geometry: Geometry; mouse: MouseInput) =
+proc dragPointer(edit: var TextEdit; text: string; geometry: Geometry; held: MouseInput) =
+  var mouse = held
+  mouse.point = geometry.pastText(held.point)
+
   case edit.pointer
   of charPointer: edit.caret = geometry.pointStop(mouse.point)
   of wordPointer: edit.extendWord(text, geometry, mouse.point)
@@ -798,16 +853,31 @@ proc reveals(edit: TextEdit; before: (int, int, int, PointerMode); textChanged: 
 
 
 proc pointText(ui: var Ui; text: var string; geometry: Geometry; surfaces: openArray[Id]; textId: Id) =
-  let mouse = ui.mouseInput(surfaces, textId)
+  let mouse = ui.mouseInput(surfaces, ui.previousBounds.getOrDefault(textId).position)
 
   if mouse.pressed:
-    ui.textEdit.pressPointer(text, geometry, mouse)
+    ui.textEdit.pressPointer(text, geometry, mouse, true)
 
   if mouse.held:
     ui.textEdit.dragPointer(text, geometry, mouse)
 
   if mouse.released:
     text.releasePointer(ui.textEdit)
+
+  ui.textEdit.snap(text)
+
+
+proc pointReadOnlyText(ui: var Ui; text: string; geometry: Geometry; surfaces: openArray[Id]; origin: Vec2) =
+  let mouse = ui.mouseInput(surfaces, origin)
+
+  if mouse.pressed:
+    ui.textEdit.pressPointer(text, geometry, mouse, false)
+
+  if mouse.held:
+    ui.textEdit.dragPointer(text, geometry, mouse)
+
+  if mouse.released:
+    ui.textEdit.pointer = noPointer
 
   ui.textEdit.snap(text)
 
@@ -882,16 +952,26 @@ proc spaceWidth(ui: Ui; style: ComputedStyle): float32 =
     return ui.atlas.measure(style.font, " ", style.fontSize, style.language)
 
 
-proc selectionPart(ui: var Ui; edit: TextEdit; geometry: Geometry; line: int; lines: Slice[int]; breakWidth: float32) =
+proc visibleEnd(geometry: Geometry; line: int; x: float32): float32 =
+  let shown = geometry.lines[line]
+
+  if shown.ellipsis:
+    return min(x, shown.width)
+
+  x
+
+
+proc selectionPart(ui: var Ui; edit: TextEdit; geometry: Geometry; line: int; lines: Slice[int]; breakWidth: float32; origin: Vec2) =
   let startX = if line == lines.a: geometry.xOf(edit.selectionStart) else: 0'f32
-  let endX = if line == lines.b: geometry.xOf(edit.selectionEnd) else: geometry.xOf(geometry.lineEnd(line)) + breakWidth
+  let fullEndX = if line == lines.b: geometry.xOf(edit.selectionEnd) else: geometry.xOf(geometry.lineEnd(line)) + breakWidth
+  let endX = geometry.visibleEnd(line, fullEndX)
 
   if endX <= startX:
     return
 
   let part = ui.boxAt(hash("selection"), "", [widgetSelectionClass], [width(endX - startX), height(geometry.lineHeight(line))])
-  ui.nodes[part.node].style.margin.left += startX
-  ui.nodes[part.node].style.margin.top += geometry.lineTop(line)
+  ui.nodes[part.node].style.margin.left += origin.x + startX
+  ui.nodes[part.node].style.margin.top += origin.y + geometry.lineTop(line)
   ui.closeBox(part)
 
 
@@ -900,7 +980,7 @@ proc visibleLine(geometry: Geometry; line: int; visible: Slice[float32]): bool =
   top + geometry.lineHeight(line) >= visible.a and top <= visible.b
 
 
-proc selectionParts(ui: var Ui; edit: TextEdit; geometry: Geometry; visible: Slice[float32]; breakWidth: float32) =
+proc selectionParts(ui: var Ui; edit: TextEdit; geometry: Geometry; visible: Slice[float32]; breakWidth: float32; origin = vec2(0, 0)) =
   if not edit.hasSelection:
     return
 
@@ -908,7 +988,7 @@ proc selectionParts(ui: var Ui; edit: TextEdit; geometry: Geometry; visible: Sli
 
   for line in lines:
     if geometry.visibleLine(line, visible):
-      ui.selectionPart(edit, geometry, line, lines, breakWidth)
+      ui.selectionPart(edit, geometry, line, lines, breakWidth, origin)
 
 
 proc caretPart(ui: var Ui; geometry: Geometry; offset: int; caret: ComputedStyle) =
