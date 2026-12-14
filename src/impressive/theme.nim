@@ -1,4 +1,6 @@
 import std/algorithm
+import std/sequtils
+import std/tables
 import chroma
 import style
 import icons
@@ -14,8 +16,13 @@ type
     selector*: Selector
     properties*: seq[Property]
 
+  RuleIndex = object
+    byClass: Table[Class, seq[int]]
+    states: seq[set[PropertyKind]]
+
   Theme* = ref object
     rules: seq[Rule]
+    index: RuleIndex
 
   Entry = object
     specificity: int
@@ -70,8 +77,21 @@ proc focus*[T: Class | Selector](selector: T): Selector =
 proc rule*(selector: Selector; properties: openArray[Property]): Rule =
   Rule(selector: selector, properties: @properties)
 
+proc stateKinds(properties: openArray[Property]): set[PropertyKind] =
+  for property in properties:
+    result.incl property.kind
+
+
+proc indexOf(rules: openArray[Rule]): RuleIndex =
+  for index, rule in rules:
+    result.states.add rule.properties.stateKinds
+
+    if rule.selector.classes.len > 0:
+      result.byClass.mgetOrPut(rule.selector.classes[0], @[]).add index
+
+
 proc newTheme*(rules: openArray[Rule]): Theme =
-  Theme(rules: @rules)
+  Theme(rules: @rules, index: indexOf(rules))
 
 let builtinRules = [
   rule(buttonClass, [justify Justify.center, align Align.center]),
@@ -133,6 +153,10 @@ let builtinRules = [
   rule(widgetCaretClass, [overlap true, clickThrough true, width 1, background color(1, 1, 1, 1)]),
 ]
 
+let builtinIndex = indexOf(builtinRules)
+
+const stateOrder = [PropertyKind.hover, PropertyKind.active, PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.focus]
+
 proc specificity(selector: Selector): int =
   selector.classes.len + selector.parent.len + selector.states.card + selector.parentStates.card
 
@@ -171,10 +195,22 @@ proc statesOf(hovered, pressed, disabled, checked, front, focused: bool): set[Pr
   if focused:
     result.incl PropertyKind.focus
 
-proc hasState(properties: openArray[Property]; state: PropertyKind): bool =
-  for property in properties:
-    if property.kind == state:
-      return true
+proc candidates(index: RuleIndex; classes: openArray[Class]): seq[int] =
+  for class in classes:
+    index.byClass.withValue(class, rules):
+      result.add rules
+
+  result.sort()
+  result = result.deduplicate(isSorted = true)
+
+
+proc addEntries(entries: var seq[Entry]; theme: Theme; index: int; states: set[PropertyKind]) =
+  let specificity = theme.rules[index].selector.specificity
+  entries.add Entry(specificity: specificity, order: entries.len, rule: index, base: true)
+
+  for state in stateOrder:
+    if state in states and state in theme.index.states[index]:
+      entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: state)
 
 proc compute*(
   theme: Theme;
@@ -190,30 +226,14 @@ proc compute*(
 ): ComputedStyle =
   result = ComputedStyle()
   let states = statesOf(hovered, pressed, disabled, checked, front, focused)
-  for index in 0 ..< builtinRules.len:
-    let rule {.cursor.} = builtinRules[index]
-    if rule.selector.matches(classes, parentClasses, states, parentStates):
-      result.apply(rule.properties)
+  for index in builtinIndex.candidates(classes):
+    if builtinRules[index].selector.matches(classes, parentClasses, states, parentStates):
+      result.apply(builtinRules[index].properties)
   if not theme.isNil:
     var entries: seq[Entry]
-    for index in 0 ..< theme.rules.len:
-      let rule {.cursor.} = theme.rules[index]
-      if not rule.selector.matches(classes, parentClasses, states, parentStates):
-        continue
-      let specificity = rule.selector.specificity
-      entries.add Entry(specificity: specificity, order: entries.len, rule: index, base: true)
-      if hovered and rule.properties.hasState(PropertyKind.hover):
-        entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.hover)
-      if pressed and rule.properties.hasState(PropertyKind.active):
-        entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.active)
-      if disabled and rule.properties.hasState(PropertyKind.disabled):
-        entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.disabled)
-      if checked and rule.properties.hasState(PropertyKind.checked):
-        entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.checked)
-      if front and rule.properties.hasState(PropertyKind.front):
-        entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.front)
-      if focused and rule.properties.hasState(PropertyKind.focus):
-        entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.focus)
+    for index in theme.index.candidates(classes):
+      if theme.rules[index].selector.matches(classes, parentClasses, states, parentStates):
+        entries.addEntries(theme, index, states)
     entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
     for entry in entries:
       let properties {.cursor.} = theme.rules[entry.rule].properties

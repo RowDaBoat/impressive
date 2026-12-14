@@ -299,6 +299,8 @@ const
   multiClickInterval = 0.5
   multiClickSlop = 4'f32
 
+let emptyShape = TextShape()
+
 proc imageTexture(index: int): uint32 =
   colorTexture + 1 + index.uint32
 
@@ -554,8 +556,10 @@ proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
     ui.drawList.addQuad(position * ui.scale, size * ui.scale, white, white, style.borderColor, radii * ui.scale, atlasTexture, style.border * ui.scale)
 
 proc shape(ui: Ui; text: string; style: ComputedStyle): TextShape =
-  if text.len > 0 and ui.atlas.hasFonts:
-    result = ui.atlas.shape(style.font, text, style.fontSize, style.language)
+  if text.len == 0 or not ui.atlas.hasFonts:
+    return emptyShape
+
+  ui.atlas.shape(style.font, text, style.fontSize, style.language)
 
 proc drawGlyph(ui: var Ui; pen: Vec2; glyph: Glyph; style: ComputedStyle) =
   if glyph.size.x <= 0 or glyph.size.y <= 0:
@@ -567,37 +571,30 @@ proc drawGlyph(ui: var Ui; pen: Vec2; glyph: Glyph; style: ComputedStyle) =
     origin = vec2(round(origin.x), round(origin.y))
 
   let texture = if glyph.color: colorTexture else: atlasTexture
+  let page = if glyph.color: ui.atlas.color else: ui.atlas.alpha
+  let uv0 = glyph.atlasOrigin / page.size.float32
+  let uv1 = (glyph.atlasOrigin + glyph.atlasSize) / page.size.float32
   let tint = if glyph.color: color(1, 1, 1, style.textColor.a) else: style.textColor
-  ui.drawList.addQuad(origin, glyph.size, glyph.uv0, glyph.uv1, tint, vec4(0, 0, 0, 0), texture)
+  ui.drawList.addGlyph(origin, glyph.size, uv0, uv1, tint, texture)
 
 
-proc drawRun(ui: var Ui; pen: var Vec2; text: string; style: ComputedStyle; pixelSize: float32) =
-  var previous = Rune(0)
-  var index = 0
+proc drawGlyphs(ui: var Ui; pen: var Vec2; glyphs: openArray[ShapedGlyph]; style: ComputedStyle) =
+  for index, shaped in glyphs:
+    if index > 0:
+      pen.x += shaped.kerning
 
-  while index < text.len:
-    let unit = ui.atlas.unitAt(style.font, text, index, style.fontSize, style.language)
-
-    if previous.int32 != 0 and not unit.joined:
-      pen.x += ui.atlas.kerning(style.font, previous, unit.rune, pixelSize, style.language)
-
-    ui.drawGlyph(pen, unit.glyph, style)
-    pen.x += unit.glyph.advance
-    previous = if unit.joined: Rune(0) else: unit.rune
-    index = unit.stop
+    ui.drawGlyph(pen, shaped.glyph, style)
+    pen.x += shaped.glyph.advance
 
 proc drawText(ui: var Ui; position: Vec2; node: Node) =
   if not ui.atlas.hasFonts:
     return
   let style = node.style
-  let pixelSize = style.fontSize * ui.scale
   for line in node.lines:
     var pen = vec2(position.x * ui.scale, (position.y + line.top + line.ascent) * ui.scale)
-    let first = node.shape.offsets[line.first]
-    let last = node.shape.offsets[line.last]
-    ui.drawRun(pen, node.text[first ..< last], style, pixelSize)
+    ui.drawGlyphs(pen, node.shape.glyphs.toOpenArray(line.first, line.last - 1), style)
     if line.ellipsis:
-      ui.drawRun(pen, node.shape.ellipsis, style, pixelSize)
+      ui.drawGlyphs(pen, node.shape.ellipsisGlyphs, style)
 
 proc contains(position, size, point: Vec2): bool =
   point.x >= position.x and point.y >= position.y and
@@ -782,7 +779,7 @@ proc lineAt*(ui: var Ui; site: Id; knots: openArray[Knot]; class: openArray[Clas
   result = ui.interact(id, ui.nodes[parent].style.disabled)
   result.checked = checked
   let computed = ui.computeStyle(result, class, ui.nodes[parent].classes, style, ui.nodes[parent].states)
-  var node = newNode(id, parent, "", class, TextShape(), computed)
+  var node = newNode(id, parent, "", class, emptyShape, computed)
   node.states = result.statesOf(computed)
   node.kind = lineNode
   node.knots = @knots
@@ -797,7 +794,7 @@ proc anchorId(ui: Ui; anchor: Anchor; parent: int): Id =
 
 
 proc openFloating(ui: var Ui; handle: Handle; class: openArray[Class]; computed: ComputedStyle): int =
-  var node = newNode(handle.id, ui.stack[^1], "", class, TextShape(), computed)
+  var node = newNode(handle.id, ui.stack[^1], "", class, emptyShape, computed)
   node.states = handle.statesOf(computed)
   node.kind = overlayNode
   result = ui.nodes.append node
@@ -988,6 +985,7 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.size = size
   ui.scale = scale
   ui.atlas.prepare(scale)
+  ui.atlas.retireShapes()
   ui.mouse.beginInput()
   ui.mouseCursor = arrowCursor
   ui.keyboard.setLen(0)
@@ -1002,7 +1000,7 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.drawList.clear()
   ui.nodes.setLen(0)
   ui.stack.setLen(0)
-  ui.stack.add ui.nodes.append newNode(0, -1, "", [], TextShape(), ComputedStyle())
+  ui.stack.add ui.nodes.append newNode(0, -1, "", [], emptyShape, ComputedStyle())
   ui.scopes.setLen(0)
   ui.scopes.add 0
   ui.used.clear()
@@ -1013,7 +1011,7 @@ proc recordBounds(ui: var Ui) =
   ui.currentBounds[ui.nodes[0].id] = Bounds(size: ui.size, clip: clips[0])
 
   for index in 1 ..< ui.nodes.len:
-    let node = ui.nodes[index]
+    let node {.cursor.} = ui.nodes[index]
     let clip = if node.kind == overlayNode: clips[0] else: clips[node.parent]
     clips[index] = if node.style.overflow == hidden: clip.intersect(node.paddingBox) else: clip
     let parent = ui.nodes[node.parent].id
@@ -1032,7 +1030,7 @@ proc recordBounds(ui: var Ui) =
 
 proc lookup(ui: Ui; id: Id): Bounds =
   if id in ui.indices:
-    let node = ui.nodes[ui.indices[id]]
+    let node {.cursor.} = ui.nodes[ui.indices[id]]
     return Bounds(position: node.position, size: node.size)
 
   ui.previousBounds.getOrDefault(id)
@@ -1087,7 +1085,7 @@ proc hittable(node: Node): bool =
 
 
 proc drawNode(ui: var Ui; index: int) =
-  let node = ui.nodes[index]
+  let node {.cursor.} = ui.nodes[index]
   let clip = ui.currentBounds[node.id].clip
 
   if node.hittable:
@@ -1156,7 +1154,7 @@ proc owners(ui: Ui): seq[int] =
   result = newSeq[int](ui.nodes.len)
 
   for index in 1 ..< ui.nodes.len:
-    let node = ui.nodes[index]
+    let node {.cursor.} = ui.nodes[index]
     result[index] = if node.kind == overlayNode: index else: result[node.parent]
 
 
@@ -1164,7 +1162,7 @@ proc windowOrders(ui: Ui): seq[int] =
   result = newSeq[int](ui.nodes.len)
 
   for index in 1 ..< ui.nodes.len:
-    let node = ui.nodes[index]
+    let node {.cursor.} = ui.nodes[index]
     result[index] = if node.window: node.order else: result[node.parent]
 
 
@@ -1265,8 +1263,8 @@ proc uploadImages(ui: var Ui) =
 proc endFrame*(ui: var Ui): DrawList =
   ui.indices.clear()
 
-  for index, node in ui.nodes:
-    ui.indices[node.id] = index
+  for index in 0 ..< ui.nodes.len:
+    ui.indices[ui.nodes[index].id] = index
 
   ui.nodes.layout(ui.size)
   ui.layoutOverlays()

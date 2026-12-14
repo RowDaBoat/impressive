@@ -28,7 +28,7 @@ type
     sizes*: seq[float32]
 
   Glyph* = object
-    uv0*, uv1*: Vec2
+    atlasOrigin*, atlasSize*: Vec2
     size*: Vec2
     offset*: Vec2
     advance*: float32
@@ -41,6 +41,10 @@ type
     runes*: int
     glyph*: Glyph
     joined*: bool
+
+  ShapedGlyph* = object
+    glyph*: Glyph
+    kerning*: float32
 
   BakedGlyph = object
     origin: IVec2
@@ -55,6 +59,8 @@ type
   ClusterKey = tuple[cluster: string, size: float32]
 
   SourceKey = tuple[codepoint: int32, language: string]
+
+  ShapeKey = tuple[font: FontId, size: float32, language, text: string]
 
   FontFile = ref object
     data: string
@@ -98,6 +104,8 @@ type
     languageFaces: Table[string, LoadedFont]
     rasterizer: ColorRasterizer
     clusters: Table[ClusterKey, BakedGlyph]
+    shapes: Table[ShapeKey, TextShape]
+    previousShapes: Table[ShapeKey, TextShape]
     images*: seq[Image]
     imageIndices: Table[ImageId, int]
     freeImages: seq[int]
@@ -111,10 +119,11 @@ type
   RuneKind* = enum
     letter, space, newline, continuation
 
-  TextShape* = object
+  TextShape* = ref object
     offsets*: seq[int]
     positions*: seq[float32]
     kinds*: seq[RuneKind]
+    glyphs*: seq[ShapedGlyph]
     ascents*: seq[float32]
     descents*: seq[float32]
     ascent*: float32
@@ -122,6 +131,7 @@ type
     lineGap*: float32
     ellipsis*: string
     ellipsisWidth*: float32
+    ellipsisGlyphs*: seq[ShapedGlyph]
 
   TextLine* = object
     first*, last*: int
@@ -214,6 +224,8 @@ proc reset(atlas: Atlas) =
 
   atlas.color.reset(0)
   atlas.clusters.clear()
+  atlas.shapes.clear()
+  atlas.previousShapes.clear()
 
   for font in atlas.fonts:
     font.glyphs.clear()
@@ -643,11 +655,10 @@ proc measure*(atlas: Atlas; id: FontId; text: string; size: float32; language = 
     previous = rune
 
 
-proc toGlyph(baked: BakedGlyph; page: Page; ratio: float32): Glyph =
-  let origin = vec2(baked.origin.x.float32, baked.origin.y.float32)
+proc toGlyph(baked: BakedGlyph; ratio: float32): Glyph =
   Glyph(
-    uv0: origin / page.size.float32,
-    uv1: (origin + baked.size) / page.size.float32,
+    atlasOrigin: vec2(baked.origin.x.float32, baked.origin.y.float32),
+    atlasSize: baked.size,
     size: baked.size * ratio,
     offset: baked.offset * ratio,
     exact: ratio == 1
@@ -655,7 +666,7 @@ proc toGlyph(baked: BakedGlyph; page: Page; ratio: float32): Glyph =
 
 
 proc missingGlyph(atlas: Atlas; font: LoadedFont; bakedSize, ratio: float32): Glyph =
-  result = atlas.bake(font, missingRune, font.emOf(bakedSize)).toGlyph(atlas.alpha, ratio)
+  result = atlas.bake(font, missingRune, font.emOf(bakedSize)).toGlyph(ratio)
 
 
 proc colorGlyph(atlas: Atlas; font: LoadedFont; cluster: string; size: float32; glyph: var Glyph): bool =
@@ -666,7 +677,7 @@ proc colorGlyph(atlas: Atlas; font: LoadedFont; cluster: string; size: float32; 
   if not baked.found:
     return false
 
-  glyph = if baked.missing: atlas.missingGlyph(font, bakedSize, ratio) else: baked.toGlyph(atlas.color, ratio)
+  glyph = if baked.missing: atlas.missingGlyph(font, bakedSize, ratio) else: baked.toGlyph(ratio)
   glyph.color = not baked.missing
   glyph.advance = baked.advance * ratio
   true
@@ -684,7 +695,7 @@ proc glyph*(atlas: Atlas; id: FontId; rune: Rune; size: float32; language = ""):
   let bakedSize = font.sizes[font.sizeIndexFor(size)]
   let ratio = size / bakedSize
   let baked = atlas.bake(atlas.source(font, rune.int32, language), rune.int32, font.emOf(bakedSize))
-  result = if baked.missing: atlas.missingGlyph(font, bakedSize, ratio) else: baked.toGlyph(atlas.alpha, ratio)
+  result = if baked.missing: atlas.missingGlyph(font, bakedSize, ratio) else: baked.toGlyph(ratio)
   result.advance = atlas.advance(font, rune, size * atlas.scale, language)
 
 
@@ -730,11 +741,9 @@ proc extent(atlas: Atlas; font: LoadedFont; unit: TextUnit; size, scale: float32
   (source.ascent * emScale, source.descent * emScale)
 
 
-proc shape*(atlas: Atlas; id: FontId; text: string; size: float32; language = ""): TextShape =
-  let metrics = atlas.lineMetrics(id, size)
+proc shapeRun(atlas: Atlas; id: FontId; text: string; size: float32; language: string): TextShape =
+  result = TextShape()
   let font = atlas.font(id)
-  result.ellipsis = atlas.ellipsisFor(id)
-  result.ellipsisWidth = atlas.measure(id, result.ellipsis, size)
   let scale = if atlas.scale > 0: atlas.scale else: 1
   var x: float32
   var previous = Rune(0)
@@ -742,9 +751,11 @@ proc shape*(atlas: Atlas; id: FontId; text: string; size: float32; language = ""
 
   while offset < text.len:
     let unit = atlas.unitAt(id, text, offset, size, language)
+    var kerning = 0'f32
 
     if previous.int32 != 0 and not unit.joined:
       x += atlas.kerning(id, previous, unit.rune, size, language)
+      kerning = atlas.kerning(id, previous, unit.rune, size * scale, language)
 
     let fit = atlas.extent(font, unit, size, scale, language)
     result.ascents.add fit.ascent
@@ -752,6 +763,7 @@ proc shape*(atlas: Atlas; id: FontId; text: string; size: float32; language = ""
     result.offsets.add offset
     result.positions.add x
     result.kinds.add unit.rune.kindOf
+    result.glyphs.add ShapedGlyph(glyph: unit.glyph, kerning: kerning)
     x += unit.glyph.advance / scale
     var index = offset + unit.rune.size
 
@@ -759,6 +771,7 @@ proc shape*(atlas: Atlas; id: FontId; text: string; size: float32; language = ""
       result.offsets.add index
       result.positions.add x
       result.kinds.add continuation
+      result.glyphs.add ShapedGlyph()
       result.ascents.add 0
       result.descents.add 0
       index += text.runeLenAt(index)
@@ -768,9 +781,35 @@ proc shape*(atlas: Atlas; id: FontId; text: string; size: float32; language = ""
 
   result.offsets.add offset
   result.positions.add x
+
+
+proc shapeText(atlas: Atlas; id: FontId; text: string; size: float32; language: string): TextShape =
+  let metrics = atlas.lineMetrics(id, size)
+  result = atlas.shapeRun(id, text, size, language)
   result.ascent = metrics.ascent
   result.descent = metrics.descent
   result.lineGap = metrics.lineGap
+  result.ellipsis = atlas.ellipsisFor(id)
+  result.ellipsisWidth = atlas.measure(id, result.ellipsis, size)
+  result.ellipsisGlyphs = atlas.shapeRun(id, result.ellipsis, size, language).glyphs
+
+
+proc shape*(atlas: Atlas; id: FontId; text: string; size: float32; language = ""): TextShape =
+  let key: ShapeKey = (id, size, language, text)
+  result = atlas.shapes.getOrDefault(key)
+
+  if not result.isNil:
+    return
+
+  if not atlas.previousShapes.pop(key, result):
+    result = atlas.shapeText(id, text, size, language)
+
+  atlas.shapes[key] = result
+
+
+proc retireShapes*(atlas: Atlas) =
+  swap(atlas.shapes, atlas.previousShapes)
+  atlas.shapes.clear()
 
 proc width*(shape: TextShape): float32 =
   if shape.positions.len > 0: shape.positions[^1] else: 0
