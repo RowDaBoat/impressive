@@ -1,4 +1,6 @@
 import std/strutils
+import std/monotimes
+from std/times import inNanoseconds
 import nglfw
 import opengl
 import impressive
@@ -922,6 +924,7 @@ type
     scrollingTab = "Scrolling"
     windowsTab = "Windows"
     dockingTab = "Docking"
+    dynamicTextTab = "Dynamic text"
 
   Choice = object
     selected: int
@@ -989,6 +992,11 @@ type
     snap: bool
     choice: Choice
 
+  DynamicText = object
+    frame: int
+    last: MonoTime
+    frameTime: float
+
   Docking = object
     layout: DockLayout
     scene: WindowState
@@ -1011,6 +1019,7 @@ type
     textInputs: TextInputs
     windows: Windows
     docking: Docking
+    dynamicText: DynamicText
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
@@ -2107,6 +2116,80 @@ proc dockingDemo(ui: var Ui; docking: var Docking) =
       ui.dockedWindows(docking)
 
 
+const tickerMessage = "Every frame this paragraph changes, so its shape misses the cache and is shaped again. "
+
+
+proc counters(ui: var Ui; frame: int) =
+  ui.section("Counters"):
+    ui.box([group], [
+      gap 12
+    ]):
+      for index in 1 .. 8:
+        ui.keyed(index):
+          ui.text($(frame * index mod 100000), [label], [
+            width 64
+          ])
+
+
+proc ticker(ui: var Ui; frame: int) =
+  let start = frame mod tickerMessage.len
+  let message = tickerMessage[start .. ^1] & tickerMessage[0 ..< start] & tickerMessage
+
+  ui.section("Ticker"):
+    ui.text(message, [paragraph], [
+      wrap true
+    ])
+
+
+proc animatedSize(ui: var Ui; frame: int) =
+  let size = 12 + float32(frame mod 40) / 2
+
+  ui.section("Animated size"):
+    ui.text("size " & formatFloat(size, ffDecimal, 1), [], [
+      fontSize size
+    ])
+
+
+proc mixedScripts(ui: var Ui; frame: int) =
+  ui.section("Mixed scripts"):
+    ui.text("Grüße " & $frame & " 🙂 Привет " & $(frame * 7 mod 1000) & " 你好", [paragraph])
+
+
+proc tick(state: var DynamicText) =
+  let now = getMonoTime()
+
+  if state.frame > 0:
+    let seconds = (now - state.last).inNanoseconds.float / 1e9
+    state.frameTime = if state.frameTime > 0: state.frameTime * 0.95 + seconds * 0.05 else: seconds
+
+  state.last = now
+  inc state.frame
+
+
+proc frameRate(ui: var Ui; frameTime: float) =
+  let fps = if frameTime > 0: 1 / frameTime else: 0
+
+  ui.section("Frame rate"):
+    ui.text(formatFloat(fps, ffDecimal, 0) & " fps, " & formatFloat(frameTime * 1000, ffDecimal, 2) & " ms", [], [
+      font mono,
+      fontSize 24
+    ])
+
+
+proc dynamicTextDemo(ui: var Ui; state: var DynamicText) =
+  state.tick()
+
+  ui.box([stack], [
+    grow 1,
+    gap 16
+  ]):
+    ui.frameRate(state.frameTime)
+    ui.counters(state.frame)
+    ui.ticker(state.frame)
+    ui.animatedSize(state.frame)
+    ui.mixedScripts(state.frame)
+
+
 proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   case demo
   of boxesTab: ui.boxesAndButtons(state)
@@ -2123,6 +2206,7 @@ proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   of scrollingTab: ui.scrolling(state.widgets)
   of windowsTab: ui.windowsDemo(state.windows)
   of dockingTab: ui.dockingDemo(state.docking)
+  of dynamicTextTab: ui.dynamicTextDemo(state.dynamicText)
 
 
 proc contentStyle(demo: Tab): seq[Property] =

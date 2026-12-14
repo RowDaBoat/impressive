@@ -73,6 +73,7 @@ type
     ascent, descent, lineGap: float32
     glyphs: Table[GlyphKey, BakedGlyph]
     sources: Table[SourceKey, LoadedFont]
+    resolved: Table[GlyphKey, Glyph]
 
   Region* = object
     x*, y*, width*, height*: int
@@ -229,6 +230,7 @@ proc reset(atlas: Atlas) =
 
   for font in atlas.fonts:
     font.glyphs.clear()
+    font.resolved.clear()
 
   for font in atlas.loadedSystemFaces:
     font.glyphs.clear()
@@ -626,14 +628,19 @@ proc lineMetrics*(atlas: Atlas; id: FontId; size: float32): LineMetrics =
   let scale = font.scaleFor(size)
   LineMetrics(ascent: font.ascent * scale, descent: font.descent * scale, lineGap: font.lineGap * scale)
 
+proc kerningUnits(atlas: Atlas; font: LoadedFont; left, right: Rune; language: string): tuple[source: LoadedFont, units: float32] =
+  result.source = atlas.source(font, left.int32, language)
+
+  if result.source != atlas.source(font, right.int32, language):
+    return
+
+  result.units = getCodepointKernAdvance(addr result.source.info, left.cint, right.cint).float32
+
+
 proc kerning*(atlas: Atlas; id: FontId; left, right: Rune; size: float32; language = ""): float32 =
   let font = atlas.font(id)
-  let source = atlas.source(font, left.int32, language)
-
-  if source != atlas.source(font, right.int32, language):
-    return 0
-
-  getCodepointKernAdvance(addr source.info, left.cint, right.cint).float32 * source.emScale(font.emOf(size))
+  let kerning = atlas.kerningUnits(font, left, right, language)
+  kerning.units * kerning.source.emScale(font.emOf(size))
 
 proc advance(font: LoadedFont; rune: Rune; em: float32): float32 =
   var advance, bearing: cint
@@ -683,9 +690,7 @@ proc colorGlyph(atlas: Atlas; font: LoadedFont; cluster: string; size: float32; 
   true
 
 
-proc glyph*(atlas: Atlas; id: FontId; rune: Rune; size: float32; language = ""): Glyph =
-  let font = atlas.font(id)
-
+proc resolveGlyph(atlas: Atlas; font: LoadedFont; rune: Rune; size: float32; language: string): Glyph =
   if rune.isIgnorable:
     return
 
@@ -697,6 +702,21 @@ proc glyph*(atlas: Atlas; id: FontId; rune: Rune; size: float32; language = ""):
   let baked = atlas.bake(atlas.source(font, rune.int32, language), rune.int32, font.emOf(bakedSize))
   result = if baked.missing: atlas.missingGlyph(font, bakedSize, ratio) else: baked.toGlyph(ratio)
   result.advance = atlas.advance(font, rune, size * atlas.scale, language)
+
+
+proc glyph*(atlas: Atlas; id: FontId; rune: Rune; size: float32; language = ""): Glyph =
+  let font = atlas.font(id)
+
+  if language.len > 0:
+    return atlas.resolveGlyph(font, rune, size, language)
+
+  let key: GlyphKey = (rune.int32, size)
+
+  font.resolved.withValue(key, found):
+    return found[]
+
+  result = atlas.resolveGlyph(font, rune, size, language)
+  font.resolved[key] = result
 
 
 proc unitAt*(atlas: Atlas; id: FontId; text: string; start: int; size: float32; language = ""): TextUnit =
@@ -742,7 +762,14 @@ proc extent(atlas: Atlas; font: LoadedFont; unit: TextUnit; size, scale: float32
 
 
 proc shapeRun(atlas: Atlas; id: FontId; text: string; size: float32; language: string): TextShape =
-  result = TextShape()
+  result = TextShape(
+    offsets: newSeqOfCap[int](text.len + 1),
+    positions: newSeqOfCap[float32](text.len + 1),
+    kinds: newSeqOfCap[RuneKind](text.len),
+    glyphs: newSeqOfCap[ShapedGlyph](text.len),
+    ascents: newSeqOfCap[float32](text.len),
+    descents: newSeqOfCap[float32](text.len)
+  )
   let font = atlas.font(id)
   let scale = if atlas.scale > 0: atlas.scale else: 1
   var x: float32
@@ -754,8 +781,9 @@ proc shapeRun(atlas: Atlas; id: FontId; text: string; size: float32; language: s
     var kerning = 0'f32
 
     if previous.int32 != 0 and not unit.joined:
-      x += atlas.kerning(id, previous, unit.rune, size, language)
-      kerning = atlas.kerning(id, previous, unit.rune, size * scale, language)
+      let units = atlas.kerningUnits(font, previous, unit.rune, language)
+      x += units.units * units.source.emScale(font.emOf(size))
+      kerning = units.units * units.source.emScale(font.emOf(size * scale))
 
     let fit = atlas.extent(font, unit, size, scale, language)
     result.ascents.add fit.ascent
