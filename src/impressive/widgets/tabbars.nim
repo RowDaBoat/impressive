@@ -109,10 +109,11 @@ proc showTab(frame: var TabsFrame; handle: var Handle) =
   handle.changed = handle.id != frame.shown
 
 
-proc tabButton(ui: var Ui; frame: var TabsFrame; id: Id; label: string; select, closable: bool): Handle =
-  let peeked = ui.peekAt(id, [tabClass], [], frame.selected == id)
+proc tabButton(ui: var Ui; frame: var TabsFrame; id: Id; label: string; select, closable: bool; class: openArray[Class] = []): Handle =
+  let classes = withClass(tabClass, class)
+  let peeked = ui.peekAt(id, classes, [], frame.selected == id)
   frame.claim(id, select or peeked.mouseDown)
-  result = ui.openBox(id, "", [tabClass], [], frame.selected == id)
+  result = ui.openBox(id, "", classes, [], frame.selected == id)
   ui.tabLabel(label, result.checked)
   result.closed = closable and ui.tabClose(result.checked)
   ui.closeBox(result)

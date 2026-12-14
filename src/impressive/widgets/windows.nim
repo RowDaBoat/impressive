@@ -12,6 +12,7 @@ import ../image
 import ../core {.all.}
 import common {.all.}
 import scrollboxes {.all.}
+import dock {.all.}
 
 privateAccess(Ui)
 privateAccess(Handle)
@@ -19,6 +20,7 @@ privateAccess(ButtonState)
 privateAccess(Mouse)
 privateAccess(WindowFrame)
 privateAccess(Bounds)
+privateAccess(DockedTab)
 
 const
   windowGrip = 4'f32
@@ -291,11 +293,48 @@ proc openWindowBody(ui: var Ui; frame: var WindowFrame; state: var WindowState) 
   frame.plainBody = ui.boxAt(hash("body"), "", [windowBodyClass], [])
 
 
+proc undock(ui: var Ui; id: Id; state: var WindowState; tab: DockedTab) =
+  state.position = ui.mouse.position - tab.grab
+
+  if state.size == vec2(0, 0):
+    state.size = tab.size
+
+  state.collapsed = false
+  state.order = ui.topOrder + 1
+  ui.windowGrab = tab.grab
+  ui.activeIds[MouseButton.left] = windowTitleId(id)
+
+
+proc openDockedWindow(ui: var Ui; id: Id; leaf: int; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]): WindowFrame =
+  let tab = ui.dockTab(leaf, title, title)
+
+  if tab.closed:
+    state.open = false
+
+  if tab.undocked:
+    ui.undock(id, state, tab)
+
+  if not tab.shown:
+    return
+
+  result.shown = true
+  result.docked = true
+  result.expanded = true
+  ui.openDockPanel(leaf, id)
+  result.window = ui.openBox(ui.scopedId(hash("window")), "", withClass(windowClass, class), @style & @[grow(1), shrink(1), minWidth(0), minHeight(0)], false)
+  ui.openWindowBody(result, state)
+
+
 proc openWindow*(ui: var Ui; site: Id; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]): WindowFrame =
   if not state.open:
     return
 
   let id = ui.scopedId(site)
+  let leaf = ui.dockedLeaf(title)
+
+  if leaf >= 0:
+    return ui.openDockedWindow(id, leaf, state, title, class, style)
+
   ui.adoptMeasured(state, id)
   ui.bringToFront(state, id)
   result.shown = true
@@ -312,9 +351,10 @@ proc openWindow*(ui: var Ui; site: Id; state: var WindowState; title: string; cl
 
   ui.applySize(result.window, state)
   ui.fitScreen(result.window)
-  let title = ui.titleBar(state, title)
-  result.closed = title.closed
-  ui.drag(state, title.bar)
+  let caption = ui.titleBar(state, title)
+  result.closed = caption.closed
+  ui.drag(state, caption.bar)
+  ui.dragOverDock(title, caption.bar)
   ui.keepOnScreen(state, id)
   ui.pin(result.frame, state, windowStyle)
 
@@ -343,6 +383,11 @@ proc closeWindow*(ui: var Ui; frame: WindowFrame; state: var WindowState): Handl
     ui.closeWindowBody(frame, state)
 
   ui.closeBox(frame.window)
+
+  if frame.docked:
+    ui.closeDockPanel()
+    return frame.window
+
   result = ui.closeBox(frame.frame)
   result.closed = frame.closed
 

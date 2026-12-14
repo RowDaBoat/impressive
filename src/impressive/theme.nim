@@ -112,6 +112,15 @@ let builtinRules = [
   rule(tabCloseClass, [justify Justify.center, align Align.center]),
   rule(tabCloseClass > widgetMarkClass, [width 12, height 12, backgroundImage(closeIcon, slices(0))]),
   rule(tabsClass > tabPanelClass, [grow 1, shrink 1]),
+  rule(dockSpaceClass, [direction Direction.row, align Align.stretch]),
+  rule(dockSplitClass, [direction Direction.row, align Align.stretch, grow 1, shrink 1]),
+  rule(dockSplitClass and widgetVerticalClass, [direction Direction.column]),
+  rule(dockSplitterClass, [width 4]),
+  rule(dockSplitterClass and widgetVerticalClass, [width 0, height 4]),
+  rule(dockLeafClass, [grow 1, shrink 1, minWidth 60, minHeight 60]),
+  rule(dockLeafClass > tabPanelClass, [direction Direction.column, align Align.stretch]),
+  rule(dockTargetClass, [clickThrough true, layer 1]),
+  rule(dockMarkerClass, [clickThrough true, layer 1]),
 ]
 
 proc specificity(selector: Selector): int =

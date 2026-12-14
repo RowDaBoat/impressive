@@ -171,6 +171,14 @@ const
   tabCloseClass* = class("tabClose")
   tabPanelClass* = class("tabPanel")
   tabContentClass* = class("tabContent")
+  dockSpaceClass* = class("dockSpace")
+  dockSplitClass* = class("dockSplit")
+  dockSplitterClass* = class("dockSplitter")
+  dockLeafClass* = class("dockLeaf")
+  dockTabClass* = class("dockTab")
+  dockCentralClass* = class("dockCentral")
+  dockTargetClass* = class("dockTarget")
+  dockMarkerClass* = class("dockMarker")
 
 proc sides(top, right, bottom, left: float32): Sides =
   Sides(top: top, right: right, bottom: bottom, left: left)

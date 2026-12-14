@@ -801,6 +801,54 @@ let theme = newTheme([
     radius 0,
     background color(0, 0, 0, 0)
   ]),
+  rule(dockSpaceClass, [
+    grow 1,
+    minHeight 300
+  ]),
+  rule(dockLeafClass > tabPanelClass, [
+    padding 0,
+    radius(0, 8, 8, 8)
+  ]),
+  rule(tabPanelClass > windowClass, [
+    radius(0, 8, 8, 8),
+    border 1,
+    borderColor edgeColor
+  ]),
+  rule(dockTabClass, [
+    padding(5, 16),
+    background trackColor,
+    hover [
+      background edgeColor
+    ]
+  ]),
+  rule(checked(dockTabClass), [
+    background edgeColor,
+    hover [
+      background edgeColor
+    ]
+  ]),
+  rule(dockSplitterClass, [
+    radius 2,
+    hover [
+      background edgeColor
+    ],
+    active [
+      background accentColor
+    ]
+  ]),
+  rule(dockMarkerClass, [
+    radius 4,
+    border 1,
+    borderColor accentColor,
+    background color(0.30, 0.60, 1.00, 0.35),
+    checked [
+      background accentColor
+    ]
+  ]),
+  rule(dockTargetClass, [
+    radius 8,
+    background color(0.30, 0.60, 1.00, 0.20)
+  ]),
 ])
 
 type
@@ -817,6 +865,7 @@ type
     widgetsTab = "Widgets"
     scrollingTab = "Scrolling"
     windowsTab = "Windows"
+    dockingTab = "Docking"
 
   Choice = object
     selected: int
@@ -869,6 +918,15 @@ type
     snap: bool
     choice: Choice
 
+  Docking = object
+    layout: DockLayout
+    scene: WindowState
+    console: WindowState
+    outliner: WindowState
+    inspector: WindowState
+    exposure: float32
+    wireframe: bool
+
   State = object
     clicks: int
     resets: int
@@ -880,6 +938,7 @@ type
     interaction: Interaction
     widgets: Widgets
     windows: Windows
+    docking: Docking
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
@@ -1831,6 +1890,60 @@ proc windowsDemo(ui: var Ui; windows: var Windows) =
   ui.notesWindow(windows)
 
 
+proc initialDocking(): Docking =
+  Docking(
+    layout: dockLayout(dockSplit(horizontal, 0.7,
+      dockSplit(vertical, 0.65, dockCentral("Scene"), dockTabs("Console")),
+      dockTabs("Outliner", "Inspector")
+    )),
+    exposure: 1
+  )
+
+
+proc dockingToggles(ui: var Ui; docking: var Docking) =
+  ui.box([group], [
+    gap 16,
+    align Align.center
+  ]):
+    ui.checkbox(docking.scene.open, "Scene")
+    ui.checkbox(docking.console.open, "Console")
+    ui.checkbox(docking.outliner.open, "Outliner")
+    ui.checkbox(docking.inspector.open, "Inspector")
+
+    if ui.button("Reset layout", [primary]).clicked:
+      docking = initialDocking()
+
+
+proc dockedWindows(ui: var Ui; docking: var Docking) =
+  ui.window(docking.scene, "Scene"):
+    ui.text("exposure " & formatFloat(docking.exposure, ffDecimal, 2), [label])
+    ui.slider(docking.exposure, 0, 4)
+    ui.checkbox(docking.wireframe, "Wireframe")
+
+  ui.window(docking.console, "Console"):
+    for index in 0 ..< 30:
+      ui.keyed(index):
+        ui.text("line " & $index & " compiled", [caption])
+
+  ui.window(docking.outliner, "Outliner"):
+    for name in ["Camera", "Light", "Terrain", "Player", "Water"]:
+      ui.keyed(name):
+        ui.text(name, [label])
+
+  ui.window(docking.inspector, "Inspector"):
+    ui.text("drag this tab out to float it", [caption])
+
+
+proc dockingDemo(ui: var Ui; docking: var Docking) =
+  ui.box([card], [alignSelf Align.stretch]):
+    ui.text("Docking", [cardTitle])
+    ui.dockingToggles(docking)
+    ui.text("drag tabs out to float them, drop a title on a marker to dock it, drag the gaps to resize", [caption])
+
+    ui.dockSpace(docking.layout):
+      ui.dockedWindows(docking)
+
+
 proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   case demo
   of boxesTab: ui.boxesAndButtons(state)
@@ -1845,6 +1958,12 @@ proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   of widgetsTab: ui.widgetsDemo(state)
   of scrollingTab: ui.scrolling(state.widgets)
   of windowsTab: ui.windowsDemo(state.windows)
+  of dockingTab: ui.dockingDemo(state.docking)
+
+
+proc contentStyle(demo: Tab): seq[Property] =
+  if demo == dockingTab:
+    return @[grow 1]
 
 
 proc showcase(ui: var Ui; state: var State) =
@@ -1855,7 +1974,7 @@ proc showcase(ui: var Ui; state: var State) =
 
     ui.tabs(state.tabs, [], [reorderable true]):
       for demo in Tab:
-        ui.tab($demo, [group]):
+        ui.tab($demo, [group], demo.contentStyle):
           ui.tabContent(demo, state)
 
 if not init():
@@ -1912,7 +2031,7 @@ proc renderLive(framebuffer: GLuint; time: float) =
 let liveTarget = newLiveTarget()
 atlas.attach(liveView, liveTarget.texture.uint64)
 var ui = newImpressive(atlas, theme)
-var state = State(widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4), windows: initialWindows())
+var state = State(widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4), windows: initialWindows(), docking: initialDocking())
 
 while not window.windowShouldClose():
   renderLive(liveTarget.framebuffer, getTime())

@@ -9,6 +9,7 @@ import impressive/widgets/scrollbars
 import impressive/widgets/scrollboxes
 import impressive/widgets/windows
 import impressive/widgets/tabbars
+import impressive/widgets/dock
 
 export core
 export labels
@@ -21,3 +22,4 @@ export scrollbars
 export scrollboxes
 export windows
 export tabbars
+export dock

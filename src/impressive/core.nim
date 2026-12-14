@@ -103,6 +103,25 @@ type
     shown: Id
     order: seq[Id]
 
+  DockKind* = enum
+    dockTabsKind, dockSplitKind
+
+  DockNode* = object
+    kind*: DockKind
+    orientation*: Orientation
+    ratio*: float32
+    extent*: float32
+    children*: seq[DockNode]
+    tabs*: seq[string]
+    active*: string
+    central*: bool
+
+  DockLayout* = object
+    root*: DockNode
+
+  DockEdge = enum
+    centerDrop, leftDrop, topDrop, rightDrop, bottomDrop
+
   WindowEdge = enum
     leftEdge, topEdge, rightEdge, bottomEdge
 
@@ -118,6 +137,7 @@ type
     scrolls: bool
     scrollBody: ScrollFrame
     plainBody: Handle
+    docked: bool
 
   TabsFrame = object
     root: Handle
@@ -135,6 +155,34 @@ type
     dragged: Id
     seen: seq[Id]
     nodes: seq[int]
+
+  DockLeaf = object
+    path: seq[int]
+    box: Id
+    keys: seq[string]
+    ids: seq[Id]
+    tabs: TabsFrame
+
+  DockDrop = object
+    dragging: bool
+    hovering: bool
+    found: bool
+    key: string
+    path: seq[int]
+    edge: DockEdge
+    root: bool
+    leafPosition: Vec2
+    leafSize: Vec2
+    position: Vec2
+    size: Vec2
+
+  DockFrame = object
+    id: Id
+    root: Handle
+    leaves: seq[DockLeaf]
+    target: DockDrop
+    dropped: DockDrop
+    undocked: seq[string]
 
   Bounds = object
     parent: Id
@@ -170,6 +218,7 @@ type
     topOrder: int
     currentTopOrder: int
     tabFrames: seq[TabsFrame]
+    dockFrames: seq[DockFrame]
     currentBounds: Table[Id, Bounds]
     previousOrder: seq[Id]
     currentOrder: seq[Id]
