@@ -39,10 +39,12 @@ type
     shift, control, alt, super
 
   Key* = enum
-    backspaceKey, deleteKey, leftKey, rightKey, homeKey, endKey, enterKey, escapeKey, aKey
+    backspaceKey, deleteKey, leftKey, rightKey, upKey, downKey, homeKey, endKey, pageUpKey, pageDownKey,
+    enterKey, escapeKey, aKey, cKey, vKey, xKey, yKey, zKey
 
   Event* = object
     modifiers*: set[Modifier]
+    time*: float64
     case kind*: EventKind
     of mouseMove:
       position*: Vec2
@@ -61,6 +63,8 @@ type
     released: bool
     pressPosition: Vec2
     pressModifiers: set[Modifier]
+    pressTime: float64
+    clicks: int
 
   Mouse = object
     position: Vec2
@@ -78,6 +82,7 @@ type
     pressedButtons: set[MouseButton]
     heldButtons: set[MouseButton]
     clickedButtons: set[MouseButton]
+    clickCounts: array[MouseButton, int]
     downButtons: set[MouseButton]
     upButtons: set[MouseButton]
     dismissedButtons: set[MouseButton]
@@ -199,10 +204,37 @@ type
     undocked: seq[string]
     ghost: string
 
+  Clipboard* = object
+    read*: proc (): string
+    write*: proc (text: string)
+
+  TextSnapshot = object
+    text: string
+    caret: int
+    anchor: int
+
+  EditGroup = enum
+    noGroup, typingGroup, erasingGroup
+
+  PointerMode = enum
+    noPointer, charPointer, wordPointer, allPointer, pendingDrag, movingDrag
+
   TextEdit = object
     caret: int
     anchor: int
     scroll: float32
+    goal: float32
+    hasGoal: bool
+    known: string
+    undo: seq[TextSnapshot]
+    redo: seq[TextSnapshot]
+    group: EditGroup
+    typedSpace: bool
+    pointer: PointerMode
+    word: Slice[int]
+    pressStop: int
+    drop: int
+    keepView: bool
 
   Bounds = object
     parent: Id
@@ -244,6 +276,8 @@ type
     focusSeen: bool
     textEdit: TextEdit
     floatLatch: bool
+    clipboard: Clipboard
+    clipboardFallback: string
     currentBounds: Table[Id, Bounds]
     previousOrder: seq[Id]
     currentOrder: seq[Id]
@@ -262,6 +296,8 @@ const
   atlasTexture = 1'u32
   colorTexture = 2'u32
   lineSlop = 4'f32
+  multiClickInterval = 0.5
+  multiClickSlop = 4'f32
 
 proc imageTexture(index: int): uint32 =
   colorTexture + 1 + index.uint32
@@ -320,8 +356,26 @@ proc submitted*(handle: Handle): bool =
 proc expanded*(frame: WindowFrame): bool =
   frame.expanded
 
+proc clickCount*(handle: Handle; button = MouseButton.left): int =
+  handle.clickCounts[button]
+
 proc mouseCursor*(ui: Ui): MouseCursor =
   ui.mouseCursor
+
+proc `clipboard=`*(ui: var Ui; clipboard: Clipboard) =
+  ui.clipboard = clipboard
+
+proc clipboardText*(ui: Ui): string =
+  if ui.clipboard.read.isNil:
+    return ui.clipboardFallback
+
+  ui.clipboard.read()
+
+proc `clipboardText=`*(ui: var Ui; text: string) =
+  ui.clipboardFallback = text
+
+  if not ui.clipboard.write.isNil:
+    ui.clipboard.write(text)
 
 proc callSiteId*(file: string; line, column: int): Id =
   hash((file, line, column))
@@ -599,6 +653,9 @@ proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
 
     if held and result.hovered:
       result.pressedButtons.incl button
+
+    if held:
+      result.clickCounts[button] = state.clicks
 
     if state.pressed and ui.pressIds[button] == id:
       result.downButtons.incl button
@@ -893,6 +950,13 @@ proc beginInput(mouse: var Mouse) =
     state.released = false
 
 
+proc countClick(state: var ButtonState; position: Vec2; time: float64) =
+  let quick = time > 0 and time - state.pressTime <= multiClickInterval
+  let near = (position - state.pressPosition).length <= multiClickSlop
+  state.clicks = if quick and near: state.clicks + 1 else: 1
+  state.pressTime = time
+
+
 proc apply(mouse: var Mouse; event: Event) =
   if event.kind != character:
     mouse.shift = shift in event.modifiers
@@ -901,6 +965,7 @@ proc apply(mouse: var Mouse; event: Event) =
   of mouseMove:
     mouse.position = event.position
   of mouseDown:
+    mouse.buttons[event.button].countClick(mouse.position, event.time)
     mouse.buttons[event.button].down = true
     mouse.buttons[event.button].pressed = true
     mouse.buttons[event.button].pressPosition = mouse.position

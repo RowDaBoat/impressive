@@ -181,6 +181,7 @@ const
   dockMarkerClass* = class("dockMarker")
   dockGhostClass* = class("dockGhost")
   textInputClass* = class("textInput")
+  textAreaClass* = class("textArea")
   widgetTextClass* = class("widgetText")
   widgetPlaceholderClass* = class("widgetPlaceholder")
   widgetSelectionClass* = class("widgetSelection")

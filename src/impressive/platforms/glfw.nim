@@ -14,12 +14,21 @@ const
     (KEY_DELETE, deleteKey),
     (KEY_LEFT, leftKey),
     (KEY_RIGHT, rightKey),
+    (KEY_UP, upKey),
+    (KEY_DOWN, downKey),
     (KEY_HOME, homeKey),
     (KEY_END, endKey),
+    (KEY_PAGE_UP, pageUpKey),
+    (KEY_PAGE_DOWN, pageDownKey),
     (KEY_ENTER, enterKey),
     (KEY_KP_ENTER, enterKey),
     (KEY_ESCAPE, escapeKey),
-    (KEY_A, aKey)
+    (KEY_A, aKey),
+    (KEY_C, cKey),
+    (KEY_V, vKey),
+    (KEY_X, xKey),
+    (KEY_Y, yKey),
+    (KEY_Z, zKey)
   ]
 
 var pending: seq[(Window, Event)]
@@ -63,14 +72,19 @@ proc heldModifiers(window: Window): set[Modifier] =
   if window.pressed(KEY_LEFT_SUPER, KEY_RIGHT_SUPER):
     result.incl super
 
+proc queue(window: Window; event: Event) =
+  var stamped = event
+  stamped.time = getTime().float64
+  pending.add (window, stamped)
+
 proc onCursorPos(window: Window; x, y: cdouble) {.cdecl.} =
-  pending.add (window, Event(kind: mouseMove, position: vec2(x.float32, y.float32), modifiers: window.heldModifiers))
+  window.queue Event(kind: mouseMove, position: vec2(x.float32, y.float32), modifiers: window.heldModifiers)
 
 proc onMouseButton(window: Window; button, action, modifiers: cint) {.cdecl.} =
   let event =
     if action == PRESS: Event(kind: mouseDown, button: toMouseButton(button), modifiers: toModifiers(modifiers))
     else: Event(kind: mouseUp, button: toMouseButton(button), modifiers: toModifiers(modifiers))
-  pending.add (window, event)
+  window.queue event
 
 proc onKey(window: Window; key, scancode, action, modifiers: cint) {.cdecl.} =
   if action == RELEASE:
@@ -78,13 +92,13 @@ proc onKey(window: Window; key, scancode, action, modifiers: cint) {.cdecl.} =
 
   for (code, mapped) in keyCodes:
     if code == key:
-      pending.add (window, Event(kind: keyDown, key: mapped, modifiers: toModifiers(modifiers)))
+      window.queue Event(kind: keyDown, key: mapped, modifiers: toModifiers(modifiers))
 
 proc onCharacter(window: Window; codepoint: cuint) {.cdecl.} =
-  pending.add (window, Event(kind: character, rune: Rune(codepoint.int32)))
+  window.queue Event(kind: character, rune: Rune(codepoint.int32))
 
 proc onScroll(window: Window; x, y: cdouble) {.cdecl.} =
-  pending.add (window, Event(kind: mouseScroll, delta: vec2(x.float32, y.float32), modifiers: window.heldModifiers))
+  window.queue Event(kind: mouseScroll, delta: vec2(x.float32, y.float32), modifiers: window.heldModifiers)
 
 proc listen(window: Window) =
   if window notin listening:
@@ -104,7 +118,7 @@ proc pollModifiers(window: Window) =
   held[window] = modifiers
   var x, y: cdouble
   window.getCursorPos(addr x, addr y)
-  pending.add (window, Event(kind: mouseMove, position: vec2(x.float32, y.float32), modifiers: modifiers))
+  window.queue Event(kind: mouseMove, position: vec2(x.float32, y.float32), modifiers: modifiers)
 
 proc events*(window: Window): seq[Event] =
   window.listen()
@@ -145,6 +159,20 @@ proc handle(cursor: MouseCursor): CursorHandle =
     cursors[cursor] = createStandardCursor(cursor.shape)
 
   cursors[cursor]
+
+proc readClipboard(window: Window): string =
+  let text = window.getClipboardString()
+
+  if text.isNil:
+    return ""
+
+  $text
+
+proc clipboard*(window: Window): Clipboard =
+  Clipboard(
+    read: proc (): string = window.readClipboard(),
+    write: proc (text: string) = window.setClipboardString(text.cstring)
+  )
 
 proc setCursor*(window: Window; cursor: MouseCursor) =
   if shownCursors.getOrDefault(window, arrowCursor) == cursor:

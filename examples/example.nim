@@ -867,15 +867,35 @@ let theme = newTheme([
       borderColor edgeColor
     ]
   ]),
-  rule(textInputClass > widgetTextClass, [
+  rule(textAreaClass, [
+    width 0,
+    height 140,
+    padding(6, 6, 6, 10),
+    gap 4,
+    radius 6,
+    background trackColor,
+    border 1,
+    borderColor edgeColor,
+    hover [
+      borderColor mutedColor
+    ],
+    focus [
+      borderColor accentColor
+    ],
+    disabled [
+      background panelColor,
+      borderColor edgeColor
+    ]
+  ]),
+  rule(widgetTextClass, [
     font sans,
     fontSize 14,
     textColor white
   ]),
-  rule(textInputClass > widgetPlaceholderClass, [
+  rule(widgetPlaceholderClass, [
     textColor mutedColor
   ]),
-  rule(disabled(textInputClass) > widgetTextClass, [
+  rule(disabled(widgetTextClass), [
     textColor mutedColor
   ]),
   rule(widgetCaretClass, [
@@ -953,6 +973,11 @@ type
     history: seq[string]
     sentence: string
     scripts: string
+    notes: string
+    notesOffset: Vec2
+    log: string
+    logOffset: Vec2
+    lockedOffset: Vec2
     changes: int
     locked: bool
 
@@ -1917,12 +1942,28 @@ proc longInputs(ui: var Ui; inputs: var TextInputs) =
     ui.textInput(inputs.sentence)
     ui.textInput(inputs.scripts)
     ui.text("arrows, home and end move, shift selects, ctrl moves and deletes by words, ctrl+a selects all, escape leaves", [caption], [wrap true])
+    ui.text("ctrl+x, c and v cut, copy and paste, ctrl+z undoes, ctrl+y redoes, double click selects a word, triple click everything, dragging a selection moves it", [caption], [wrap true])
+
+
+proc textAreas(ui: var Ui; inputs: var TextInputs) =
+  ui.section("Text area"):
+    ui.textArea(inputs.notes, inputs.notesOffset, "Notes")
+    ui.text("wraps lines; enter starts a new line, up, down, page up and page down move between lines", [caption], [wrap true])
+    ui.textArea(inputs.log, inputs.logOffset, style = [
+      wrap false,
+      height 100
+    ])
+    ui.text("wrap false scrolls sideways instead", [caption])
 
 
 proc lockedInput(ui: var Ui; inputs: var TextInputs) =
   ui.section("Disabled"):
     ui.checkbox(inputs.locked, "Lock")
     ui.textInput(inputs.city, "City", style = [disabled inputs.locked])
+    ui.textArea(inputs.notes, inputs.lockedOffset, "Notes", style = [
+      disabled inputs.locked,
+      height 60
+    ])
 
 
 proc textInputDemo(ui: var Ui; inputs: var TextInputs) =
@@ -1932,23 +1973,26 @@ proc textInputDemo(ui: var Ui; inputs: var TextInputs) =
   ]):
     ui.box([stack], [
       gap 16,
-      grow 1
+      width 320
     ]):
       ui.basicInputs(inputs)
       ui.commandInput(inputs)
 
     ui.box([stack], [
       gap 16,
-      grow 1
+      grow 1,
+      shrink 1
     ]):
       ui.longInputs(inputs)
+      ui.textAreas(inputs)
       ui.lockedInput(inputs)
 
 
 proc initialTextInputs(): TextInputs =
   TextInputs(
     sentence: "Long values scroll inside the field to keep the caret in view: press End to jump to the end of this sentence, Home to come back, or keep typing past the edge.",
-    scripts: "日本語, 한국어, Ελληνικά, русский and emoji 👍🏽🎉"
+    scripts: "日本語, 한국어, Ελληνικά, русский and emoji 👍🏽🎉",
+    log: "[12:00:01] compiling example.nim with the opengl and nglfw features enabled\n[12:00:04] linking\n[12:00:05] done, run ./example to open the showcase window, then pick the Text input tab to try the text area and its keyboard shortcuts"
   )
 
 
@@ -2151,6 +2195,7 @@ proc renderLive(framebuffer: GLuint; time: float) =
 let liveTarget = newLiveTarget()
 atlas.attach(liveView, liveTarget.texture.uint64)
 var ui = newImpressive(atlas, theme)
+ui.clipboard = window.clipboard
 var state = State(widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4), textInputs: initialTextInputs(), windows: initialWindows(), docking: initialDocking())
 
 while not window.windowShouldClose():

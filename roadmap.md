@@ -35,15 +35,16 @@
 - [x] Mouse wheel
 - [x] Right and middle mouse buttons
 - [ ] Keyboard: key down, pressed and released, full key set
-  - Text input brought key down events for the editing keys and A; key up, the other keys and per-key queries remain.
+  - Text fields brought key down events for editing, navigation and their shortcuts; key up, the other keys and per-key queries remain.
 - [ ] Modifiers: shift, ctrl, alt, super
   - Key and mouse button events carry them; queries for the app remain.
 - [ ] Shortcuts
+  - Text fields handle ctrl+a, c, x, v, z and y themselves; shortcuts for the app remain.
 - [x] Character input
-- [ ] Double and triple click
+- [x] Double and triple click
 - [ ] Drag threshold
 - [ ] Mouse cursor shapes
-- [ ] Clipboard: get and set text through platform-provided hooks, also usable by the app
+- [x] Clipboard: get and set text through platform-provided hooks, also usable by the app
 - [ ] Drag and drop: sources, targets, payloads, peek before accepting
 
 ## Text
@@ -83,8 +84,10 @@
 - [ ] Float, Int, Vector, Matrix input
 - [ ] Drag-to-scrub numeric input (scalar, 2, 3, 4 components)
 - [ ] Number field with math expressions
-- [ ] Multi-line text area
-- [ ] Text field word selection (double click, word drag)
+- [x] Multi-line text area
+- [x] Text field word selection (double click, word drag)
+- [x] Text field undo and redo
+- [x] Text field drag to move the selection
 - [ ] Text field chips
 - [ ] Color Picker
 - [ ] Menu bar, menus, submenus, menu items (check, radio, shortcut)

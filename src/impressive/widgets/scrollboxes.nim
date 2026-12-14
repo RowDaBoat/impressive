@@ -40,8 +40,8 @@ proc clampOffset(offset, content, view: Vec2): Vec2 =
   vec2(clamp(offset.x, 0, max(content.x - view.x, 0)), clamp(offset.y, 0, max(content.y - view.y, 0)))
 
 
-proc openScrollBox*(ui: var Ui; site: Id; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility): ScrollFrame =
-  result.root = ui.boxAt(site, "", withClass(scrollBoxClass, class), style)
+proc openScrollFrame(ui: var Ui; id: Id; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility; focused: bool): ScrollFrame =
+  result.root = ui.openBox(id, "", withClass(scrollBoxClass, class), style, false, focused = focused)
   let viewport = hash((hash((result.root.id, hash("body"))), hash("viewport")))
   let previous = ui.previousBounds.getOrDefault(viewport)
   result.content = previous.content
@@ -53,6 +53,10 @@ proc openScrollBox*(ui: var Ui; site: Id; offset: var Vec2; class: openArray[Cla
   result.body = ui.boxAt(hash("body"), "", [widgetBodyClass], [])
   result.viewport = ui.boxAt(hash("viewport"), "", [widgetViewportClass], [])
   ui.nodes[result.viewport.node].scrollable = true
+
+
+proc openScrollBox*(ui: var Ui; site: Id; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility): ScrollFrame =
+  ui.openScrollFrame(ui.scopedId(site), offset, class, style, horizontalBar, verticalBar, false)
 
 
 proc barWidth(ui: Ui; bar: Handle): float32 =

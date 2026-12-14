@@ -11,6 +11,7 @@ import impressive/widgets/windows
 import impressive/widgets/tabbars
 import impressive/widgets/dock
 import impressive/widgets/textinputs
+import impressive/widgets/textareas
 
 export core
 export labels
@@ -25,3 +26,4 @@ export windows
 export tabbars
 export dock
 export textinputs
+export textareas
