@@ -47,6 +47,7 @@
 ## Text
 - [x] Any Unicode codepoint, baked on demand
 - [x] Font fallback (CJK, other scripts)
+- [x] System fonts as the last fallback, with regional CJK faces
 - [x] Color emoji
 - [x] Growing atlas
 

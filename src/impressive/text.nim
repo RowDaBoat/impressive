@@ -6,6 +6,7 @@ import vmath
 import truetype
 import image
 import colr
+import systemfonts
 
 const
   atlasSize* = 1024
@@ -23,6 +24,7 @@ type
   Font* = object
     id*: FontId
     data*: string
+    face*: int
     sizes*: seq[float32]
 
   Glyph* = object
@@ -54,8 +56,11 @@ type
 
   SourceKey = tuple[codepoint: int32, language: string]
 
-  LoadedFont = ref object
+  FontFile = ref object
     data: string
+
+  LoadedFont = ref object
+    file: FontFile
     info: Fontinfo
     sizes: seq[float32]
     emPerHeight: float32
@@ -85,6 +90,12 @@ type
     indices: Table[FontId, int]
     fallbacks: seq[LoadedFont]
     languages: Table[string, seq[LoadedFont]]
+    systemFonts: bool
+    systemLanguage: string
+    systemFiles: Table[string, FontFile]
+    systemFaces: Table[SystemFace, LoadedFont]
+    loadedSystemFaces: seq[LoadedFont]
+    languageFaces: Table[string, LoadedFont]
     rasterizer: ColorRasterizer
     clusters: Table[ClusterKey, BakedGlyph]
     images*: seq[Image]
@@ -207,24 +218,49 @@ proc reset(atlas: Atlas) =
   for font in atlas.fonts:
     font.glyphs.clear()
 
+  for font in atlas.loadedSystemFaces:
+    font.glyphs.clear()
+
 proc toSize*(size: SomeNumber): float32 =
   size.float32
 
-proc font*(data: string; sizes: varargs[float32, toSize]): Font =
-  result = Font(id: FontId(hash(data)), data: data, sizes: if sizes.len > 0: @sizes else: @[16'f32])
+proc fontFace*(data: string; face: int; sizes: varargs[float32, toSize]): Font =
+  result = Font(id: FontId(hash((data, face))), data: data, face: face, sizes: if sizes.len > 0: @sizes else: @[16'f32])
   result.sizes.sort()
 
-proc load(font: Font): LoadedFont =
-  result = LoadedFont(data: font.data, sizes: font.sizes)
-  let bytes = cast[ptr uint8](result.data.cstring)
-  if initFont(addr result.info, bytes, getFontOffsetForIndex(bytes, 0)) == 0:
-    raise newException(ValueError, "Invalid font data")
+proc font*(data: string; sizes: varargs[float32, toSize]): Font =
+  fontFace(data, 0, sizes)
+
+proc openFace(file: FontFile; face: int): LoadedFont =
+  if file.data.len < 12:
+    return nil
+
+  let bytes = cast[ptr uint8](file.data.cstring)
+  let offset = getFontOffsetForIndex(bytes, face.cint)
+
+  if offset < 0:
+    return nil
+
+  result = LoadedFont(file: file)
+
+  if initFont(addr result.info, bytes, offset) == 0:
+    return nil
+
   result.emPerHeight = scaleForPixelHeight(addr result.info, 1) / scaleForMappingEmToPixels(addr result.info, 1)
   var ascent, descent, lineGap: cint
   getFontVMetrics(addr result.info, addr ascent, addr descent, addr lineGap)
   result.ascent = ascent.float32
   result.descent = descent.float32
   result.lineGap = lineGap.float32
+
+
+proc load(font: Font): LoadedFont =
+  result = FontFile(data: font.data).openFace(font.face)
+
+  if result.isNil:
+    raise newException(ValueError, "Invalid font data")
+
+  result.sizes = font.sizes
 
 proc add(atlas: Atlas; font: Font): LoadedFont =
   if font.id notin atlas.indices:
@@ -272,13 +308,16 @@ proc newAtlas*(
   languages: openArray[(string, seq[Font])] = [];
   emoji = Font();
   colorGlyphs: ColorRasterizer = nil;
+  systemFonts = true;
   size = atlasSize;
   maxSize = atlasSize
 ): Atlas =
   result = Atlas(
     alpha: newPage(size, maxSize, 1),
     color: newPage(colorPageSize, maxSize, 4),
-    rasterizer: colorGlyphs
+    rasterizer: colorGlyphs,
+    systemFonts: systemFonts,
+    systemLanguage: defaultCjkLanguage()
   )
   for image in images:
     result.add(image)
@@ -377,12 +416,100 @@ proc firstWith(fonts: openArray[LoadedFont]; codepoint: int32): LoadedFont =
       return font
 
 
+proc draws(font: LoadedFont; codepoint: int32): bool =
+  if font.isNil:
+    return false
+
+  let glyph = findGlyphIndex(addr font.info, codepoint.cint)
+
+  if glyph == 0:
+    return false
+
+  Rune(codepoint).isWhiteSpace or isGlyphEmpty(addr font.info, glyph) == 0
+
+
+proc firstDrawing(fonts: openArray[LoadedFont]; codepoint: int32): LoadedFont =
+  for font in fonts:
+    if font.draws(codepoint):
+      return font
+
+
+proc readFontFile(path: string): FontFile =
+  try:
+    FontFile(data: readFile(path))
+  except IOError:
+    nil
+
+
+proc systemFile(atlas: Atlas; path: string): FontFile =
+  if path notin atlas.systemFiles:
+    atlas.systemFiles[path] = readFontFile(path)
+
+  atlas.systemFiles[path]
+
+
+proc openSystemFace(atlas: Atlas; face: SystemFace): LoadedFont =
+  let file = atlas.systemFile(face.path)
+
+  if file.isNil:
+    return nil
+
+  result = file.openFace(face.index)
+
+  if not result.isNil:
+    atlas.loadedSystemFaces.add result
+
+
+proc systemFace(atlas: Atlas; face: SystemFace): LoadedFont =
+  if face notin atlas.systemFaces:
+    atlas.systemFaces[face] = atlas.openSystemFace(face)
+
+  atlas.systemFaces[face]
+
+
+proc firstDrawing(atlas: Atlas; faces: openArray[SystemFace]; codepoint: int32): LoadedFont =
+  for face in faces:
+    let font = atlas.systemFace(face)
+
+    if font.draws(codepoint):
+      return font
+
+
+proc languageFace(atlas: Atlas; codepoint: int32; language: string): LoadedFont =
+  if language.len == 0:
+    return nil
+
+  if language notin atlas.languageFaces:
+    atlas.languageFaces[language] = atlas.firstDrawing(systemCandidates(Rune(codepoint), language), codepoint)
+
+  atlas.languageFaces[language]
+
+
+proc systemSource(atlas: Atlas; codepoint: int32; language: string): LoadedFont =
+  if not atlas.systemFonts or Rune(codepoint).isPrivateUse:
+    return nil
+
+  let cjkLanguage = cjkLanguageOf(Rune(codepoint), language, atlas.systemLanguage)
+  let preferred = atlas.languageFace(codepoint, cjkLanguage)
+
+  if preferred.draws(codepoint):
+    return preferred
+
+  result = atlas.loadedSystemFaces.firstDrawing(codepoint)
+
+  if result.isNil:
+    result = atlas.firstDrawing(systemCandidates(Rune(codepoint), cjkLanguage), codepoint)
+
+
 proc findSource(atlas: Atlas; font: LoadedFont; codepoint: int32; language: string): LoadedFont =
   if language in atlas.languages:
     result = atlas.languages[language].firstWith(codepoint)
 
   if result.isNil:
     result = atlas.fallbacks.firstWith(codepoint)
+
+  if result.isNil:
+    result = atlas.systemSource(codepoint, language)
 
   if result.isNil:
     result = font

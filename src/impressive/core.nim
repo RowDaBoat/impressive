@@ -26,7 +26,7 @@ export icons
 export curve.Anchor, curve.AnchorKind, curve.Knot, curve.anchor, curve.knot
 export layout.Placement
 export colr.ColorGlyph, colr.ColorRasterizer, colr.colrRasterizer
-export text.Atlas, text.Font, text.FontId, text.newAtlas, text.add, text.remove, text.attach, text.font, text.toSize, text.`==`
+export text.Atlas, text.Font, text.FontId, text.newAtlas, text.add, text.remove, text.attach, text.font, text.fontFace, text.toSize, text.`==`
 
 type
   MouseButton* = enum

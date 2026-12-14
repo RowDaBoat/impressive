@@ -1,4 +1,3 @@
-import std/os
 import std/strutils
 import nglfw
 import opengl
@@ -12,10 +11,6 @@ const
   karla = font(staticRead("fonts/Karla-Regular.ttf"), 24)
   proggy = font(staticRead("fonts/ProggyClean.ttf"), 13)
   twemoji = font(staticRead("fonts/TwemojiMozilla.ttf"))
-
-proc systemFonts(path: string): seq[Font] =
-  if fileExists(path):
-    result.add font(readFile(path))
 
 
 proc framePixels(size, edge: int): seq[ColorRGBA] =
@@ -1879,13 +1874,7 @@ let renderer = newGlRenderer()
 let atlas = newAtlas(
   [sans, mono, karla, proggy],
   images = [panel, ribbon, plusIcon, playIcon],
-  fallbacks = systemFonts("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"),
   emoji = twemoji,
-  languages = {
-    "ja": systemFonts("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"),
-    "zh": systemFonts("/System/Library/Fonts/Hiragino Sans GB.ttc"),
-    "ko": systemFonts("/System/Library/Fonts/AppleSDGothicNeo.ttc")
-  },
   maxSize = renderer.maxTextureSize
 )
 proc newLiveTarget(): tuple[framebuffer, texture: GLuint] =
