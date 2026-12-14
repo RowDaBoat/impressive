@@ -179,6 +179,7 @@ const
   dockCentralClass* = class("dockCentral")
   dockTargetClass* = class("dockTarget")
   dockMarkerClass* = class("dockMarker")
+  dockGhostClass* = class("dockGhost")
   textInputClass* = class("textInput")
   widgetTextClass* = class("widgetText")
   widgetPlaceholderClass* = class("widgetPlaceholder")

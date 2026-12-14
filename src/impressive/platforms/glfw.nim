@@ -26,6 +26,7 @@ var pending: seq[(Window, Event)]
 var listening: seq[Window]
 var cursors: array[MouseCursor, CursorHandle]
 var shownCursors: Table[Window, MouseCursor]
+var held: Table[Window, set[Modifier]]
 
 proc toMouseButton(button: cint): MouseButton =
   case button
@@ -46,8 +47,24 @@ proc toModifiers(modifiers: cint): set[Modifier] =
   if (modifiers and MOD_SUPER) != 0:
     result.incl super
 
+proc pressed(window: Window; left, right: cint): bool =
+  window.getKey(left) == PRESS or window.getKey(right) == PRESS
+
+proc heldModifiers(window: Window): set[Modifier] =
+  if window.pressed(KEY_LEFT_SHIFT, KEY_RIGHT_SHIFT):
+    result.incl shift
+
+  if window.pressed(KEY_LEFT_CONTROL, KEY_RIGHT_CONTROL):
+    result.incl control
+
+  if window.pressed(KEY_LEFT_ALT, KEY_RIGHT_ALT):
+    result.incl alt
+
+  if window.pressed(KEY_LEFT_SUPER, KEY_RIGHT_SUPER):
+    result.incl super
+
 proc onCursorPos(window: Window; x, y: cdouble) {.cdecl.} =
-  pending.add (window, Event(kind: mouseMove, position: vec2(x.float32, y.float32)))
+  pending.add (window, Event(kind: mouseMove, position: vec2(x.float32, y.float32), modifiers: window.heldModifiers))
 
 proc onMouseButton(window: Window; button, action, modifiers: cint) {.cdecl.} =
   let event =
@@ -67,7 +84,7 @@ proc onCharacter(window: Window; codepoint: cuint) {.cdecl.} =
   pending.add (window, Event(kind: character, rune: Rune(codepoint.int32)))
 
 proc onScroll(window: Window; x, y: cdouble) {.cdecl.} =
-  pending.add (window, Event(kind: mouseScroll, delta: vec2(x.float32, y.float32)))
+  pending.add (window, Event(kind: mouseScroll, delta: vec2(x.float32, y.float32), modifiers: window.heldModifiers))
 
 proc listen(window: Window) =
   if window notin listening:
@@ -78,8 +95,20 @@ proc listen(window: Window) =
     discard window.setCharCallback(onCharacter)
     listening.add window
 
+proc pollModifiers(window: Window) =
+  let modifiers = window.heldModifiers
+
+  if held.getOrDefault(window) == modifiers:
+    return
+
+  held[window] = modifiers
+  var x, y: cdouble
+  window.getCursorPos(addr x, addr y)
+  pending.add (window, Event(kind: mouseMove, position: vec2(x.float32, y.float32), modifiers: modifiers))
+
 proc events*(window: Window): seq[Event] =
   window.listen()
+  window.pollModifiers()
   var remaining: seq[(Window, Event)]
   for (source, event) in pending:
     if source == window:

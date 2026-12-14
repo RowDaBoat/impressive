@@ -63,13 +63,21 @@
 - [x] Progress bar
 - [x] Checkbox
 - [x] Radio Button
+- [x] Window
+- [x] Tab bar
+- [x] Docking, with programmatic layout
+
+## Optimization
+- [ ] CSS-like rule matching
+- [ ] Full text shaping
+- [ ] Flexbox
+- [ ] Allocations
+
+## More Widgets
 - [ ] Stepper
 - [ ] Per-id persistent state (open/closed, scroll offsets, sizes)
 - [ ] Focus and Selection
 - [ ] Focus ring and Tab navigation
-- [x] Window
-- [ ] Tab bar
-- [ ] Docking, with programmatic layout
 - [ ] Settings persistence (window and dock layout)
 - [ ] Tooltips
 - [ ] Float, Int, Vector, Matrix input
@@ -109,7 +117,7 @@
 - [ ] Cursor property
 - [x] Click-through
 
-## More widgets
+## Even More widgets
 - [ ] Custom drawing: lines, rects, quads and images inside a box
 - [ ] Background and foreground draw layers
 - [ ] Gizmos

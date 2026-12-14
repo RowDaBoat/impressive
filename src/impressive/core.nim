@@ -65,6 +65,7 @@ type
   Mouse = object
     position: Vec2
     scroll: Vec2
+    shift: bool
     buttons: array[MouseButton, ButtonState]
 
   Id* = Hash
@@ -178,15 +179,14 @@ type
     tabs: TabsFrame
 
   DockDrop = object
-    dragging: bool
-    hovering: bool
     found: bool
+    moving: bool
+    insertion: bool
+    root: bool
     key: string
     path: seq[int]
     edge: DockEdge
-    root: bool
-    leafPosition: Vec2
-    leafSize: Vec2
+    index: int
     position: Vec2
     size: Vec2
 
@@ -197,6 +197,7 @@ type
     target: DockDrop
     dropped: DockDrop
     undocked: seq[string]
+    ghost: string
 
   TextEdit = object
     caret: int
@@ -242,6 +243,7 @@ type
     focusId: Id
     focusSeen: bool
     textEdit: TextEdit
+    floatLatch: bool
     currentBounds: Table[Id, Bounds]
     previousOrder: seq[Id]
     currentOrder: seq[Id]
@@ -892,6 +894,9 @@ proc beginInput(mouse: var Mouse) =
 
 
 proc apply(mouse: var Mouse; event: Event) =
+  if event.kind != character:
+    mouse.shift = shift in event.modifiers
+
   case event.kind
   of mouseMove:
     mouse.position = event.position

@@ -19,9 +19,9 @@ privateAccess(Bounds)
 
 const
   dockBasis = 1'f32
-  dockMarker = 24'f32
-  dockMarkerGap = 4'f32
-  dockRootInset = 8'f32
+  dockEdgeBand = 24'f32
+  dockInsertWidth = 4'f32
+  dockGhostOffset = vec2(14, 10)
   dockRootShare = 0.3'f32
   dockUndockReach = 8'f32
   dockDragSlop = 4'f32
@@ -294,6 +294,11 @@ proc openNode(ui: var Ui; frame: var DockFrame; node: var DockNode; path: seq[in
 
 
 proc openDockSpace*(ui: var Ui; site: Id; layout: var DockLayout; class: openArray[Class]; style: openArray[Property]) =
+  let left = ui.mouse.buttons[MouseButton.left]
+
+  if not ui.mouse.shift or not (left.down or left.released):
+    ui.floatLatch = false
+
   var frame = DockFrame()
   frame.root = ui.boxAt(site, "", withClass(dockSpaceClass, class), style)
   frame.id = frame.root.id
@@ -327,32 +332,6 @@ proc leftStrip(ui: Ui; leaf: DockLeaf): bool =
   point.x < low.x or point.y < low.y or point.x > high.x or point.y > high.y
 
 
-proc dockTab(ui: var Ui; index: int; key, title: string): DockedTab =
-  var frame = ui.dockFrames.pop()
-  var leaf = frame.leaves[index]
-  let id = tabId(frame.id, key)
-  ui.stack.add leaf.tabs.strip
-  var handle = ui.tabButton(leaf.tabs, id, title, false, true, [dockTabClass])
-  ui.stack.setLen(ui.stack.len - 1)
-  leaf.tabs.track(handle)
-  result.closed = handle.closed
-
-  if handle.closed:
-    leaf.tabs.dropTab(id)
-
-  if handle.held and ui.leftStrip(leaf):
-    result.undocked = true
-    result.grab = ui.mouse.position - ui.previousBounds.getOrDefault(id).position
-    result.size = ui.previousBounds.getOrDefault(leaf.box).size
-    leaf.tabs.dragged = 0
-    frame.undocked.add key
-
-  leaf.tabs.showTab(handle)
-  result.shown = handle.checked and not result.closed and not result.undocked
-  frame.leaves[index] = leaf
-  ui.dockFrames.add frame
-
-
 proc openDockPanel(ui: var Ui; index: int; scope: Id) =
   ui.stack.add ui.dockFrames[^1].leaves[index].tabs.plainBody.node
   ui.scopes.add scope
@@ -367,31 +346,6 @@ proc inside(point, position, size: Vec2): bool =
   point.x >= position.x and point.y >= position.y and point.x < position.x + size.x and point.y < position.y + size.y
 
 
-proc leafMarker(center: Vec2; edge: DockEdge): Vec2 =
-  let step = dockMarker + dockMarkerGap
-  let corner = center - vec2(dockMarker, dockMarker) / 2
-
-  case edge
-  of centerDrop: corner
-  of leftDrop: corner - vec2(step, 0)
-  of rightDrop: corner + vec2(step, 0)
-  of topDrop: corner - vec2(0, step)
-  of bottomDrop: corner + vec2(0, step)
-
-
-proc rootMarker(bounds: Bounds; edge: DockEdge): Vec2 =
-  let center = bounds.position + bounds.size / 2 - vec2(dockMarker, dockMarker) / 2
-  let low = bounds.position + vec2(dockRootInset, dockRootInset)
-  let high = bounds.position + bounds.size - vec2(dockRootInset, dockRootInset) - vec2(dockMarker, dockMarker)
-
-  case edge
-  of centerDrop: center
-  of leftDrop: vec2(low.x, center.y)
-  of rightDrop: vec2(high.x, center.y)
-  of topDrop: vec2(center.x, low.y)
-  of bottomDrop: vec2(center.x, high.y)
-
-
 proc preview(position, size: Vec2; edge: DockEdge; share: float32): tuple[position, size: Vec2] =
   case edge
   of centerDrop: (position, size)
@@ -401,51 +355,134 @@ proc preview(position, size: Vec2; edge: DockEdge; share: float32): tuple[positi
   of bottomDrop: (position + vec2(0, size.y * (1 - share)), vec2(size.x, size.y * share))
 
 
-proc hoveredLeaf(ui: Ui; frame: DockFrame; drop: var DockDrop) =
-  for leaf in frame.leaves:
-    let bounds = ui.previousBounds.getOrDefault(leaf.box)
+proc borderDistance(point: Vec2; bounds: Bounds; edge: DockEdge): float32 =
+  case edge
+  of leftDrop: point.x - bounds.position.x
+  of topDrop: point.y - bounds.position.y
+  of rightDrop: bounds.position.x + bounds.size.x - point.x
+  of bottomDrop: bounds.position.y + bounds.size.y - point.y
+  of centerDrop: Inf
 
-    if ui.mouse.position.inside(bounds.position, bounds.size):
-      drop.hovering = true
-      drop.path = leaf.path
-      drop.leafPosition = bounds.position
-      drop.leafSize = bounds.size
-      return
+
+proc halfEdge(point: Vec2; bounds: Bounds): DockEdge =
+  let offset = (point - bounds.position) / bounds.size - vec2(0.5, 0.5)
+
+  if abs(offset.x) > abs(offset.y):
+    return if offset.x < 0: leftDrop else: rightDrop
+
+  if offset.y < 0: topDrop else: bottomDrop
 
 
 proc rootDrop(ui: Ui; frame: DockFrame; drop: var DockDrop) =
   let bounds = ui.previousBounds.getOrDefault(frame.root.id)
+  let point = ui.mouse.position
+
+  if not point.inside(bounds.position, bounds.size):
+    return
+
+  var nearest = dockEdgeBand
 
   for edge in leftDrop .. bottomDrop:
-    if ui.mouse.position.inside(bounds.rootMarker(edge), vec2(dockMarker, dockMarker)):
+    let distance = point.borderDistance(bounds, edge)
+
+    if distance < nearest:
+      nearest = distance
       drop.found = true
       drop.root = true
       drop.edge = edge
-      (drop.position, drop.size) = preview(bounds.position, bounds.size, edge, dockRootShare)
-      return
+
+  if drop.found:
+    (drop.position, drop.size) = preview(bounds.position, bounds.size, drop.edge, dockRootShare)
 
 
-proc leafDrop(ui: Ui; drop: var DockDrop) =
-  if not drop.hovering:
+proc shownTabs(ui: Ui; leaf: DockLeaf): seq[tuple[index: int; bounds: Bounds]] =
+  for index, id in leaf.ids:
+    let bounds = ui.previousBounds.getOrDefault(id)
+
+    if bounds.size.x > 0:
+      result.add (index, bounds)
+
+
+proc insertion(ui: Ui; leaf: DockLeaf; tabs: seq[tuple[index: int; bounds: Bounds]]; strip: Bounds; drop: var DockDrop) =
+  let gap = ui.nodes[leaf.tabs.strip].style.gap
+  let last = tabs[^1].bounds
+  var x = last.position.x + last.size.x + gap / 2
+  drop.index = leaf.keys.len
+
+  for tab in tabs:
+    if ui.mouse.position.x < tab.bounds.position.x + tab.bounds.size.x / 2:
+      drop.index = tab.index
+      x = tab.bounds.position.x - gap / 2
+      break
+
+  drop.found = true
+  drop.insertion = true
+  drop.edge = centerDrop
+  drop.position = vec2(x - dockInsertWidth / 2, strip.position.y)
+  drop.size = vec2(dockInsertWidth, strip.size.y)
+
+
+proc leafUnder(ui: Ui; frame: DockFrame): int =
+  for index, leaf in frame.leaves:
+    let bounds = ui.previousBounds.getOrDefault(leaf.box)
+
+    if ui.mouse.position.inside(bounds.position, bounds.size):
+      return index
+
+  -1
+
+
+proc overTabs(ui: Ui; tabs: seq[tuple[index: int; bounds: Bounds]]; strip: Bounds): bool =
+  if tabs.len == 0:
+    return false
+
+  let point = ui.mouse.position
+  let last = tabs[^1].bounds
+  point.y >= strip.position.y and point.y < strip.position.y + strip.size.y and point.x < last.position.x + last.size.x + dockEdgeBand
+
+
+proc leafDrop(ui: Ui; leaf: DockLeaf; own: bool; tabs: seq[tuple[index: int; bounds: Bounds]]; drop: var DockDrop) =
+  let bounds = ui.previousBounds.getOrDefault(leaf.box)
+  drop.path = leaf.path
+
+  if tabs.len == 0:
+    drop.found = true
+    drop.edge = centerDrop
+    drop.index = leaf.keys.len
+    (drop.position, drop.size) = (bounds.position, bounds.size)
     return
 
-  let center = drop.leafPosition + drop.leafSize / 2
+  if own and leaf.keys.len <= 1:
+    return
 
-  for edge in DockEdge:
-    if ui.mouse.position.inside(center.leafMarker(edge), vec2(dockMarker, dockMarker)):
-      drop.found = true
-      drop.edge = edge
-      (drop.position, drop.size) = preview(drop.leafPosition, drop.leafSize, edge, 0.5)
+  drop.found = true
+  drop.edge = ui.mouse.position.halfEdge(bounds)
+  (drop.position, drop.size) = preview(bounds.position, bounds.size, drop.edge, 0.5)
+
+
+proc dropAt(ui: Ui; frame: DockFrame; key: string; source: int): DockDrop =
+  result = DockDrop(key: key, moving: source >= 0)
+  let index = ui.leafUnder(frame)
+  var tabs: seq[tuple[index: int; bounds: Bounds]]
+
+  if index >= 0:
+    let leaf = frame.leaves[index]
+    tabs = ui.shownTabs(leaf)
+    let strip = ui.previousBounds.getOrDefault(ui.nodes[leaf.tabs.strip].id)
+
+    if ui.overTabs(tabs, strip):
+      if index != source:
+        result.path = leaf.path
+        ui.insertion(leaf, tabs, strip, result)
+
       return
 
-
-proc dropAt(ui: Ui; frame: DockFrame; key: string): DockDrop =
-  result = DockDrop(dragging: true, key: key)
-  ui.hoveredLeaf(frame, result)
   ui.rootDrop(frame, result)
 
-  if not result.found:
-    ui.leafDrop(result)
+  if result.found or index < 0:
+    return
+
+  ui.leafDrop(frame.leaves[index], index == source, tabs, result)
 
 
 proc moved(ui: Ui): bool =
@@ -453,16 +490,24 @@ proc moved(ui: Ui): bool =
   length(ui.mouse.position - button.pressPosition) > dockDragSlop
 
 
+proc shifted(ui: Ui): bool =
+  ui.mouse.shift and not ui.floatLatch
+
+
+proc released(ui: Ui; id: Id): bool =
+  ui.activeIds[MouseButton.left] == id and ui.mouse.buttons[MouseButton.left].released
+
+
 proc dragOverDock(ui: var Ui; key: string; title: Handle) =
-  if ui.dockFrames.len == 0 or not ui.moved:
+  if ui.dockFrames.len == 0 or not ui.shifted or not ui.moved:
     return
 
-  let released = ui.activeIds[MouseButton.left] == title.id and ui.mouse.buttons[MouseButton.left].released
+  let released = ui.released(title.id)
 
   if not title.held and not released:
     return
 
-  let drop = ui.dropAt(ui.dockFrames[^1], key)
+  let drop = ui.dropAt(ui.dockFrames[^1], key, -1)
 
   if title.held:
     ui.dockFrames[^1].target = drop
@@ -471,39 +516,80 @@ proc dragOverDock(ui: var Ui; key: string; title: Handle) =
     ui.dockFrames[^1].dropped = drop
 
 
-proc dockOverlay(ui: var Ui; frame: DockFrame; site: Hash; class: Class; position, size: Vec2; checked: bool) =
+proc dockTab(ui: var Ui; index: int; key, title: string): DockedTab =
+  var frame = ui.dockFrames.pop()
+  var leaf = frame.leaves[index]
+  let id = tabId(frame.id, key)
+  ui.stack.add leaf.tabs.strip
+  var handle = ui.tabButton(leaf.tabs, id, title, false, true, [dockTabClass])
+  ui.stack.setLen(ui.stack.len - 1)
+  leaf.tabs.track(handle)
+  result.closed = handle.closed
+
+  if handle.closed:
+    leaf.tabs.dropTab(id)
+
+  let outside = ui.leftStrip(leaf)
+
+  if handle.held and outside and ui.shifted:
+    result.undocked = true
+    let tab = ui.previousBounds.getOrDefault(id)
+    let offset = ui.mouse.position - tab.position
+    result.grab = vec2(clamp(offset.x, 0, tab.size.x), clamp(offset.y, 0, tab.size.y))
+    result.size = ui.previousBounds.getOrDefault(leaf.box).size
+    leaf.tabs.dragged = 0
+    frame.undocked.add key
+    ui.floatLatch = true
+  elif outside and (handle.held or ui.released(id)):
+    leaf.tabs.dragged = 0
+    let drop = ui.dropAt(frame, key, index)
+
+    if handle.held:
+      frame.target = drop
+    elif drop.found:
+      frame.dropped = drop
+
+  if handle.held and ui.moved and not result.undocked:
+    frame.ghost = title
+
+  leaf.tabs.showTab(handle)
+  result.shown = handle.checked and not result.closed and not result.undocked
+  frame.leaves[index] = leaf
+  ui.dockFrames.add frame
+
+
+proc dockOverlay(ui: var Ui; frame: DockFrame; class: Class; position, size: Vec2) =
   let root = ui.previousBounds.getOrDefault(frame.root.id).position
-  var handle = Handle(id: hash((frame.id, site)), checked: checked)
+  var handle = Handle(id: hash((frame.id, hash("preview"))))
   let computed = ui.computeStyle(handle, [class], [], [width(size.x), height(size.y)], {})
   handle.node = ui.openFloating(handle, [class], computed)
   ui.nodes[handle.node].placement = placement(frame.root.anchor(vec2(0, 0), position - root), vec2(0, 0))
   ui.closeBox(handle)
 
 
+proc showGhost(ui: var Ui; frame: DockFrame) =
+  if frame.ghost.len == 0:
+    return
+
+  let root = ui.previousBounds.getOrDefault(frame.root.id).position
+  let class = [tabClass, dockTabClass, dockGhostClass]
+  var handle = Handle(id: hash((frame.id, hash("ghost"))), checked: true)
+  let computed = ui.computeStyle(handle, class, [], [], {})
+  handle.node = ui.openFloating(handle, class, computed)
+  ui.nodes[handle.node].placement = placement(frame.root.anchor(vec2(0, 0), ui.mouse.position + dockGhostOffset - root), vec2(0, 0))
+  ui.tabLabel(frame.ghost, true)
+  ui.closeBox(handle)
+
+
 proc showTargets(ui: var Ui; frame: DockFrame) =
+  ui.showGhost(frame)
   let drop = frame.target
 
-  if not drop.dragging:
+  if not drop.found:
     return
 
-  if drop.found:
-    ui.dockOverlay(frame, hash("preview"), dockTargetClass, drop.position, drop.size, false)
-
-  let bounds = ui.previousBounds.getOrDefault(frame.root.id)
-  let size = vec2(dockMarker, dockMarker)
-
-  for edge in leftDrop .. bottomDrop:
-    let hovered = drop.found and drop.root and drop.edge == edge
-    ui.dockOverlay(frame, hash(("root", edge)), dockMarkerClass, bounds.rootMarker(edge), size, hovered)
-
-  if not drop.hovering:
-    return
-
-  let center = drop.leafPosition + drop.leafSize / 2
-
-  for edge in DockEdge:
-    let hovered = drop.found and not drop.root and drop.edge == edge
-    ui.dockOverlay(frame, hash(("leaf", edge)), dockMarkerClass, center.leafMarker(edge), size, hovered)
+  let class = if drop.insertion: dockMarkerClass else: dockTargetClass
+  ui.dockOverlay(frame, class, drop.position, drop.size)
 
 
 proc settle(ui: var Ui; leaf: var DockLeaf; layout: var DockLayout) =
@@ -527,7 +613,7 @@ proc settle(ui: var Ui; leaf: var DockLeaf; layout: var DockLayout) =
     node.active = leaf.keys[leaf.ids.find(active)]
 
 
-proc insert(node: var DockNode; key: string; edge: DockEdge; share, extent: float32) =
+proc insert(node: var DockNode; key: string; edge: DockEdge; index: int; share, extent: float32) =
   let fresh = DockNode(kind: dockTabsKind, tabs: @[key], active: key)
 
   if node.kind == dockTabsKind and node.tabs.len == 0 and not node.central:
@@ -535,7 +621,7 @@ proc insert(node: var DockNode; key: string; edge: DockEdge; share, extent: floa
     return
 
   if edge == centerDrop and node.kind == dockTabsKind:
-    node.tabs.add key
+    node.tabs.insert(key, clamp(index, 0, node.tabs.len))
     node.active = key
     return
 
@@ -555,10 +641,10 @@ proc dock(layout: var DockLayout; drop: DockDrop) =
   let extent = drop.size.along(orientation)
 
   if drop.root:
-    layout.root.insert(drop.key, drop.edge, dockRootShare, extent)
+    layout.root.insert(drop.key, drop.edge, 0, dockRootShare, extent)
     return
 
-  layout.root.nodeAt(drop.path).insert(drop.key, drop.edge, 0.5, extent)
+  layout.root.nodeAt(drop.path).insert(drop.key, drop.edge, drop.index, 0.5, extent)
 
 
 proc remove(node: var DockNode; key: string) =
@@ -609,6 +695,9 @@ proc closeDockSpace*(ui: var Ui; layout: var DockLayout): Handle {.discardable.}
   ui.showTargets(frame)
 
   if frame.dropped.found:
+    if frame.dropped.moving:
+      layout.root.remove(frame.dropped.key)
+
     layout.dock(frame.dropped)
 
   for key in frame.undocked:

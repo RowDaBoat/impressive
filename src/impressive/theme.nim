@@ -125,6 +125,7 @@ let builtinRules = [
   rule(dockLeafClass > tabPanelClass, [direction Direction.column, align Align.stretch]),
   rule(dockTargetClass, [clickThrough true, layer 1]),
   rule(dockMarkerClass, [clickThrough true, layer 1]),
+  rule(dockGhostClass, [clickThrough true, layer 1]),
   rule(textInputClass, [align Align.center, overflow Overflow.hidden]),
   rule(textInputClass > widgetTextClass, [clickThrough true]),
   rule(widgetSelectionClass, [overlap true, clickThrough true, background color(1, 1, 1, 0.3)]),

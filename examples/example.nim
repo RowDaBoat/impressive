@@ -837,13 +837,13 @@ let theme = newTheme([
     ]
   ]),
   rule(dockMarkerClass, [
-    radius 4,
+    radius 2,
+    background accentColor
+  ]),
+  rule(dockGhostClass, [
+    radius 8,
     border 1,
-    borderColor accentColor,
-    background color(0.30, 0.60, 1.00, 0.35),
-    checked [
-      background accentColor
-    ]
+    borderColor accentColor
   ]),
   rule(dockTargetClass, [
     radius 8,
@@ -2057,7 +2057,7 @@ proc dockingDemo(ui: var Ui; docking: var Docking) =
   ui.box([card], [alignSelf Align.stretch]):
     ui.text("Docking", [cardTitle])
     ui.dockingToggles(docking)
-    ui.text("drag tabs out to float them, drop a title on a marker to dock it, drag the gaps to resize", [caption])
+    ui.text("drag a tab onto a half, an edge or a tab bar to move it, shift-drag a tab to float it, shift-drag a title to dock it", [caption])
 
     ui.dockSpace(docking.layout):
       ui.dockedWindows(docking)
@@ -2164,7 +2164,7 @@ while not window.windowShouldClose():
   glClear(GL_COLOR_BUFFER_BIT)
   renderer.draw(drawList, window.framebufferSize)
   window.swapBuffers()
-  pollEvents()
+  waitEventsTimeout(0.001)
 
 window.destroyWindow()
 terminate()
