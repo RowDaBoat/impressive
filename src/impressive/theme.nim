@@ -189,12 +189,14 @@ proc compute*(
 ): ComputedStyle =
   result = ComputedStyle()
   let states = statesOf(hovered, pressed, disabled, checked, front, focused)
-  for rule in builtinRules:
+  for index in 0 ..< builtinRules.len:
+    let rule {.cursor.} = builtinRules[index]
     if rule.selector.matches(classes, parentClasses, states, parentStates):
       result.apply(rule.properties)
   if not theme.isNil:
     var entries: seq[Entry]
-    for index, rule in theme.rules:
+    for index in 0 ..< theme.rules.len:
+      let rule {.cursor.} = theme.rules[index]
       if not rule.selector.matches(classes, parentClasses, states, parentStates):
         continue
       let specificity = rule.selector.specificity
@@ -213,7 +215,7 @@ proc compute*(
         entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: PropertyKind.focus)
     entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
     for entry in entries:
-      let properties = theme.rules[entry.rule].properties
+      let properties {.cursor.} = theme.rules[entry.rule].properties
       if entry.base:
         result.apply(properties)
       else:
