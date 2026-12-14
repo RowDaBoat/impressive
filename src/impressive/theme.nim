@@ -1,5 +1,4 @@
 import std/algorithm
-import std/sequtils
 import std/tables
 import chroma
 import style
@@ -19,10 +18,12 @@ type
   RuleIndex = object
     byClass: Table[Class, seq[int]]
     states: seq[set[PropertyKind]]
+    found: seq[int]
 
   Theme* = ref object
     rules: seq[Rule]
     index: RuleIndex
+    entries: seq[Entry]
 
   Entry = object
     specificity: int
@@ -153,7 +154,7 @@ let builtinRules = [
   rule(widgetCaretClass, [overlap true, clickThrough true, width 1, background color(1, 1, 1, 1)]),
 ]
 
-let builtinIndex = indexOf(builtinRules)
+var builtinIndex = indexOf(builtinRules)
 
 const stateOrder = [PropertyKind.hover, PropertyKind.active, PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.focus]
 
@@ -195,13 +196,26 @@ proc statesOf(hovered, pressed, disabled, checked, front, focused: bool): set[Pr
   if focused:
     result.incl PropertyKind.focus
 
-proc candidates(index: RuleIndex; classes: openArray[Class]): seq[int] =
+proc dropDuplicates(values: var seq[int]) =
+  var kept = 0
+
+  for position in 0 ..< values.len:
+    if kept == 0 or values[kept - 1] != values[position]:
+      values[kept] = values[position]
+      inc kept
+
+  values.setLen(kept)
+
+
+proc gather(index: var RuleIndex; classes: openArray[Class]) =
+  index.found.setLen(0)
+
   for class in classes:
     index.byClass.withValue(class, rules):
-      result.add rules
+      index.found.add rules[]
 
-  result.sort()
-  result = result.deduplicate(isSorted = true)
+  index.found.sort()
+  index.found.dropDuplicates()
 
 
 proc addEntries(entries: var seq[Entry]; theme: Theme; index: int; states: set[PropertyKind]) =
@@ -226,16 +240,18 @@ proc compute*(
 ): ComputedStyle =
   result = ComputedStyle()
   let states = statesOf(hovered, pressed, disabled, checked, front, focused)
-  for index in builtinIndex.candidates(classes):
+  builtinIndex.gather(classes)
+  for index in builtinIndex.found:
     if builtinRules[index].selector.matches(classes, parentClasses, states, parentStates):
       result.apply(builtinRules[index].properties)
   if not theme.isNil:
-    var entries: seq[Entry]
-    for index in theme.index.candidates(classes):
+    theme.index.gather(classes)
+    theme.entries.setLen(0)
+    for index in theme.index.found:
       if theme.rules[index].selector.matches(classes, parentClasses, states, parentStates):
-        entries.addEntries(theme, index, states)
-    entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
-    for entry in entries:
+        theme.entries.addEntries(theme, index, states)
+    theme.entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
+    for entry in theme.entries:
       let properties {.cursor.} = theme.rules[entry.rule].properties
       if entry.base:
         result.apply(properties)

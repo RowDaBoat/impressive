@@ -69,10 +69,14 @@
 - [x] Docking, with programmatic layout
 
 ## Optimization
-- [ ] CSS-like rule matching
-- [ ] Full text shaping
-- [ ] Flexbox
+- [x] CSS-like rule matching
+  - Rules are read in place and indexed by their first selector class, with per-rule state sets.
+- [x] Full text shaping
+  - Shapes are cached by font, size, language and text, and carry their glyphs and kerning for drawing; resolved glyphs are cached per font and size.
+- [x] Text drawing
+  - Glyph quads go through a draw list fast path.
 - [ ] Allocations
+  - Nodes are read in place, shape buffers are sized up front, and style lookups reuse their candidate and entry buffers; per-frame tables remain.
 
 ## More Widgets
 - [ ] Stepper
