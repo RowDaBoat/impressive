@@ -41,12 +41,16 @@ type
     tint*: Color = color(1, 1, 1, 1)
     fill*: Fill = Fill.stretch
 
+  Gradient* = object
+    direction*: Direction
+    colors*: seq[Color]
+
   PropertyKind* {.pure.} = enum
-    background, backgroundImage, width, height, radius, textColor, font, fontSize,
+    background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
     minWidth, maxWidth, minHeight, maxHeight,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable, clickThrough, selectable, overlap, resizable, reorderable, scroll, language,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable, clickThrough, selectable, overlap, resizable, movable, modal, reorderable, scroll, language,
     hover, active, focus, disabled, checked, front
 
   Property* = object
@@ -75,8 +79,10 @@ type
       fit*: Fit
     of PropertyKind.backgroundImage:
       backgroundImage*: BackgroundImage
+    of PropertyKind.gradient:
+      gradient*: Gradient
     of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough, PropertyKind.selectable, PropertyKind.overlap,
-       PropertyKind.resizable, PropertyKind.reorderable, PropertyKind.scroll:
+       PropertyKind.resizable, PropertyKind.movable, PropertyKind.modal, PropertyKind.reorderable, PropertyKind.scroll:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.layer:
       count*: int
@@ -90,6 +96,7 @@ type
   ComputedStyle* = object
     background*: Color = color(0, 0, 0, 0)
     backgroundImage*: BackgroundImage
+    gradient*: Gradient
     width*, height*: float32
     minWidth*, maxWidth*, minHeight*, maxHeight*: float32
     radius*: Radii
@@ -121,6 +128,8 @@ type
     selectable*: bool
     overlap*: bool
     resizable*: bool = true
+    movable*: bool = true
+    modal*: bool
     reorderable*: bool
     scrolls*: bool = true
     language*: string
@@ -187,6 +196,27 @@ const
   widgetPlaceholderClass* = class("widgetPlaceholder")
   widgetSelectionClass* = class("widgetSelection")
   widgetCaretClass* = class("widgetCaret")
+  dropdownClass* = class("dropdown")
+  dropdownLabelClass* = class("dropdownLabel")
+  dropdownArrowClass* = class("dropdownArrow")
+  dropdownListClass* = class("dropdownList")
+  dropdownOptionClass* = class("dropdownOption")
+  tooltipClass* = class("tooltip")
+  tooltipLabelClass* = class("tooltipLabel")
+  modalClass* = class("modal")
+  modalBackdropClass* = class("modalBackdrop")
+  popupClass* = class("popup")
+  colorButtonClass* = class("colorButton")
+  colorSwatchClass* = class("colorSwatch")
+  colorPickerClass* = class("colorPicker")
+  colorFieldClass* = class("colorField")
+  colorHueClass* = class("colorHue")
+  colorAlphaClass* = class("colorAlpha")
+  colorHandleClass* = class("colorHandle")
+  colorHexClass* = class("colorHex")
+  colorChannelClass* = class("colorChannel")
+  colorChannelBarClass* = class("colorChannelBar")
+  colorChannelValueClass* = class("colorChannelValue")
 
 proc sides(top, right, bottom, left: float32): Sides =
   Sides(top: top, right: right, bottom: bottom, left: left)
@@ -205,6 +235,9 @@ proc slices*(top, right, bottom, left: float32): Sides =
 
 proc backgroundImage*(image: Image; slices: Sides; tint = color(1, 1, 1, 1); fill = Fill.stretch): Property =
   Property(kind: PropertyKind.backgroundImage, backgroundImage: BackgroundImage(image: image.id, slices: slices, tint: tint, fill: fill))
+
+proc gradient*(direction: Direction; colors: openArray[Color]): Property =
+  Property(kind: PropertyKind.gradient, gradient: Gradient(direction: direction, colors: @colors))
 
 proc textColor*(color: Color): Property =
   Property(kind: PropertyKind.textColor, value: color)
@@ -350,6 +383,12 @@ proc front*(properties: openArray[Property]): Property =
 proc resizable*(enabled: bool): Property =
   Property(kind: PropertyKind.resizable, enabled: enabled)
 
+proc movable*(enabled: bool): Property =
+  Property(kind: PropertyKind.movable, enabled: enabled)
+
+proc modal*(enabled: bool): Property =
+  Property(kind: PropertyKind.modal, enabled: enabled)
+
 proc reorderable*(enabled: bool): Property =
   Property(kind: PropertyKind.reorderable, enabled: enabled)
 
@@ -384,6 +423,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.overflow: computed.overflow = property.overflow
     of PropertyKind.fit: computed.fit = property.fit
     of PropertyKind.backgroundImage: computed.backgroundImage = property.backgroundImage
+    of PropertyKind.gradient: computed.gradient = property.gradient
     of PropertyKind.wrap: computed.wrap = property.enabled
     of PropertyKind.maxLines: computed.maxLines = property.count
     of PropertyKind.ellipsis: computed.ellipsis = property.enabled
@@ -397,6 +437,8 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.selectable: computed.selectable = property.enabled
     of PropertyKind.overlap: computed.overlap = property.enabled
     of PropertyKind.resizable: computed.resizable = property.enabled
+    of PropertyKind.movable: computed.movable = property.enabled
+    of PropertyKind.modal: computed.modal = property.enabled
     of PropertyKind.reorderable: computed.reorderable = property.enabled
     of PropertyKind.scroll: computed.scrolls = property.enabled
     of PropertyKind.language: computed.language = property.name

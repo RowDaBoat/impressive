@@ -12,6 +12,10 @@ import impressive/widgets/tabbars
 import impressive/widgets/dock
 import impressive/widgets/textinputs
 import impressive/widgets/textareas
+import impressive/widgets/dropdowns
+import impressive/widgets/tooltips
+import impressive/widgets/popups
+import impressive/widgets/colorpickers
 
 export core
 export labels
@@ -27,3 +31,7 @@ export tabbars
 export dock
 export textinputs
 export textareas
+export dropdowns
+export tooltips
+export popups
+export colorpickers

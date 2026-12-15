@@ -30,7 +30,7 @@
 - [x] Disabled state for a whole subtree
 - [x] Text Input
 
-## Input
+## Input Widgets
 - [x] Interaction states per mouse button: hovered, pressed, held, clicked, mouse down and up, scroll
 - [x] Mouse wheel
 - [x] Right and middle mouse buttons
@@ -70,39 +70,37 @@
 
 ## Optimization
 - [x] CSS-like rule matching
-  - Rules are read in place and indexed by their first selector class, with per-rule state sets.
 - [x] Full text shaping
-  - Shapes are cached by font, size, language and text, and carry their glyphs and kerning for drawing; resolved glyphs are cached per font and size.
 - [x] Text drawing
-  - Glyph quads go through a draw list fast path.
-- [ ] Allocations
-  - Nodes are read in place, shape buffers are sized up front, and style lookups reuse their candidate and entry buffers; per-frame tables remain.
+- [x] Allocations
 
 ## More Widgets
-- [ ] Stepper
-- [ ] Per-id persistent state (open/closed, scroll offsets, sizes)
+- [x] Combo / dropdown
+- [x] Tooltips
+- [x] Popups and modals
+- [x] Color Picker
+  - Add RGB and RGBA vector fields once Arkl1te's vector input lands.
+- [ ] Settings persistence (window and dock layout)
+- [ ] Collapsing headers
+- [ ] Menu bar, menus, submenus, menu items (check, radio, shortcut)
+- [ ] Separators (plain and with text)
+- [ ] Context menus
 - [ ] Focus and Selection
 - [ ] Focus ring and Tab navigation
-- [ ] Settings persistence (window and dock layout)
-- [ ] Tooltips
-- [ ] Float, Int, Vector, Matrix input
-- [ ] Drag-to-scrub numeric input (scalar, 2, 3, 4 components)
-- [ ] Number field with math expressions
+- [ ] Selectable list items
+- [ ] Hyperlink
+
+## More Input Widgets
 - [x] Multi-line text area
 - [x] Text field word selection (double click, word drag)
 - [x] Text field undo and redo
 - [x] Text field drag to move the selection
 - [x] Selectable labels: `selectable` style property, with copy
 - [ ] Text field chips
-- [ ] Color Picker
-- [ ] Menu bar, menus, submenus, menu items (check, radio, shortcut)
-- [ ] Context menus
-- [ ] Popups and modals
-- [ ] Combo / dropdown
-- [ ] Selectable list items
-- [ ] Collapsing headers
-- [ ] Separators (plain and with text)
-- [ ] Hyperlink
+- [ ] Stepper
+- [ ] Float, Int, Vector, Matrix input
+- [ ] Drag-to-scrub numeric input (scalar, 2, 3, 4 components)
+- [ ] Number field with math expressions
 
 ## More style
 - [ ] Tinted icons

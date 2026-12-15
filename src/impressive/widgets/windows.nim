@@ -64,13 +64,25 @@ proc bringToFront(ui: Ui; state: var WindowState; frame: Id) =
   state.order = ui.topOrder + 1
 
 
-proc openWindowFrame(ui: var Ui; id: Id; state: WindowState): Handle =
+proc openWindowFrame(ui: var Ui; id: Id; state: WindowState; modal: bool): Handle =
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
-  let computed = ui.computeStyle(result, [windowFrameClass], [], [padding(windowGrip)], {})
+  let frameStyle = if modal: @[padding(windowGrip), layer(2)] else: @[padding(windowGrip)]
+  let computed = ui.computeStyle(result, [windowFrameClass], [], frameStyle, {})
   result.node = ui.openFloating(result, [windowFrameClass], computed)
   ui.nodes[result.node].window = true
+  ui.nodes[result.node].modal = modal
   ui.nodes[result.node].order = state.order
+
+
+proc probeStyle(ui: var Ui; id: Id; class: openArray[Class]; style: openArray[Property]): ComputedStyle =
+  var handle = ui.interact(id, false)
+  ui.computeStyle(handle, class, [windowFrameClass], style, {})
+
+
+proc backdrop(ui: var Ui; frame: Id) =
+  let cover = ui.overlayAt(hash((frame, hash("backdrop"))), at(vec2(0, 0)), [modalBackdropClass], [width(ui.size.x), height(ui.size.y)])
+  ui.closeBox(cover)
 
 
 proc sizeProperties(state: WindowState): seq[Property] =
@@ -261,10 +273,10 @@ proc windowButton(ui: var Ui; site: string; class: Class; checked = false): bool
   ui.closeBox(button)
 
 
-proc titleBar(ui: var Ui; state: var WindowState; title: string): tuple[bar: Handle, closed: bool] =
+proc titleBar(ui: var Ui; state: var WindowState; title: string; collapsible: bool): tuple[bar: Handle, closed: bool] =
   result.bar = ui.boxAt(hash("title"), "", [windowTitleClass], [])
 
-  if ui.windowButton("collapse", windowCollapseClass, state.collapsed):
+  if collapsible and ui.windowButton("collapse", windowCollapseClass, state.collapsed):
     state.collapsed = not state.collapsed
 
   let caption = ui.boxAt(hash("caption"), title, [textClass, windowCaptionClass], [])
@@ -330,17 +342,34 @@ proc openWindow*(ui: var Ui; site: Id; state: var WindowState; title: string; cl
     return
 
   let id = ui.scopedId(site)
-  let leaf = ui.dockedLeaf(title)
+  var classes = withClass(windowClass, class)
+  let modal = ui.probeStyle(windowBoxId(id), classes, style).modal
 
-  if leaf >= 0:
-    return ui.openDockedWindow(id, leaf, state, title, class, style)
+  if not modal:
+    let leaf = ui.dockedLeaf(title)
+
+    if leaf >= 0:
+      return ui.openDockedWindow(id, leaf, state, title, class, style)
 
   ui.adoptMeasured(state, id)
-  ui.bringToFront(state, id)
   result.shown = true
-  result.frame = ui.openWindowFrame(id, state)
-  let front = id == ui.frontWindow
-  result.window = ui.openBox(ui.scopedId(hash("window")), "", withClass(windowClass, class), @style & state.sizeProperties, false, front)
+  result.modal = modal
+
+  if modal:
+    classes.add modalClass
+    state.collapsed = false
+
+    if windowBoxId(id) notin ui.previousBounds:
+      ui.focusId = 0
+
+    ui.backdrop(id)
+  else:
+    ui.bringToFront(state, id)
+
+  result.frame = ui.openWindowFrame(id, state, modal)
+  let front = modal or id == ui.frontWindow
+  let fixed = if modal: @[resizable(false)] else: @[]
+  result.window = ui.openBox(ui.scopedId(hash("window")), "", classes, @style & fixed & state.sizeProperties, false, front)
   let windowStyle = ui.nodes[result.window.node].style
   ui.beginResize(state, result.frame)
 
@@ -351,10 +380,14 @@ proc openWindow*(ui: var Ui; site: Id; state: var WindowState; title: string; cl
 
   ui.applySize(result.window, state)
   ui.fitScreen(result.window)
-  let caption = ui.titleBar(state, title)
+  let caption = ui.titleBar(state, title, not modal)
   result.closed = caption.closed
-  ui.drag(state, caption.bar)
-  ui.dragOverDock(title, caption.bar)
+
+  if windowStyle.movable:
+    ui.drag(state, caption.bar)
+
+  if not modal:
+    ui.dragOverDock(title, caption.bar)
   ui.keepOnScreen(state, id)
   ui.pin(result.frame, state, windowStyle)
 
@@ -390,6 +423,10 @@ proc closeWindow*(ui: var Ui; frame: WindowFrame; state: var WindowState): Handl
 
   result = ui.closeBox(frame.frame)
   result.closed = frame.closed
+
+  if frame.modal and ui.takeEscape:
+    state.open = false
+    result.closed = true
 
 
 template window*(ui: var Ui; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =

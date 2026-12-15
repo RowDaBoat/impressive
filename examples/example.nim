@@ -124,6 +124,7 @@ const
   dashed = class("dashed")
   pill = class("pill")
   danger = class("danger")
+  secondary = class("secondary")
   viewport = class("viewport")
   item = class("item")
   paragraph = class("paragraph")
@@ -134,10 +135,9 @@ const
   large = class("large")
   picture = class("picture")
   clipFrame = class("clipFrame")
-  combo = class("combo")
   comboList = class("comboList")
+  volumePopup = class("volumePopup")
   option = class("option")
-  tip = class("tip")
   help = class("help")
   pad = class("pad")
 
@@ -395,6 +395,88 @@ let theme = newTheme([
     borderColor edgeColor,
     overflow Overflow.hidden
   ]),
+  rule(modalBackdropClass, [
+    background color(0, 0, 0, 0.5)
+  ]),
+  rule(modalClass > windowBodyClass, [
+    padding 12
+  ]),
+  rule(colorButtonClass, [
+    width 32,
+    height 24,
+    radius 4,
+    border 1,
+    borderColor edgeColor,
+    hover [
+      borderColor accentColor
+    ]
+  ]),
+  rule(colorButtonClass > colorSwatchClass, [
+    radius 4
+  ]),
+  rule(colorFieldClass, [
+    radius 4
+  ]),
+  rule(colorHueClass, [
+    radius 4
+  ]),
+  rule(colorAlphaClass, [
+    radius 4
+  ]),
+  rule(colorHandleClass, [
+    radius 6,
+    border 2,
+    borderColor white
+  ]),
+  rule(colorHueClass > colorHandleClass, [
+    width 20,
+    height 6,
+    alignSelf Align.center,
+    radius 3,
+    background white,
+    border 1,
+    borderColor mutedColor
+  ]),
+  rule(colorAlphaClass > colorHandleClass, [
+    width 20,
+    height 6,
+    alignSelf Align.center,
+    radius 3,
+    background white,
+    border 1,
+    borderColor mutedColor
+  ]),
+  rule(colorChannelBarClass, [
+    radius 4
+  ]),
+  rule(colorChannelBarClass > colorHandleClass, [
+    width 6,
+    height 20,
+    alignSelf Align.center,
+    radius 3,
+    background white,
+    border 1,
+    borderColor mutedColor
+  ]),
+  rule(colorChannelValueClass, [
+    font mono,
+    fontSize 12,
+    textColor mutedColor
+  ]),
+  rule(popupClass > colorPickerClass, [
+    padding 8,
+    radius 6,
+    background panelColor,
+    border 1,
+    borderColor edgeColor
+  ]),
+  rule(popupClass and volumePopup, [
+    padding 8,
+    radius 6,
+    background panelColor,
+    border 1,
+    borderColor edgeColor
+  ]),
   rule(comboList, [
     width 160,
     direction column,
@@ -408,11 +490,17 @@ let theme = newTheme([
       borderColor accentColor
     ]
   ]),
-  rule(tip, [
-    layer 1,
+  rule(tooltipClass, [
+    direction column,
     padding(4, 8),
+    gap 2,
     radius 4,
     background edgeColor
+  ]),
+  rule(tooltipLabelClass, [
+    font mono,
+    fontSize 13,
+    textColor white
   ]),
 
   rule(buttonClass, [
@@ -422,21 +510,56 @@ let theme = newTheme([
     fontSize 16,
     textColor white
   ]),
-  rule(buttonClass and combo, [
+  rule(dropdownClass, [
     width 160,
     padding(8, 12),
+    gap 8,
     radius 6,
-    fontSize 14,
     background panelColor,
     border 1,
     borderColor edgeColor,
     hover [
       borderColor accentColor
     ],
+    checked [
+      borderColor accentColor
+    ],
     disabled [
-      textColor mutedColor,
       background trackColor
     ]
+  ]),
+  rule(dropdownLabelClass, [
+    font sans,
+    fontSize 14,
+    textColor white
+  ]),
+  rule(disabled(dropdownClass) > dropdownLabelClass, [
+    textColor mutedColor
+  ]),
+  rule(dropdownListClass, [
+    padding 4,
+    radius 6,
+    background panelColor,
+    border 1,
+    borderColor edgeColor
+  ]),
+  rule(dropdownListClass > scrollBoxClass, [
+    width 0,
+    height 0,
+    padding 0,
+    radius 0,
+    background color(0, 0, 0, 0)
+  ]),
+  rule(dropdownOptionClass, [
+    padding(6, 10),
+    gap 8,
+    radius 4,
+    hover [
+      background accentColor
+    ]
+  ]),
+  rule(checked(dropdownOptionClass), [
+    background trackColor
   ]),
   rule(buttonClass and option, [
     padding(6, 10),
@@ -529,6 +652,13 @@ let theme = newTheme([
   ]),
   rule(checked(tabClass) > tabLabelClass, [
     textColor white
+  ]),
+  rule(buttonClass and secondary, [
+    border 2,
+    borderColor edgeColor,
+    hover [
+      background edgeColor
+    ]
   ]),
   rule(buttonClass and danger, [
     border 2,
@@ -928,7 +1058,7 @@ type
 
   Choice = object
     selected: int
-    open: bool
+    list: DropdownState
 
   Interaction = object
     downs: array[MouseButton, int]
@@ -966,8 +1096,13 @@ type
     modeOffsets: array[3, Vec2]
     standalone: float32
     quality: Quality
+    qualityList: DropdownState
     qualityChanges: int
     size: int
+    accent: Color
+    accentPicker: ColorPickerState
+    tint: Color
+    tintPicker: ColorPickerState
 
   TextInputs = object
     name: string
@@ -988,6 +1123,8 @@ type
     inspector: WindowState
     log: WindowState
     notes: WindowState
+    confirm: WindowState
+    confirmChoice: Choice
     zoom: float32
     snap: bool
     choice: Choice
@@ -1008,6 +1145,8 @@ type
 
   State = object
     clicks: int
+    volume: float32
+    volumeOpen: bool
     resets: int
     tabs: TabsState
     top: Choice
@@ -1328,24 +1467,10 @@ proc lineDemo(ui: var Ui; state: var State) =
     ui.text("wire clicked " & $state.clicks & " times", [label], [width 240])
 
 
-proc dropdown(ui: var Ui; choice: var Choice) =
-  let picker = ui.button(fruits[choice.selected], [combo])
-
-  if picker.clicked:
-    choice.open = not choice.open
-
-  if not choice.open:
-    return
-
-  let list = ui.overlay(below(picker, vec2(0, 4)), [comboList]):
+proc fruitPicker(ui: var Ui; choice: var Choice) =
+  ui.dropdown(choice.selected, choice.list, fruits[choice.selected]):
     for index, fruit in fruits:
-      ui.keyed(index):
-        if ui.button(fruit, [option]).clicked:
-          choice.selected = index
-          choice.open = false
-
-  if list.dismissed:
-    choice.open = false
+      ui.option(index, fruit)
 
 
 proc overlayDemo(ui: var Ui; state: var State) =
@@ -1353,23 +1478,34 @@ proc overlayDemo(ui: var Ui; state: var State) =
     ui.box([group], [align Align.center]):
       ui.box([clipFrame]):
         ui.keyed("top"):
-          ui.dropdown(state.top)
+          ui.fruitPicker(state.top)
 
       ui.text("inside overflow hidden", [caption])
       let helpButton = ui.button("?", [help])
 
-      if helpButton.hovered:
-        ui.overlay(rightOf(helpButton, vec2(8, 0)), [tip]):
-          ui.text("overlays draw above everything", [caption], [textColor white])
+      ui.tooltip(helpButton, rightOf(helpButton, vec2(8, 0))):
+        ui.text("overlays draw above everything", [caption], [textColor white])
+        ui.text("tooltips are overlays shown after a hover delay", [caption])
 
-    if ui.button("Clicked " & $state.clicks & " times", [primary]).clicked:
-      inc state.clicks
+    ui.box([group], [align Align.center]):
+      if ui.button("Clicked " & $state.clicks & " times", [primary]).clicked:
+        inc state.clicks
 
-    ui.box([], [height 300]): discard
+      let volume = ui.button("Volume " & $int(state.volume * 100) & "%", [primary])
+
+      if volume.clicked:
+        state.volumeOpen = not state.volumeOpen
+
+      ui.popup(state.volumeOpen, below(volume, vec2(0, 4)), [volumePopup]):
+        ui.slider(state.volume, 0, 1, orientation = vertical, style = [height 120])
+
+      ui.text("popups stay open until a press outside or Escape", [caption])
+
+    ui.box([], [height 240]): discard
 
     ui.box([group], [align Align.center]):
       ui.keyed("bottom"):
-        ui.dropdown(state.bottom)
+        ui.fruitPicker(state.bottom)
 
       ui.text("flips above near the window edge", [caption])
 
@@ -1397,7 +1533,7 @@ proc disabledDemo(ui: var Ui; state: var State) =
         state.clicks = 0
 
       ui.keyed("locked"):
-        ui.dropdown(state.lockedChoice)
+        ui.fruitPicker(state.lockedChoice)
 
     ui.box([canvas], [
       height 160,
@@ -1589,31 +1725,18 @@ proc scrollDemo(ui: var Ui; interaction: var Interaction) =
     interaction.scrolled += area.scroll.y
 
 
-proc contextMenu(ui: var Ui; area: Handle; interaction: var Interaction) =
-  if area.clicked(right):
-    interaction.menuOpen = true
-
-  if not interaction.menuOpen:
-    return
-
-  let menu = ui.overlay(below(area, vec2(0, 4)), [comboList]):
-    for item in ["Copy", "Paste", "Delete"]:
-      ui.keyed(item):
-        if ui.button(item, [option]).clicked:
-          interaction.choice = item
-          interaction.menuOpen = false
-
-  if menu.dismissed(left) or menu.dismissed(right):
-    interaction.menuOpen = false
-
-
 proc contextMenuDemo(ui: var Ui; interaction: var Interaction) =
   ui.section("Context menu"):
     let area = ui.box([pad]):
       ui.text("right click for a menu", [caption])
       ui.text("chose: " & interaction.choice, [caption])
 
-    ui.contextMenu(area, interaction)
+    ui.contextMenu(area, interaction.menuOpen, [comboList]):
+      for item in ["Copy", "Paste", "Delete"]:
+        ui.keyed(item):
+          if ui.button(item, [option]).clicked:
+            interaction.choice = item
+            interaction.menuOpen = false
 
 
 proc interactionDemo(ui: var Ui; state: var State) =
@@ -1650,19 +1773,32 @@ proc iconButtons(ui: var Ui; widgets: var Widgets) =
       gap 12,
       align Align.center
     ]):
-      if ui.iconButton(plusIcon).clicked:
+      let add = ui.iconButton(plusIcon)
+      ui.tooltip(add, "Add one")
+
+      if add.clicked:
         inc widgets.count
 
-      if ui.iconButton(playIcon).clicked:
+      let play = ui.iconButton(playIcon)
+      ui.tooltip(play, "Play or pause")
+
+      if play.clicked:
         widgets.playing = not widgets.playing
 
-      if ui.iconButton(closeIcon, [danger]).clicked:
+      let reset = ui.iconButton(closeIcon, [danger])
+      ui.tooltip(reset, "Reset the count", delay = 1.0)
+
+      if reset.clicked:
         widgets.count = 0
 
-      if ui.iconButton(plusIcon, [large]).clicked:
+      let addTen = ui.iconButton(plusIcon, [large])
+      ui.tooltip(addTen, "Add ten", rightOf(addTen, vec2(8, 0)))
+
+      if addTen.clicked:
         widgets.count += 10
 
-      ui.iconButton(closeIcon, [disabled true])
+      let locked = ui.iconButton(closeIcon, [disabled true])
+      ui.tooltip(locked, "Disabled: shown anyway")
       ui.text("count " & $widgets.count & ", " & widgets.playLabel, [caption])
 
 
@@ -1816,6 +1952,9 @@ proc qualityRadios(ui: var Ui; widgets: var Widgets) =
         if ui.radio(widgets.quality, option, $option).changed:
           inc widgets.qualityChanges
 
+    if ui.dropdown(widgets.quality, widgets.qualityList).changed:
+      inc widgets.qualityChanges
+
     ui.text($widgets.quality & ", changes " & $widgets.qualityChanges, [caption])
 
 
@@ -1897,6 +2036,20 @@ proc scrolling(ui: var Ui; widgets: var Widgets) =
     ui.standaloneScrollbar(widgets)
 
 
+proc colors(ui: var Ui; widgets: var Widgets) =
+  ui.section("Color picker"):
+    ui.box([group], [
+      gap 12,
+      align Align.center
+    ]):
+      ui.colorButton(widgets.accent, widgets.accentPicker, alpha = false)
+      ui.text("#" & widgets.accent.toHex, [caption])
+      ui.colorButton(widgets.tint, widgets.tintPicker)
+      ui.text("#" & widgets.tint.toHexAlpha, [caption])
+
+    ui.colorPicker(widgets.tint, widgets.tintPicker)
+
+
 proc widgetsDemo(ui: var Ui; state: var State) =
   ui.box([stack], [
     grow 1,
@@ -1912,6 +2065,9 @@ proc widgetsDemo(ui: var Ui; state: var State) =
       ui.radios(state.widgets)
       ui.images(state.widgets)
       ui.liveTexture()
+
+    ui.box([group]):
+      ui.colors(state.widgets)
 
 
 proc greeting(inputs: TextInputs): string =
@@ -2020,6 +2176,7 @@ proc initialWindows(): Windows =
   Windows(
     inspector: WindowState(position: vec2(90, 330), size: vec2(260, 220)),
     log: WindowState(position: vec2(800, 290), size: vec2(300, 260)),
+    confirm: WindowState(open: false),
     zoom: 1
   )
 
@@ -2034,7 +2191,23 @@ proc windowToggles(ui: var Ui; windows: var Windows) =
     ui.checkbox(windows.notes.open, "Notes")
 
     if ui.button("Reset layout", [primary]).clicked:
-      windows = initialWindows()
+      windows.confirm.open = true
+
+
+proc confirmModal(ui: var Ui; windows: var Windows) =
+  ui.window(windows.confirm, "Reset layout?", [modal true]):
+    ui.text("Every window goes back to where it started.", [caption])
+    ui.fruitPicker(windows.confirmChoice)
+
+    ui.box([], [
+      gap 8,
+      justify Justify.finish
+    ]):
+      if ui.button("Cancel", [secondary]).clicked:
+        windows.confirm.open = false
+
+      if ui.button("Reset", [danger]).clicked:
+        windows = initialWindows()
 
 
 proc inspectorWindow(ui: var Ui; windows: var Windows) =
@@ -2044,7 +2217,7 @@ proc inspectorWindow(ui: var Ui; windows: var Windows) =
     ui.checkbox(windows.snap, "Snap to grid")
 
     ui.keyed("fruit"):
-      ui.dropdown(windows.choice)
+      ui.fruitPicker(windows.choice)
 
 
 proc logWindow(ui: var Ui; windows: var Windows) =
@@ -2071,6 +2244,7 @@ proc windowsDemo(ui: var Ui; windows: var Windows) =
   ui.inspectorWindow(windows)
   ui.logWindow(windows)
   ui.notesWindow(windows)
+  ui.confirmModal(windows)
 
 
 proc initialDocking(): Docking =
@@ -2291,9 +2465,9 @@ let liveTarget = newLiveTarget()
 atlas.attach(liveView, liveTarget.texture.uint64)
 var ui = newImpressive(atlas, theme)
 ui.clipboard = window.clipboard
-var state = State(widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4), textInputs: initialTextInputs(), windows: initialWindows(), docking: initialDocking())
+var state = State(volume: 0.5, widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4, accent: color(0.30, 0.60, 1.00, 1), tint: color(1, 0.5, 0.2, 0.8)), textInputs: initialTextInputs(), windows: initialWindows(), docking: initialDocking())
 
-while not window.windowShouldClose():
+proc drawFrame() =
   renderLive(liveTarget.framebuffer, getTime())
   let drawList = ui.frame(window.events, window.size, window.scale):
     ui.showcase(state)
@@ -2304,6 +2478,16 @@ while not window.windowShouldClose():
   glClear(GL_COLOR_BUFFER_BIT)
   renderer.draw(drawList, window.framebufferSize)
   window.swapBuffers()
+
+
+proc onRefresh(window: Window) {.cdecl.} =
+  drawFrame()
+
+
+discard window.setWindowRefreshCallback(onRefresh)
+
+while not window.windowShouldClose():
+  drawFrame()
   waitEventsTimeout(0.001)
 
 window.destroyWindow()

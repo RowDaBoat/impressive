@@ -5,7 +5,7 @@ import drawlist
 
 type
   AnchorKind* = enum
-    noAnchor, boxAnchor, parentAnchor
+    noAnchor, boxAnchor, parentAnchor, pointAnchor
 
   Anchor* = object
     kind*: AnchorKind

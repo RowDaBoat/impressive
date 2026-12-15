@@ -563,7 +563,7 @@ proc dockOverlay(ui: var Ui; frame: DockFrame; class: Class; position, size: Vec
   var handle = Handle(id: hash((frame.id, hash("preview"))))
   let computed = ui.computeStyle(handle, [class], [], [width(size.x), height(size.y)], {})
   handle.node = ui.openFloating(handle, [class], computed)
-  ui.nodes[handle.node].placement = placement(frame.root.anchor(vec2(0, 0), position - root), vec2(0, 0))
+  ui.nodes[handle.node].placement = placement(frame.root.anchor(vec2(0, 0), position - root), vec2(0, 0), pinned = true)
   ui.closeBox(handle)
 
 
@@ -576,7 +576,7 @@ proc showGhost(ui: var Ui; frame: DockFrame) =
   var handle = Handle(id: hash((frame.id, hash("ghost"))), checked: true)
   let computed = ui.computeStyle(handle, class, [], [], {})
   handle.node = ui.openFloating(handle, class, computed)
-  ui.nodes[handle.node].placement = placement(frame.root.anchor(vec2(0, 0), ui.mouse.position + dockGhostOffset - root), vec2(0, 0))
+  ui.nodes[handle.node].placement = placement(frame.root.anchor(vec2(0, 0), ui.mouse.position + dockGhostOffset - root), vec2(0, 0), pinned = true)
   ui.tabLabel(frame.ghost, true)
   ui.closeBox(handle)
 

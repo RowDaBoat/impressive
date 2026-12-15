@@ -11,6 +11,7 @@ type
   Placement* = object
     target*: Anchor
     pivot*: Vec2
+    pinned*: bool
 
   Node* = object
     kind*: NodeKind
@@ -28,6 +29,7 @@ type
     knots*: seq[Knot]
     placement*: Placement
     window*: bool
+    modal*: bool
     centered*: bool
     origin*: Vec2
     order*: int

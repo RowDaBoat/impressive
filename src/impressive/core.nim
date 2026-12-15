@@ -1,6 +1,7 @@
 import std/algorithm
 import std/hashes
 import std/macros
+import std/monotimes
 import std/sets
 import std/tables
 import std/unicode
@@ -158,6 +159,7 @@ type
     scrollBody: ScrollFrame
     plainBody: Handle
     docked: bool
+    modal: bool
 
   TabsFrame = object
     root: Handle
@@ -175,6 +177,20 @@ type
     dragged: Id
     seen: seq[Id]
     nodes: seq[int]
+
+  DropdownState* = object
+    open*: bool
+    scroll*: Vec2
+
+  DropdownFrame = object
+    root: Handle
+    list: Handle
+    scroll: ScrollFrame
+    open: bool
+    picked: bool
+    kind: string
+    selected: pointer
+    state: ptr DropdownState
 
   DockLeaf = object
     path: seq[int]
@@ -249,6 +265,7 @@ type
     floating: bool
     window: bool
     grip: float32
+    inert: bool
 
   Ui* = object
     size: Vec2
@@ -272,6 +289,7 @@ type
     currentTopOrder: int
     tabFrames: seq[TabsFrame]
     dockFrames: seq[DockFrame]
+    dropdownFrames: seq[DropdownFrame]
     keyboard: seq[Event]
     focusId: Id
     focusSeen: bool
@@ -283,6 +301,9 @@ type
     previousOrder: seq[Id]
     currentOrder: seq[Id]
     hoverChain: HashSet[Id]
+    time: float64
+    hoverSince: Table[Id, float64]
+    escapeTaken: bool
     pressChains: array[MouseButton, HashSet[Id]]
     indices: Table[Id, int]
     nodes: seq[Node]
@@ -412,8 +433,12 @@ proc center*(handle: Handle; offset = vec2(0, 0)): Anchor =
   handle.anchor(vec2(0.5, 0.5), offset)
 
 
-proc placement*(target: Anchor; pivot: Vec2): Placement =
-  Placement(target: target, pivot: pivot)
+proc placement*(target: Anchor; pivot: Vec2; pinned = false): Placement =
+  Placement(target: target, pivot: pivot, pinned: pinned)
+
+
+proc at*(point: Vec2; pivot = vec2(0, 0)): Placement =
+  Placement(target: Anchor(kind: pointAnchor, offset: point), pivot: pivot)
 
 
 proc below*(handle: Handle; offset = vec2(0, 0)): Placement =
@@ -547,12 +572,38 @@ proc drawImage(ui: var Ui; position, size: Vec2; style: ComputedStyle; radii: Ve
   ui.drawFitted(position, size, style.backgroundImage, style.fit, tint, radii)
 
 
+proc drawGradient(ui: var Ui; position, size: Vec2; gradient: Gradient; radii: Vec4) =
+  let stops = gradient.colors.len
+
+  if stops == 0:
+    return
+
+  let white = ui.atlas.whiteUv
+  let extent = size * ui.scale
+  let origin = position * ui.scale
+  let axis = if gradient.direction == Direction.row: 0 else: 1
+  let segments = max(stops - 1, 1)
+
+  for index in 0 ..< segments:
+    let first = gradient.colors[index]
+    let last = gradient.colors[min(index + 1, stops - 1)]
+    var start = vec2(0, 0)
+    var span = extent
+    start[axis] = extent[axis] * index.float32 / segments.float32
+    span[axis] = extent[axis] / segments.float32
+    let colors =
+      if axis == 0: [first, last, last, first]
+      else: [first, first, last, last]
+    ui.drawList.addShaded(origin + start, span, white, white, colors, radii, atlasTexture, start, extent)
+
+
 proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   let white = ui.atlas.whiteUv
   let radii = style.radiiOf
   if style.background.a > 0:
     ui.drawList.addQuad(position * ui.scale, size * ui.scale, white, white, style.background, radii * ui.scale, atlasTexture)
   ui.drawImage(position, size, style, radii * ui.scale)
+  ui.drawGradient(position, size, style.gradient, radii * ui.scale)
   if style.border > 0 and style.borderColor.a > 0:
     ui.drawList.addQuad(position * ui.scale, size * ui.scale, white, white, style.borderColor, radii * ui.scale, atlasTexture, style.border * ui.scale)
 
@@ -885,11 +936,11 @@ proc gripOwner(ui: Ui; id: Id; point: Vec2): Id =
   id
 
 
-proc hitAt(ui: Ui; point: Vec2): Id =
+proc hitAt(ui: Ui; point: Vec2; inert = false): Id =
   for index in countdown(ui.previousOrder.high, 0):
     let id = ui.previousOrder[index]
 
-    if ui.previousBounds[id].contains(point):
+    if (inert or not ui.previousBounds[id].inert) and ui.previousBounds[id].contains(point):
       return id
 
 
@@ -932,6 +983,27 @@ proc hitTest(ui: var Ui) =
 
     if state.released:
       ui.releaseIds[button] = ui.hoverId
+
+
+proc trackHover(ui: var Ui) =
+  let chain = ui.chain(ui.hitAt(ui.mouse.position, inert = true))
+  var gone: seq[Id]
+
+  for id in ui.hoverSince.keys:
+    if id notin chain:
+      gone.add id
+
+  for id in gone:
+    ui.hoverSince.del id
+
+  for id in chain:
+    if id notin ui.hoverSince:
+      ui.hoverSince[id] = ui.time
+
+  for state in ui.mouse.buttons:
+    if state.pressed:
+      for since in ui.hoverSince.mvalues:
+        since = Inf
 
 
 proc blurOutside(ui: var Ui) =
@@ -982,7 +1054,22 @@ proc collectKeyboard(ui: var Ui; event: Event) =
     ui.keyboard.add event
 
 
-proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
+proc takeEscape(ui: var Ui): bool =
+  if ui.escapeTaken:
+    return false
+
+  for event in ui.keyboard:
+    if event.kind == keyDown and event.key == escapeKey:
+      ui.escapeTaken = true
+      return true
+
+
+proc seconds(): float64 =
+  getMonoTime().ticks.float64 / 1e9
+
+
+proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; time = -1'f64) =
+  ui.time = if time >= 0: time else: seconds()
   ui.size = size
   ui.scale = scale
   ui.atlas.prepare(scale)
@@ -991,12 +1078,14 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32) =
   ui.mouseCursor = arrowCursor
   ui.keyboard.setLen(0)
   ui.focusSeen = false
+  ui.escapeTaken = false
 
   for event in events:
     ui.mouse.apply(event)
     ui.collectKeyboard(event)
 
   ui.hitTest()
+  ui.trackHover()
   ui.blurOutside()
   ui.drawList.clear()
   ui.nodes.setLen(0)
@@ -1039,6 +1128,9 @@ proc lookup(ui: Ui; id: Id): Bounds =
 
 
 proc resolve(ui: Ui; anchor: Anchor; parent: Id): Vec2 =
+  if anchor.kind == pointAnchor:
+    return anchor.offset
+
   let target = if anchor.kind == parentAnchor: parent else: anchor.target
   let bounds = ui.lookup(target)
   bounds.position + bounds.size * anchor.fraction + anchor.offset
@@ -1082,16 +1174,13 @@ proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
     ui.drawList.addCurve(run.pieces, node.style.stroke, node.style.strokeWidth, ui.scale, dash.roundness, run.startTangent, run.finishTangent)
 
 
-proc hittable(node: Node): bool =
-  not node.style.disabled and not node.style.clickThrough
-
-
 proc drawNode(ui: var Ui; index: int) =
   let node {.cursor.} = ui.nodes[index]
   let clip = ui.currentBounds[node.id].clip
 
-  if node.hittable:
+  if not node.style.clickThrough:
     ui.currentOrder.add node.id
+    ui.currentBounds[node.id].inert = node.style.disabled
 
   if node.kind == lineNode:
     ui.drawLine(node, clip)
@@ -1113,9 +1202,13 @@ proc position(ui: Ui; placement: Placement; size: Vec2; parent: Id): Vec2 =
 
 proc flipped(placement: Placement): Placement =
   result = placement
+  result.pivot = vec2(1, 1) - placement.pivot
+
+  if placement.target.kind == pointAnchor:
+    return
+
   result.target.fraction = vec2(1, 1) - placement.target.fraction
   result.target.offset = -placement.target.offset
-  result.pivot = vec2(1, 1) - placement.pivot
 
 
 proc overflow(position, size, screen: Vec2): Vec2 =
@@ -1125,6 +1218,10 @@ proc overflow(position, size, screen: Vec2): Vec2 =
 proc place(ui: Ui; node: Node; size: Vec2): Vec2 =
   let parent = ui.nodes[node.parent].id
   let preferred = ui.position(node.placement, size, parent)
+
+  if node.placement.pinned:
+    return preferred
+
   let opposite = ui.position(node.placement.flipped, size, parent)
   let preferredOverflow = overflow(preferred, size, ui.size)
   let oppositeOverflow = overflow(opposite, size, ui.size)
@@ -1165,16 +1262,18 @@ proc windowOrders(ui: Ui): seq[int] =
 
   for index in 1 ..< ui.nodes.len:
     let node {.cursor.} = ui.nodes[index]
-    result[index] = if node.window: node.order else: result[node.parent]
+    result[index] = if node.window and not node.modal: node.order else: result[node.parent]
 
 
-proc layerRoots(ui: Ui): seq[int] =
+proc layerRoots(ui: Ui; owners: seq[int]): seq[int] =
   let orders = ui.windowOrders
+  var layers = newSeq[int](ui.nodes.len)
   var overlays: seq[(int, int, int)]
 
   for index in 1 ..< ui.nodes.len:
     if ui.nodes[index].kind == overlayNode:
-      overlays.add (ui.nodes[index].style.layer, orders[index], index)
+      layers[index] = max(ui.nodes[index].style.layer, layers[owners[ui.nodes[index].parent]])
+      overlays.add (layers[index], orders[index], index)
 
   overlays.sort()
   result = @[0]
@@ -1184,7 +1283,7 @@ proc layerRoots(ui: Ui): seq[int] =
 
 
 proc trackWindow(ui: var Ui; node: Node) =
-  if not node.window:
+  if not node.window or node.modal:
     return
 
   ui.currentFrontWindow = node.id
@@ -1206,7 +1305,7 @@ proc drawLayers(ui: var Ui) =
   for index in 1 ..< ui.nodes.len:
     members[owners[index]].add index
 
-  let roots = ui.layerRoots
+  let roots = ui.layerRoots(owners)
   ui.trackWindows(roots)
 
   for root in roots:
@@ -1294,6 +1393,14 @@ proc endFrame*(ui: var Ui): DrawList =
 
 template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; body: untyped): DrawList =
   ui.beginFrame(events, size, scale)
+  try:
+    body
+  finally:
+    discard
+  ui.endFrame()
+
+template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; time: float64; body: untyped): DrawList =
+  ui.beginFrame(events, size, scale, time)
   try:
     body
   finally:
