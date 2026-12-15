@@ -10,6 +10,7 @@ import impressive/widgets/scrollboxes
 import impressive/widgets/windows
 import impressive/widgets/tabbars
 import impressive/widgets/dock
+import impressive/widgets/persistence
 import impressive/widgets/textinputs
 import impressive/widgets/textareas
 import impressive/widgets/dropdowns
@@ -29,6 +30,7 @@ export scrollboxes
 export windows
 export tabbars
 export dock
+export persistence
 export textinputs
 export textareas
 export dropdowns

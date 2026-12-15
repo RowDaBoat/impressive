@@ -337,7 +337,27 @@ proc openDockedWindow(ui: var Ui; id: Id; leaf: int; state: var WindowState; tit
   ui.openWindowBody(result, state)
 
 
+proc restoreWindow(ui: var Ui; state: var WindowState; title: string) =
+  if ui.pendingWindows.len == 0:
+    return
+
+  var saved: WindowState
+
+  if ui.pendingWindows.pop(title, saved):
+    saved.scroll = state.scroll
+    state = saved
+
+
+proc recordWindow(ui: var Ui; state: var WindowState; title: string) =
+  ui.restoreWindow(state, title)
+  var record = state
+  record.scroll = vec2(0, 0)
+  ui.windowRecords[title] = record
+
+
 proc openWindow*(ui: var Ui; site: Id; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]): WindowFrame =
+  ui.recordWindow(state, title)
+
   if not state.open:
     return
 

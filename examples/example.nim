@@ -2247,6 +2247,9 @@ proc windowsDemo(ui: var Ui; windows: var Windows) =
   ui.confirmModal(windows)
 
 
+const layoutPath = "layout.json"
+
+
 proc initialDocking(): Docking =
   Docking(
     layout: dockLayout(dockSplit(horizontal, 0.7,
@@ -2469,6 +2472,7 @@ var state = State(volume: 0.5, widgets: Widgets(atlas: atlas, volume: 0.5, gain:
 
 proc drawFrame() =
   renderLive(liveTarget.framebuffer, getTime())
+  ui.persistLayout(layoutPath, state.docking.layout)
   let drawList = ui.frame(window.events, window.size, window.scale):
     ui.showcase(state)
 

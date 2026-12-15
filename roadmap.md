@@ -80,7 +80,7 @@
 - [x] Popups and modals
 - [x] Color Picker
   - Add RGB and RGBA vector fields once Arkl1te's vector input lands.
-- [ ] Settings persistence (window and dock layout)
+- [x] Docking layout persistence
 - [ ] Collapsing headers
 - [ ] Menu bar, menus, submenus, menu items (check, radio, shortcut)
 - [ ] Separators (plain and with text)

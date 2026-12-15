@@ -289,6 +289,11 @@ type
     currentTopOrder: int
     tabFrames: seq[TabsFrame]
     dockFrames: seq[DockFrame]
+    windowRecords: Table[string, WindowState]
+    pendingWindows: Table[string, WindowState]
+    persistedWindows: Table[string, WindowState]
+    persistedLayout: DockLayout
+    persistenceLoaded: bool
     dropdownFrames: seq[DropdownFrame]
     keyboard: seq[Event]
     focusId: Id
