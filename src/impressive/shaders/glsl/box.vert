@@ -20,8 +20,8 @@ out float vBorder;
 out vec4 vTile;
 
 void main() {
-  vec2 ndc = position / viewport * 2.0 - 1.0;
-  gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
+  vec2 deviceCoordinates = position / viewport * 2.0 - 1.0;
+  gl_Position = vec4(deviceCoordinates.x, -deviceCoordinates.y, 0.0, 1.0);
   vUv = uv;
   vColor = color;
   vLocal = local;

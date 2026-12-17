@@ -26,6 +26,7 @@ proc framePixels(size, edge: int): seq[ColorRGBA] =
         elif (x div 4 + y div 4) mod 2 == 0: rgba(40, 46, 60, 255)
         else: rgba(48, 56, 72, 255)
 
+
 proc ribbonPixels(width, height, cap: int): seq[ColorRGBA] =
   for y in 0 ..< height:
     for x in 0 ..< width:
@@ -43,16 +44,21 @@ const
   iconSamples = 4
 
 
+proc rowHits(x, y, size, sampleY: int; inside: proc (x, y: float32): bool {.nimcall.}): int =
+  let pointY = (y.float32 + (sampleY.float32 + 0.5) / iconSamples) / size.float32
+
+  for sampleX in 0 ..< iconSamples:
+    let pointX = (x.float32 + (sampleX.float32 + 0.5) / iconSamples) / size.float32
+
+    if inside(pointX, pointY):
+      inc result
+
+
 proc coverage(x, y, size: int; inside: proc (x, y: float32): bool {.nimcall.}): uint8 =
   var hits = 0
 
   for sampleY in 0 ..< iconSamples:
-    for sampleX in 0 ..< iconSamples:
-      let pointX = (x.float32 + (sampleX.float32 + 0.5) / iconSamples) / size.float32
-      let pointY = (y.float32 + (sampleY.float32 + 0.5) / iconSamples) / size.float32
-
-      if inside(pointX, pointY):
-        inc hits
+    hits += rowHits(x, y, size, sampleY, inside)
 
   uint8(hits * 255 div (iconSamples * iconSamples))
 
@@ -1162,10 +1168,12 @@ type
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
+
 template section(ui: var Ui; name: string; body: untyped) =
   ui.box([card]):
     ui.text(name, [cardTitle])
     body
+
 
 proc fonts(ui: var Ui) =
   ui.section("Fonts"):
@@ -1191,7 +1199,9 @@ proc fonts(ui: var Ui) =
     ]):
       for size in [12'f32, 20, 32, 48]:
         ui.text($size.int, [sample], [fontSize size])
+
       ui.text("from 16 and 32", [caption])
+
 
 proc boxes(ui: var Ui) =
   ui.section("Boxes"):
@@ -1201,10 +1211,12 @@ proc boxes(ui: var Ui) =
       ui.box("corners", [swatch], [radius(0, 20, 0, 20)]): discard
       ui.box("border", [swatch, outline]): discard
       ui.box("both", [swatch, filled]): discard
+
     ui.box([group], [gap 12]):
       ui.box([nest], [padding 12]):
         ui.box([nest]):
           ui.text("padding 12, margin 8, padding 8", [caption], [textColor white])
+
       ui.box([track], [
         width 220,
         height 42,
@@ -1226,6 +1238,7 @@ proc boxes(ui: var Ui) =
           radius 6
         ]): discard
 
+
 proc justifyDemo(ui: var Ui) =
   ui.section("Justify"):
     for value in Justify:
@@ -1240,6 +1253,7 @@ proc justifyDemo(ui: var Ui) =
         ]):
           for _ in 0 ..< 3:
             ui.box([chip]): discard
+
 
 proc alignDemo(ui: var Ui) =
   ui.section("Align"):
@@ -1259,6 +1273,7 @@ proc alignDemo(ui: var Ui) =
                 width 18,
                 height height * size
               ]): discard
+
             ui.box([marker]): discard
 
 
@@ -1296,9 +1311,11 @@ proc growDemo(ui: var Ui) =
         background accentColor,
         radius 6
       ]): discard
+
     ui.box([stack]):
       for inset in [0'f32, 40, 80]:
         ui.box([bar], [margin(0, inset)]): discard
+
 
 proc overflowDemo(ui: var Ui; state: var State) =
   ui.section("Overflow"):
@@ -1309,12 +1326,14 @@ proc overflowDemo(ui: var Ui; state: var State) =
           ui.box([viewport], [overflow value]):
             for index in 1 .. 4:
               ui.box("item " & $index, [item]): discard
+
       ui.box([stack]):
         ui.text("nested", [label])
         ui.box([viewport], [overflow Overflow.hidden]):
           ui.box([viewport]):
             for index in 1 .. 3:
               ui.box("nested " & $index, [item]): discard
+
           if ui.button("half hidden", [primary]).clicked:
             inc state.clicks
 
@@ -1328,7 +1347,10 @@ proc growAndOverflow(ui: var Ui; state: var State) =
     ui.overflowDemo(state)
 
 
-const lorem = "Impressive wraps text at word boundaries, breaks words longer than the line, and clamps to a number of lines with an ellipsis."
+const lorem =
+  "Impressive wraps text at word boundaries, breaks words longer than the line, and clamps to a number of" &
+  " lines with an ellipsis."
+
 
 proc textDemo(ui: var Ui) =
   ui.section("Text"):
@@ -1340,6 +1362,7 @@ proc textDemo(ui: var Ui) =
         ui.text("wrap", [label])
         ui.box([narrow]):
           ui.text(lorem, [paragraph], [wrap true])
+
       ui.box([stack]):
         ui.text("maxLines 2", [label])
         ui.box([narrow]):
@@ -1347,14 +1370,17 @@ proc textDemo(ui: var Ui) =
             wrap true,
             maxLines 2
           ])
+
       ui.box([stack]):
         ui.text("single line", [label])
         ui.box([narrow]):
           ui.text(lorem, [paragraph])
+
       ui.box([stack]):
         ui.text("long word", [label])
         ui.box([narrow]):
           ui.text("Supercalifragilisticexpialidocious_and_then_some_more", [paragraph], [wrap true])
+
       ui.box([stack]):
         ui.text("shrinking row", [label])
         ui.box([group], [
@@ -1392,12 +1418,15 @@ proc sliceDemo(ui: var Ui) =
       ui.box([stack]):
         ui.text("stretch", [label])
         ui.box("stretched", [sliced]): discard
+
       ui.box([stack]):
         ui.text("tile", [label])
         ui.box("tiled", [tiled]): discard
+
       ui.box([stack]):
         ui.text("tint", [label])
         ui.box("tinted", [sliced], [backgroundImage(panel, slices(7), tint = dangerColor)]): discard
+
       ui.box([stack]):
         ui.text("smaller than slices", [label], [width 150])
         ui.box([sliced], [
@@ -1405,12 +1434,15 @@ proc sliceDemo(ui: var Ui) =
           height 10,
           padding 0
         ]): discard
+
       ui.box([stack]):
         ui.text("radius", [label])
         ui.box("rounded", [sliced], [radius 16]): discard
+
       ui.box([stack]):
         ui.text("slices(4, 20, 4, 20)", [label], [width 150])
         ui.box("asymmetric", [banner]): discard
+
 
 proc buttons(ui: var Ui; state: var State) =
   ui.section("Buttons"):
@@ -1420,9 +1452,11 @@ proc buttons(ui: var Ui; state: var State) =
     ]):
       if ui.button("Clicked " & $state.clicks & " times", [primary]).clicked:
         inc state.clicks
+
       if ui.button("Reset", [danger]).clicked:
         state.clicks = 0
         inc state.resets
+
       ui.text("resets: " & $state.resets, [caption])
 
 
@@ -2106,14 +2140,24 @@ proc longInputs(ui: var Ui; inputs: var TextInputs) =
   ui.section("Scrolling and Unicode"):
     ui.textInput(inputs.sentence)
     ui.textInput(inputs.scripts)
-    ui.text("arrows, home and end move, shift selects, ctrl moves and deletes by words, ctrl+a selects all, escape leaves", [caption], [wrap true])
-    ui.text("ctrl+x, c and v cut, copy and paste, ctrl+z undoes, ctrl+y redoes, double click selects a word, triple click everything, dragging a selection moves it", [caption], [wrap true])
+    ui.text(
+      "arrows, home and end move, shift selects, ctrl moves and deletes by words, ctrl+a selects all, escape leaves",
+      [caption], [wrap true]
+    )
+    ui.text(
+      "ctrl+x, c and v cut, copy and paste, ctrl+z undoes, ctrl+y redoes, double click selects a word, triple click" &
+      " everything, dragging a selection moves it",
+      [caption], [wrap true]
+    )
 
 
 proc textAreas(ui: var Ui; inputs: var TextInputs) =
   ui.section("Text area"):
     ui.textArea(inputs.notes, inputs.notesOffset, "Notes")
-    ui.text("wraps lines; enter starts a new line, up, down, page up and page down move between lines", [caption], [wrap true])
+    ui.text(
+      "wraps lines; enter starts a new line, up, down, page up and page down move between lines",
+      [caption], [wrap true]
+    )
     ui.textArea(inputs.log, inputs.logOffset, style = [
       wrap false,
       height 100
@@ -2125,10 +2169,14 @@ proc selectableTexts(ui: var Ui) =
   ui.section("Selectable text"):
     ui.text("Status: connected", [selectable true])
     ui.text("Session id: 7f3a-91c2-e0b4", [selectable true])
-    ui.text("selectable true lets a label be selected and copied: drag, double click a word, triple click everything, shift with arrows, home or end extends, ctrl+a selects all, ctrl+c copies, escape leaves", [caption], [
-      wrap true,
-      selectable true
-    ])
+    ui.text(
+      "selectable true lets a label be selected and copied: drag, double click a word, triple click everything," &
+        " shift with arrows, home or end extends, ctrl+a selects all, ctrl+c copies, escape leaves",
+      [caption], [
+        wrap true,
+        selectable true
+      ]
+    )
 
 
 proc lockedInput(ui: var Ui; inputs: var TextInputs) =
@@ -2166,9 +2214,12 @@ proc textInputDemo(ui: var Ui; inputs: var TextInputs) =
 
 proc initialTextInputs(): TextInputs =
   TextInputs(
-    sentence: "Long values scroll inside the field to keep the caret in view: press End to jump to the end of this sentence, Home to come back, or keep typing past the edge.",
+    sentence: "Long values scroll inside the field to keep the caret in view: press End to jump to the end of this" &
+      " sentence, Home to come back, or keep typing past the edge.",
     scripts: "日本語, 한국어, Ελληνικά, русский and emoji 👍🏽🎉",
-    log: "[12:00:01] compiling example.nim with the opengl and nglfw features enabled\n[12:00:04] linking\n[12:00:05] done, run ./example to open the showcase window, then pick the Text input tab to try the text area and its keyboard shortcuts"
+    log: "[12:00:01] compiling example.nim with the opengl and nglfw features enabled\n[12:00:04] linking\n[12:00:05]" &
+      " done, run ./example to open the showcase window, then pick the Text input tab to try the text area and its" &
+      " keyboard shortcuts"
   )
 
 
@@ -2233,7 +2284,8 @@ proc notesWindow(ui: var Ui; windows: var Windows) =
     scroll false,
     resizable false
   ]):
-    ui.text("Sized from its content and centered on the first frame. It doesn't scroll or resize.", [caption], [wrap true])
+    let message = "Sized from its content and centered on the first frame. It doesn't scroll or resize."
+    ui.text(message, [caption], [wrap true])
 
 
 proc windowsDemo(ui: var Ui; windows: var Windows) =
@@ -2298,7 +2350,9 @@ proc dockingDemo(ui: var Ui; docking: var Docking) =
   ui.box([card], [alignSelf Align.stretch]):
     ui.text("Docking", [cardTitle])
     ui.dockingToggles(docking)
-    ui.text("drag a tab onto a half, an edge or a tab bar to move it, shift-drag a tab to float it, shift-drag a title to dock it", [caption])
+    let message = "drag a tab onto a half, an edge or a tab bar to move it, shift-drag a tab to float it, shift-drag" &
+      " a title to dock it"
+    ui.text(message, [caption])
 
     ui.dockSpace(docking.layout):
       ui.dockedWindows(docking)
@@ -2355,10 +2409,12 @@ proc tick(state: var DynamicText) =
 
 
 proc frameRate(ui: var Ui; frameTime: float) =
-  let fps = if frameTime > 0: 1 / frameTime else: 0
+  let framesPerSecond = if frameTime > 0: 1 / frameTime else: 0
+  let rate = formatFloat(framesPerSecond, ffDecimal, 0) & " fps, "
+  let duration = formatFloat(frameTime * 1000, ffDecimal, 2) & " ms"
 
   ui.section("Frame rate"):
-    ui.text(formatFloat(fps, ffDecimal, 0) & " fps, " & formatFloat(frameTime * 1000, ffDecimal, 2) & " ms", [], [
+    ui.text(rate & duration, [], [
       font mono,
       fontSize 24
     ])
@@ -2432,6 +2488,8 @@ let atlas = newAtlas(
   emoji = twemoji,
   maxSize = renderer.maxTextureSize
 )
+
+
 proc newLiveTarget(): tuple[framebuffer, texture: GLuint] =
   glGenTextures(1, addr result.texture)
   glBindTexture(GL_TEXTURE_2D, result.texture)
@@ -2468,7 +2526,25 @@ let liveTarget = newLiveTarget()
 atlas.attach(liveView, liveTarget.texture.uint64)
 var ui = newImpressive(atlas, theme)
 ui.clipboard = window.clipboard
-var state = State(volume: 0.5, widgets: Widgets(atlas: atlas, volume: 0.5, gain: 0.3, steps: 4, levels: [0.2, 0.6, 0.9], quality: standard, size: 16, seek: 0.4, accent: color(0.30, 0.60, 1.00, 1), tint: color(1, 0.5, 0.2, 0.8)), textInputs: initialTextInputs(), windows: initialWindows(), docking: initialDocking())
+var state = State(
+  volume: 0.5,
+  widgets: Widgets(
+    atlas: atlas,
+    volume: 0.5,
+    gain: 0.3,
+    steps: 4,
+    levels: [0.2, 0.6, 0.9],
+    quality: standard,
+    size: 16,
+    seek: 0.4,
+    accent: color(0.30, 0.60, 1.00, 1),
+    tint: color(1, 0.5, 0.2, 0.8)
+  ),
+  textInputs: initialTextInputs(),
+  windows: initialWindows(),
+  docking: initialDocking()
+)
+
 
 proc drawFrame() =
   renderLive(liveTarget.framebuffer, getTime())

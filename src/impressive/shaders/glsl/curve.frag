@@ -14,11 +14,13 @@ float dot2(vec2 v) {
   return dot(v, v);
 }
 
+
 float segmentDistance(vec2 point, vec2 start, vec2 finish) {
   vec2 direction = finish - start;
   float t = clamp(dot(point - start, direction) / max(dot2(direction), 1e-12), 0.0, 1.0);
   return length(point - (start + direction * t));
 }
+
 
 float quadraticDistance(vec2 point, vec2 start, vec2 control, vec2 finish) {
   vec2 a = control - start;
@@ -49,6 +51,7 @@ float quadraticDistance(vec2 point, vec2 start, vec2 control, vec2 finish) {
   return sqrt(min(dot2(d + (c + b * t.x) * t.x), dot2(d + (c + b * t.y) * t.y)));
 }
 
+
 float pieceDistance(vec2 point, int index) {
   vec4 first = texelFetch(pieces, index * 2);
   vec4 second = texelFetch(pieces, index * 2 + 1);
@@ -60,16 +63,19 @@ float pieceDistance(vec2 point, int index) {
   return quadraticDistance(point, first.xy, first.zw, second.xy);
 }
 
+
 float roundedSquareDistance(vec2 point, float halfSize, float radius) {
   vec2 q = abs(point) - halfSize + radius;
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
 }
+
 
 float capDistance(vec2 point, vec2 end, vec2 outward, float halfWidth, float roundness) {
   vec2 normal = vec2(-outward.y, outward.x);
   vec2 local = vec2(dot(point - end, outward), dot(point - end, normal));
   return roundedSquareDistance(local, halfWidth, roundness * halfWidth);
 }
+
 
 float edgeDistance(vec2 point, int first, int count, float centerDistance, float halfWidth) {
   float roundness = vBorder;
@@ -93,6 +99,7 @@ float edgeDistance(vec2 point, int first, int count, float centerDistance, float
 
   return centerDistance - halfWidth;
 }
+
 
 void main() {
   int first = int(vRadii.x + 0.5);

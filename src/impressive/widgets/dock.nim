@@ -269,10 +269,24 @@ proc openLeaf(ui: var Ui; frame: var DockFrame; node: DockNode; path: seq[int]; 
   frame.leaves.add leaf
 
 
-proc openNode(ui: var Ui; frame: var DockFrame; node: var DockNode; path: seq[int]; size: seq[Property]; metrics: DockMetrics)
+proc openNode(
+  ui: var Ui;
+  frame: var DockFrame;
+  node: var DockNode;
+  path: seq[int];
+  size: seq[Property];
+  metrics: DockMetrics
+)
 
 
-proc openSplit(ui: var Ui; frame: var DockFrame; node: var DockNode; path: seq[int]; size: seq[Property]; metrics: DockMetrics) =
+proc openSplit(
+  ui: var Ui;
+  frame: var DockFrame;
+  node: var DockNode;
+  path: seq[int];
+  size: seq[Property];
+  metrics: DockMetrics
+) =
   let orientation = node.orientation
   let box = ui.boxAt(hash((hash("split"), path)), "", dockSplitClass.orientedClasses(orientation, []), size)
   let splitter = hash((box.id, hash("splitter")))
@@ -285,7 +299,14 @@ proc openSplit(ui: var Ui; frame: var DockFrame; node: var DockNode; path: seq[i
   ui.closeBox(box)
 
 
-proc openNode(ui: var Ui; frame: var DockFrame; node: var DockNode; path: seq[int]; size: seq[Property]; metrics: DockMetrics) =
+proc openNode(
+  ui: var Ui;
+  frame: var DockFrame;
+  node: var DockNode;
+  path: seq[int];
+  size: seq[Property];
+  metrics: DockMetrics
+) =
   if node.kind == dockTabsKind:
     ui.openLeaf(frame, node, path, size)
     return
@@ -403,7 +424,13 @@ proc shownTabs(ui: Ui; leaf: DockLeaf): seq[tuple[index: int; bounds: Bounds]] =
       result.add (index, bounds)
 
 
-proc insertion(ui: Ui; leaf: DockLeaf; tabs: seq[tuple[index: int; bounds: Bounds]]; strip: Bounds; drop: var DockDrop) =
+proc insertion(
+  ui: Ui;
+  leaf: DockLeaf;
+  tabs: seq[tuple[index: int; bounds: Bounds]];
+  strip: Bounds;
+  drop: var DockDrop
+) =
   let gap = ui.nodes[leaf.tabs.strip].style.gap
   let last = tabs[^1].bounds
   var x = last.position.x + last.size.x + gap / 2
@@ -438,7 +465,8 @@ proc overTabs(ui: Ui; tabs: seq[tuple[index: int; bounds: Bounds]]; strip: Bound
 
   let point = ui.mouse.position
   let last = tabs[^1].bounds
-  point.y >= strip.position.y and point.y < strip.position.y + strip.size.y and point.x < last.position.x + last.size.x + dockEdgeBand
+  point.y >= strip.position.y and point.y < strip.position.y + strip.size.y and
+    point.x < last.position.x + last.size.x + dockEdgeBand
 
 
 proc leafDrop(ui: Ui; leaf: DockLeaf; own: bool; tabs: seq[tuple[index: int; bounds: Bounds]]; drop: var DockDrop) =
@@ -460,6 +488,25 @@ proc leafDrop(ui: Ui; leaf: DockLeaf; own: bool; tabs: seq[tuple[index: int; bou
   (drop.position, drop.size) = preview(bounds.position, bounds.size, drop.edge, 0.5)
 
 
+proc tabStripDrop(
+  ui: Ui;
+  leaf: DockLeaf;
+  tabs: seq[tuple[index: int; bounds: Bounds]];
+  own: bool;
+  drop: var DockDrop
+): bool =
+  let strip = ui.previousBounds.getOrDefault(ui.nodes[leaf.tabs.strip].id)
+
+  if not ui.overTabs(tabs, strip):
+    return false
+
+  if not own:
+    drop.path = leaf.path
+    ui.insertion(leaf, tabs, strip, drop)
+
+  true
+
+
 proc dropAt(ui: Ui; frame: DockFrame; key: string; source: int): DockDrop =
   result = DockDrop(key: key, moving: source >= 0)
   let index = ui.leafUnder(frame)
@@ -468,13 +515,8 @@ proc dropAt(ui: Ui; frame: DockFrame; key: string; source: int): DockDrop =
   if index >= 0:
     let leaf = frame.leaves[index]
     tabs = ui.shownTabs(leaf)
-    let strip = ui.previousBounds.getOrDefault(ui.nodes[leaf.tabs.strip].id)
 
-    if ui.overTabs(tabs, strip):
-      if index != source:
-        result.path = leaf.path
-        ui.insertion(leaf, tabs, strip, result)
-
+    if ui.tabStripDrop(leaf, tabs, index == source, result):
       return
 
   ui.rootDrop(frame, result)
@@ -576,7 +618,11 @@ proc showGhost(ui: var Ui; frame: DockFrame) =
   var handle = Handle(id: hash((frame.id, hash("ghost"))), checked: true)
   let computed = ui.computeStyle(handle, class, [], [], {})
   handle.node = ui.openFloating(handle, class, computed)
-  ui.nodes[handle.node].placement = placement(frame.root.anchor(vec2(0, 0), ui.mouse.position + dockGhostOffset - root), vec2(0, 0), pinned = true)
+  ui.nodes[handle.node].placement = placement(
+    frame.root.anchor(vec2(0, 0), ui.mouse.position + dockGhostOffset - root),
+    vec2(0, 0),
+    pinned = true
+  )
   ui.tabLabel(frame.ghost, true)
   ui.closeBox(handle)
 
@@ -707,7 +753,13 @@ proc closeDockSpace*(ui: var Ui; layout: var DockLayout): Handle {.discardable.}
   ui.closeBox(frame.root)
 
 
-template dockSpace*(ui: var Ui; layout: var DockLayout; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+template dockSpace*(
+  ui: var Ui;
+  layout: var DockLayout;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.openDockSpace(id, layout, class, style)

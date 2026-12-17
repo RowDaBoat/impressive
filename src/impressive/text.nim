@@ -141,7 +141,10 @@ type
     ascent*, descent*: float32
     ellipsis*: bool
 
+
 proc `==`*(a, b: FontId): bool {.borrow.}
+
+
 proc hash*(id: FontId): Hash {.borrow.}
 
 
@@ -235,15 +238,20 @@ proc reset(atlas: Atlas) =
   for font in atlas.loadedSystemFaces:
     font.glyphs.clear()
 
+
 proc toSize*(size: SomeNumber): float32 =
   size.float32
 
+
 proc fontFace*(data: string; face: int; sizes: varargs[float32, toSize]): Font =
-  result = Font(id: FontId(hash((data, face))), data: data, face: face, sizes: if sizes.len > 0: @sizes else: @[16'f32])
+  let fontSizes = if sizes.len > 0: @sizes else: @[16'f32]
+  result = Font(id: FontId(hash((data, face))), data: data, face: face, sizes: fontSizes)
   result.sizes.sort()
+
 
 proc font*(data: string; sizes: varargs[float32, toSize]): Font =
   fontFace(data, 0, sizes)
+
 
 proc openFace(file: FontFile; face: int): LoadedFont =
   if file.data.len < 12:
@@ -275,6 +283,7 @@ proc load(font: Font): LoadedFont =
     raise newException(ValueError, "Invalid font data")
 
   result.sizes = font.sizes
+
 
 proc add(atlas: Atlas; font: Font): LoadedFont =
   if font.id notin atlas.indices:
@@ -333,8 +342,10 @@ proc newAtlas*(
     systemFonts: systemFonts,
     systemLanguage: defaultCjkLanguage()
   )
+
   for image in images:
     result.add(image)
+
   for font in fonts:
     discard result.add(font)
 
@@ -350,14 +361,18 @@ proc newAtlas*(
 
   result.reset()
 
+
 proc imageIndex*(atlas: Atlas; id: ImageId): int =
   atlas.imageIndices.getOrDefault(id, -1)
+
 
 proc hasFonts*(atlas: Atlas): bool =
   atlas.fonts.len > 0
 
+
 proc font(atlas: Atlas; id: FontId): LoadedFont =
   atlas.fonts[atlas.indices.getOrDefault(id, 0)]
+
 
 proc scaleFor(font: LoadedFont; pixelSize: float32): float32 =
   scaleForPixelHeight(addr font.info, pixelSize)
@@ -369,6 +384,7 @@ proc emOf(font: LoadedFont; size: float32): float32 =
 
 proc emScale(font: LoadedFont; em: float32): float32 =
   scaleForMappingEmToPixels(addr font.info, em)
+
 
 proc has(font: LoadedFont; codepoint: int32): bool =
   findGlyphIndex(addr font.info, codepoint.cint) != 0
@@ -543,8 +559,10 @@ proc source(atlas: Atlas; font: LoadedFont; codepoint: int32; language: string):
 
 proc bake(atlas: Atlas; font: LoadedFont; codepoint: int32; em: float32): BakedGlyph =
   let key: GlyphKey = (codepoint, em)
+
   if key in font.glyphs:
     return font.glyphs[key]
+
   let page = atlas.alpha
   let scale = font.emScale(em * atlas.scale)
   var x0, y0, x1, y1: cint
@@ -552,13 +570,24 @@ proc bake(atlas: Atlas; font: LoadedFont; codepoint: int32; em: float32): BakedG
   let width = x1 - x0
   let height = y1 - y0
   result = BakedGlyph(offset: vec2(x0.float32, y0.float32), size: vec2(width.float32, height.float32), found: true)
+
   if width > 0 and height > 0:
     if not page.reserve(width, height, result.origin):
       return BakedGlyph(missing: true)
 
     let output = addr page.pixels[result.origin.y * page.size + result.origin.x]
-    makeCodepointBitmap(addr font.info, cast[ptr uint8](output), width, height, page.size.cint, scale, scale, codepoint.cint)
+    makeCodepointBitmap(
+      addr font.info,
+      cast[ptr uint8](output),
+      width,
+      height,
+      page.size.cint,
+      scale,
+      scale,
+      codepoint.cint
+    )
     page.markDirty(result.origin, width, height)
+
   font.glyphs[key] = result
 
 
@@ -605,30 +634,47 @@ proc colorBaked(atlas: Atlas; cluster: string; size: float32): BakedGlyph =
 
   atlas.clusters[key]
 
+
+proc bakeSize(atlas: Atlas; font: LoadedFont; size: float32) =
+  for codepoint in bakedRunes:
+    discard atlas.bake(font, codepoint.int32, font.emOf(size))
+
+  if font.has(ellipsisRune):
+    discard atlas.bake(font, ellipsisRune, font.emOf(size))
+
+
 proc prepare*(atlas: Atlas; scale: float32) =
   if scale == atlas.scale:
     return
+
   atlas.scale = scale
   atlas.reset()
+
   for font in atlas.fonts:
     for size in font.sizes:
-      for codepoint in bakedRunes:
-        discard atlas.bake(font, codepoint.int32, font.emOf(size))
-      if font.has(ellipsisRune):
-        discard atlas.bake(font, ellipsisRune, font.emOf(size))
+      atlas.bakeSize(font, size)
+
 
 proc sizeIndexFor(font: LoadedFont; size: float32): int =
   for index, baked in font.sizes:
     if baked >= size:
       return index
+
   font.sizes.high
+
 
 proc lineMetrics*(atlas: Atlas; id: FontId; size: float32): LineMetrics =
   let font = atlas.font(id)
   let scale = font.scaleFor(size)
   LineMetrics(ascent: font.ascent * scale, descent: font.descent * scale, lineGap: font.lineGap * scale)
 
-proc kerningUnits(atlas: Atlas; font: LoadedFont; left, right: Rune; language: string): tuple[source: LoadedFont, units: float32] =
+
+proc kerningUnits(
+  atlas: Atlas;
+  font: LoadedFont;
+  left, right: Rune;
+  language: string
+): tuple[source: LoadedFont, units: float32] =
   result.source = atlas.source(font, left.int32, language)
 
   if result.source != atlas.source(font, right.int32, language):
@@ -641,6 +687,7 @@ proc kerning*(atlas: Atlas; id: FontId; left, right: Rune; size: float32; langua
   let font = atlas.font(id)
   let kerning = atlas.kerningUnits(font, left, right, language)
   kerning.units * kerning.source.emScale(font.emOf(size))
+
 
 proc advance(font: LoadedFont; rune: Rune; em: float32): float32 =
   var advance, bearing: cint
@@ -655,9 +702,11 @@ proc advance(atlas: Atlas; font: LoadedFont; rune: Rune; size: float32; language
 proc measure*(atlas: Atlas; id: FontId; text: string; size: float32; language = ""): float32 =
   let font = atlas.font(id)
   var previous = Rune(0)
+
   for rune in text.runes:
     if previous.int32 != 0:
       result += atlas.kerning(id, previous, rune, size, language)
+
     result += atlas.advance(font, rune, size, language)
     previous = rune
 
@@ -735,6 +784,7 @@ proc unitAt*(atlas: Atlas; id: FontId; text: string; start: int; size: float32; 
   result.glyph = atlas.glyph(id, result.rune, size, language)
   result.joined = result.glyph.color or result.rune.isIgnorable
 
+
 proc ellipsisFor*(atlas: Atlas; id: FontId): string =
   if findGlyphIndex(addr atlas.font(id).info, ellipsisRune) != 0: "…" else: "..."
 
@@ -749,7 +799,13 @@ proc kindOf(rune: Rune): RuneKind =
   letter
 
 
-proc extent(atlas: Atlas; font: LoadedFont; unit: TextUnit; size, scale: float32; language: string): tuple[ascent, descent: float32] =
+proc extent(
+  atlas: Atlas;
+  font: LoadedFont;
+  unit: TextUnit;
+  size, scale: float32;
+  language: string
+): tuple[ascent, descent: float32] =
   if unit.glyph.color:
     return (-unit.glyph.offset.y / scale, -(unit.glyph.offset.y + unit.glyph.size.y) / scale)
 
@@ -839,19 +895,25 @@ proc retireShapes*(atlas: Atlas) =
   swap(atlas.shapes, atlas.previousShapes)
   atlas.shapes.clear()
 
+
 proc width*(shape: TextShape): float32 =
   if shape.positions.len > 0: shape.positions[^1] else: 0
+
 
 proc span(shape: TextShape; first, last: int): float32 =
   shape.positions[last] - shape.positions[first]
 
+
 proc exceeds(length, width: float32): bool =
   length > width + widthTolerance
 
+
 proc trimEnd(shape: TextShape; first, last: int): int =
   result = last
+
   while result > first and shape.kinds[result - 1] == space:
     dec result
+
 
 proc clusterBoundary(shape: TextShape; index: int): int =
   result = index
@@ -862,15 +924,20 @@ proc clusterBoundary(shape: TextShape; index: int): int =
 
 proc truncate(shape: TextShape; line: var TextLine; width: float32) =
   var last = line.last
+
   while last > line.first and exceeds(shape.span(line.first, last) + shape.ellipsisWidth, width):
     dec last
+
   last = shape.trimEnd(line.first, shape.clusterBoundary(last))
+
   if shape.ellipsisWidth <= width:
     line.last = last
     line.ellipsis = true
   else:
     line.last = line.first
+
   line.width = shape.span(line.first, line.last) + (if line.ellipsis: shape.ellipsisWidth else: 0)
+
 
 proc fit(shape: TextShape; line: var TextLine; previous: openArray[TextLine]) =
   line.ascent = shape.ascent
@@ -885,47 +952,68 @@ proc fit(shape: TextShape; line: var TextLine; previous: openArray[TextLine]) =
     line.top = above.top + above.ascent - above.descent + shape.lineGap
 
 
+proc wrapPoint(shape: TextShape; start, stop: int; width: float32): tuple[last, next: int] =
+  result = (stop, stop + 1)
+  var breakAt = -1
+  var index = start
+
+  while index < stop:
+    if shape.kinds[index] == space:
+      breakAt = index
+    elif exceeds(shape.span(start, index + 1), width) and index > start:
+      let wrapAt = if breakAt > start: breakAt else: index
+      return (wrapAt, wrapAt)
+
+    inc index
+
+
+proc skipSpaces(shape: TextShape; index: int): int =
+  result = index
+
+  while result < shape.kinds.len and shape.kinds[result] == space:
+    inc result
+
+
 proc wrapLines*(shape: TextShape; width: float32; wrap: bool; maxLines: int; ellipsis: bool): seq[TextLine] =
   let count = shape.kinds.len
   var start = 0
+
   while true:
     var stop = start
+
     while stop < count and shape.kinds[stop] != newline:
       inc stop
+
     var last = stop
     var next = stop + 1
+
     if wrap:
-      var breakAt = -1
-      var index = start
-      while index < stop:
-        if shape.kinds[index] == space:
-          breakAt = index
-        elif exceeds(shape.span(start, index + 1), width) and index > start:
-          if breakAt > start:
-            last = breakAt
-            next = breakAt
-          else:
-            last = index
-            next = index
-          break
-        inc index
+      (last, next) = shape.wrapPoint(start, stop, width)
+
     last = shape.trimEnd(start, last)
     var line = TextLine(first: start, last: last, width: shape.span(start, last))
+
     if wrap:
-      while next < count and shape.kinds[next] == space:
-        inc next
+      next = shape.skipSpaces(next)
+
     let more = next < count or (next == count and stop < count)
     let clamped = maxLines > 0 and result.len + 1 == maxLines and more
+
     if ellipsis and (clamped or (not wrap and exceeds(line.width, width))):
       shape.truncate(line, width)
+
     shape.fit(line, result)
     result.add line
+
     if clamped or not more:
       break
+
     start = next
+
 
 proc size*(shape: TextShape; lines: openArray[TextLine]): tuple[width, height: float32] =
   for line in lines:
     result.width = max(result.width, line.width)
+
   if lines.len > 0:
     result.height = lines[^1].top + lines[^1].ascent - lines[^1].descent

@@ -18,3 +18,6 @@ feature "opengl":
 
 feature "nglfw":
   requires "nglfw"
+
+task stylecheck, "Checks the mechanical code style rules from agents.md":
+  exec "nim r --hints:off tools/stylecheck.nim"

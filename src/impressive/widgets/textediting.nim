@@ -590,7 +590,15 @@ proc breaksGroup(key: Key; modifiers: set[Modifier]): bool =
   else: false
 
 
-proc pressKey(text: var string; edit: var TextEdit; key: Key; modifiers: set[Modifier]; atlas: Atlas; layout: TextLayout; typing: var Typing) =
+proc pressKey(
+  text: var string;
+  edit: var TextEdit;
+  key: Key;
+  modifiers: set[Modifier];
+  atlas: Atlas;
+  layout: TextLayout;
+  typing: var Typing
+) =
   let extend = shift in modifiers
   edit.keepView = false
 
@@ -621,7 +629,14 @@ proc pressKey(text: var string; edit: var TextEdit; key: Key; modifiers: set[Mod
   of yKey: text.redoKey(edit, modifiers)
 
 
-proc typeEvent(text: var string; edit: var TextEdit; event: Event; atlas: Atlas; layout: TextLayout; typing: var Typing) =
+proc typeEvent(
+  text: var string;
+  edit: var TextEdit;
+  event: Event;
+  atlas: Atlas;
+  layout: TextLayout;
+  typing: var Typing
+) =
   case event.kind
   of keyDown: text.pressKey(edit, event.key, event.modifiers, atlas, layout, typing)
   of character:
@@ -633,7 +648,14 @@ proc typeEvent(text: var string; edit: var TextEdit; event: Event; atlas: Atlas;
   edit.snap(text)
 
 
-proc typeEvents(text: var string; edit: var TextEdit; events: seq[Event]; atlas: Atlas; layout: TextLayout; typing: var Typing) =
+proc typeEvents(
+  text: var string;
+  edit: var TextEdit;
+  events: seq[Event];
+  atlas: Atlas;
+  layout: TextLayout;
+  typing: var Typing
+) =
   for event in events:
     if typing.escaped:
       return
@@ -684,7 +706,15 @@ proc extendKey(text: string; edit: var TextEdit; key: Key; modifiers: set[Modifi
   else: discard
 
 
-proc readKey(text: string; edit: var TextEdit; key: Key; modifiers: set[Modifier]; atlas: Atlas; layout: TextLayout; typing: var Typing) =
+proc readKey(
+  text: string;
+  edit: var TextEdit;
+  key: Key;
+  modifiers: set[Modifier];
+  atlas: Atlas;
+  layout: TextLayout;
+  typing: var Typing
+) =
   if key notin {upKey, downKey, pageUpKey, pageDownKey}:
     edit.hasGoal = false
 
@@ -961,15 +991,30 @@ proc visibleEnd(geometry: Geometry; line: int; x: float32): float32 =
   x
 
 
-proc selectionPart(ui: var Ui; edit: TextEdit; geometry: Geometry; line: int; lines: Slice[int]; breakWidth: float32; origin: Vec2) =
+proc selectionPart(
+  ui: var Ui;
+  edit: TextEdit;
+  geometry: Geometry;
+  line: int;
+  lines: Slice[int];
+  breakWidth: float32;
+  origin: Vec2
+) =
   let startX = if line == lines.a: geometry.xOf(edit.selectionStart) else: 0'f32
-  let fullEndX = if line == lines.b: geometry.xOf(edit.selectionEnd) else: geometry.xOf(geometry.lineEnd(line)) + breakWidth
+  let fullEndX =
+    if line == lines.b: geometry.xOf(edit.selectionEnd)
+    else: geometry.xOf(geometry.lineEnd(line)) + breakWidth
   let endX = geometry.visibleEnd(line, fullEndX)
 
   if endX <= startX:
     return
 
-  let part = ui.boxAt(hash("selection"), "", [widgetSelectionClass], [width(endX - startX), height(geometry.lineHeight(line))])
+  let part = ui.boxAt(
+    hash("selection"),
+    "",
+    [widgetSelectionClass],
+    [width(endX - startX), height(geometry.lineHeight(line))]
+  )
   ui.nodes[part.node].style.margin.left += origin.x + startX
   ui.nodes[part.node].style.margin.top += origin.y + geometry.lineTop(line)
   ui.closeBox(part)
@@ -980,7 +1025,14 @@ proc visibleLine(geometry: Geometry; line: int; visible: Slice[float32]): bool =
   top + geometry.lineHeight(line) >= visible.a and top <= visible.b
 
 
-proc selectionParts(ui: var Ui; edit: TextEdit; geometry: Geometry; visible: Slice[float32]; breakWidth: float32; origin = vec2(0, 0)) =
+proc selectionParts(
+  ui: var Ui;
+  edit: TextEdit;
+  geometry: Geometry;
+  visible: Slice[float32];
+  breakWidth: float32;
+  origin = vec2(0, 0)
+) =
   if not edit.hasSelection:
     return
 

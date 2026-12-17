@@ -39,7 +39,13 @@ proc fitImage(ui: var Ui; node: int; image: Image) =
   ui.nodes[node].style.height = size.y
 
 
-proc imageAt*(ui: var Ui; site: Id; image: Image; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc imageAt*(
+  ui: var Ui;
+  site: Id;
+  image: Image;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   result = ui.boxAt(site, "", class, @[backgroundImage(image, slices(0))] & @style)
   ui.fitImage(result.node, image)
   ui.closeBox(result)

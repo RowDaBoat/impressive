@@ -17,11 +17,56 @@ type
 const
   fallbackCjkLanguage = "zh-cn"
   familiesByLanguage = [
-    ("ja", @["Noto Sans CJK JP", "Source Han Sans JP", "Source Han Sans", "Noto Sans JP", "IPAexGothic", "IPAGothic", "VL Gothic", "TakaoGothic", "Yu Gothic", "Meiryo", "MS Gothic"]),
-    ("zh-cn", @["Noto Sans CJK SC", "Source Han Sans SC", "Source Han Sans CN", "Noto Sans SC", "WenQuanYi Micro Hei", "WenQuanYi Zen Hei", "Microsoft YaHei", "SimHei", "Droid Sans Fallback"]),
-    ("zh-tw", @["Noto Sans CJK TC", "Source Han Sans TC", "Source Han Sans TW", "Noto Sans TC", "Microsoft JhengHei", "Noto Sans CJK HK", "WenQuanYi Micro Hei"]),
-    ("zh-hk", @["Noto Sans CJK HK", "Source Han Sans HK", "Noto Sans HK", "Noto Sans CJK TC", "Source Han Sans TC", "Microsoft JhengHei"]),
-    ("ko", @["Noto Sans CJK KR", "Source Han Sans KR", "Source Han Sans K", "Noto Sans KR", "NanumGothic", "Malgun Gothic", "Gulim"])
+    ("ja", @[
+      "Noto Sans CJK JP",
+      "Source Han Sans JP",
+      "Source Han Sans",
+      "Noto Sans JP",
+      "IPAexGothic",
+      "IPAGothic",
+      "VL Gothic",
+      "TakaoGothic",
+      "Yu Gothic",
+      "Meiryo",
+      "MS Gothic"
+    ]),
+    ("zh-cn", @[
+      "Noto Sans CJK SC",
+      "Source Han Sans SC",
+      "Source Han Sans CN",
+      "Noto Sans SC",
+      "WenQuanYi Micro Hei",
+      "WenQuanYi Zen Hei",
+      "Microsoft YaHei",
+      "SimHei",
+      "Droid Sans Fallback"
+    ]),
+    ("zh-tw", @[
+      "Noto Sans CJK TC",
+      "Source Han Sans TC",
+      "Source Han Sans TW",
+      "Noto Sans TC",
+      "Microsoft JhengHei",
+      "Noto Sans CJK HK",
+      "WenQuanYi Micro Hei"
+    ]),
+    ("zh-hk", @[
+      "Noto Sans CJK HK",
+      "Source Han Sans HK",
+      "Noto Sans HK",
+      "Noto Sans CJK TC",
+      "Source Han Sans TC",
+      "Microsoft JhengHei"
+    ]),
+    ("ko", @[
+      "Noto Sans CJK KR",
+      "Source Han Sans KR",
+      "Source Han Sans K",
+      "Noto Sans KR",
+      "NanumGothic",
+      "Malgun Gothic",
+      "Gulim"
+    ])
   ]
 
 
@@ -125,7 +170,25 @@ when defined(windows):
       ("zh-hk", @["msjh.ttc", "mingliu.ttc"]),
       ("ko", @["malgun.ttf", "gulim.ttc"])
     ]
-    otherFiles = ["segoeui.ttf", "seguisym.ttf", "arial.ttf", "Nirmala.ttc", "Nirmala.ttf", "LeelawUI.ttf", "ebrima.ttf", "gadugi.ttf", "himalaya.ttf", "javatext.ttf", "mmrtext.ttf", "monbaiti.ttf", "msyi.ttf", "phagspa.ttf", "taile.ttf", "seguiemj.ttf", "tahoma.ttf"]
+    otherFiles = [
+      "segoeui.ttf",
+      "seguisym.ttf",
+      "arial.ttf",
+      "Nirmala.ttc",
+      "Nirmala.ttf",
+      "LeelawUI.ttf",
+      "ebrima.ttf",
+      "gadugi.ttf",
+      "himalaya.ttf",
+      "javatext.ttf",
+      "mmrtext.ttf",
+      "monbaiti.ttf",
+      "msyi.ttf",
+      "phagspa.ttf",
+      "taile.ttf",
+      "seguiemj.ttf",
+      "tahoma.ttf"
+    ]
 
 
   proc fontsDirectory(): string =
@@ -305,7 +368,8 @@ else:
 
 
   proc readable(path, format: string; index: int): bool =
-    path.len > 0 and path.splitFile.ext.toLowerAscii in readableExtensions and format in readableFormats and index shr 16 == 0
+    path.len > 0 and path.splitFile.ext.toLowerAscii in readableExtensions and
+      format in readableFormats and index shr 16 == 0
 
 
   proc preferenceOf(family: string; preferred: seq[string]): int =

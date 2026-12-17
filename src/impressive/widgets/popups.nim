@@ -18,7 +18,14 @@ proc shown(popup: Handle): bool =
   popup.node > 0
 
 
-proc openPopup*(ui: var Ui; site: Id; open: bool; placement: Placement; class: openArray[Class]; style: openArray[Property]): Handle =
+proc openPopup*(
+  ui: var Ui;
+  site: Id;
+  open: bool;
+  placement: Placement;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle =
   if not open:
     return
 
@@ -42,7 +49,14 @@ proc contextPlacement(ui: var Ui; area: Handle; open: var bool): Placement =
   at(ui.mouse.buttons[MouseButton.right].pressPosition)
 
 
-template popup*(ui: var Ui; open: var bool; placement: Placement; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+template popup*(
+  ui: var Ui;
+  open: var bool;
+  placement: Placement;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   let popupHandle = ui.openPopup(id, open, placement, class, style)

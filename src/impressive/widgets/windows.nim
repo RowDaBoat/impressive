@@ -81,7 +81,12 @@ proc probeStyle(ui: var Ui; id: Id; class: openArray[Class]; style: openArray[Pr
 
 
 proc backdrop(ui: var Ui; frame: Id) =
-  let cover = ui.overlayAt(hash((frame, hash("backdrop"))), at(vec2(0, 0)), [modalBackdropClass], [width(ui.size.x), height(ui.size.y)])
+  let cover = ui.overlayAt(
+    hash((frame, hash("backdrop"))),
+    at(vec2(0, 0)),
+    [modalBackdropClass],
+    [width(ui.size.x), height(ui.size.y)]
+  )
   ui.closeBox(cover)
 
 
@@ -150,7 +155,10 @@ proc beginResize(ui: var Ui; state: WindowState; frame: Handle) =
   ui.resizePress = ui.mouse.position
 
 
-proc resizeSpan(start, length, delta, minimum, maximum: float32; lowEdge, highEdge: bool): tuple[start, length: float32] =
+proc resizeSpan(
+  start, length, delta, minimum, maximum: float32;
+  lowEdge, highEdge: bool
+): tuple[start, length: float32] =
   var low = start
   var high = start + length
 
@@ -172,8 +180,24 @@ proc resize(ui: Ui; state: var WindowState; style: ComputedStyle) =
   let delta = ui.mouse.position - ui.resizePress
   let edges = ui.resizeEdges
   let start = ui.resizeStart
-  let horizontal = resizeSpan(start.position.x, start.size.x, delta.x, style.minWidth, style.maxWidth, leftEdge in edges, rightEdge in edges)
-  let vertical = resizeSpan(start.position.y, start.size.y, delta.y, style.minHeight, style.maxHeight, topEdge in edges, bottomEdge in edges)
+  let horizontal = resizeSpan(
+    start.position.x,
+    start.size.x,
+    delta.x,
+    style.minWidth,
+    style.maxWidth,
+    leftEdge in edges,
+    rightEdge in edges
+  )
+  let vertical = resizeSpan(
+    start.position.y,
+    start.size.y,
+    delta.y,
+    style.minHeight,
+    style.maxHeight,
+    topEdge in edges,
+    bottomEdge in edges
+  )
   state.position = vec2(horizontal.start, vertical.start)
   state.size = vec2(horizontal.length, vertical.length)
 
@@ -317,7 +341,15 @@ proc undock(ui: var Ui; id: Id; state: var WindowState; tab: DockedTab) =
   ui.activeIds[MouseButton.left] = windowTitleId(id)
 
 
-proc openDockedWindow(ui: var Ui; id: Id; leaf: int; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]): WindowFrame =
+proc openDockedWindow(
+  ui: var Ui;
+  id: Id;
+  leaf: int;
+  state: var WindowState;
+  title: string;
+  class: openArray[Class];
+  style: openArray[Property]
+): WindowFrame =
   let tab = ui.dockTab(leaf, title, title)
 
   if tab.closed:
@@ -333,7 +365,13 @@ proc openDockedWindow(ui: var Ui; id: Id; leaf: int; state: var WindowState; tit
   result.docked = true
   result.expanded = true
   ui.openDockPanel(leaf, id)
-  result.window = ui.openBox(ui.scopedId(hash("window")), "", withClass(windowClass, class), @style & @[grow(1), shrink(1), minWidth(0), minHeight(0)], false)
+  result.window = ui.openBox(
+    ui.scopedId(hash("window")),
+    "",
+    withClass(windowClass, class),
+    @style & @[grow(1), shrink(1), minWidth(0), minHeight(0)],
+    false
+  )
   ui.openWindowBody(result, state)
 
 
@@ -355,7 +393,36 @@ proc recordWindow(ui: var Ui; state: var WindowState; title: string) =
   ui.windowRecords[title] = record
 
 
-proc openWindow*(ui: var Ui; site: Id; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]): WindowFrame =
+proc raiseWindow(ui: var Ui; state: var WindowState; id: Id; modal: bool; classes: var seq[Class]) =
+  if modal:
+    classes.add modalClass
+    state.collapsed = false
+
+    if windowBoxId(id) notin ui.previousBounds:
+      ui.focusId = 0
+
+    ui.backdrop(id)
+  else:
+    ui.bringToFront(state, id)
+
+
+proc resizeWindow(ui: var Ui; state: var WindowState; frame: Handle; style: ComputedStyle) =
+  ui.beginResize(state, frame)
+
+  if frame.resizing(state, style):
+    ui.resize(state, style)
+
+  ui.showResizeCursor(frame, state, style)
+
+
+proc openWindow*(
+  ui: var Ui;
+  site: Id;
+  state: var WindowState;
+  title: string;
+  class: openArray[Class];
+  style: openArray[Property]
+): WindowFrame =
   ui.recordWindow(state, title)
 
   if not state.open:
@@ -374,30 +441,20 @@ proc openWindow*(ui: var Ui; site: Id; state: var WindowState; title: string; cl
   ui.adoptMeasured(state, id)
   result.shown = true
   result.modal = modal
-
-  if modal:
-    classes.add modalClass
-    state.collapsed = false
-
-    if windowBoxId(id) notin ui.previousBounds:
-      ui.focusId = 0
-
-    ui.backdrop(id)
-  else:
-    ui.bringToFront(state, id)
-
+  ui.raiseWindow(state, id, modal, classes)
   result.frame = ui.openWindowFrame(id, state, modal)
   let front = modal or id == ui.frontWindow
   let fixed = if modal: @[resizable(false)] else: @[]
-  result.window = ui.openBox(ui.scopedId(hash("window")), "", classes, @style & fixed & state.sizeProperties, false, front)
+  result.window = ui.openBox(
+    ui.scopedId(hash("window")),
+    "",
+    classes,
+    @style & fixed & state.sizeProperties,
+    false,
+    front
+  )
   let windowStyle = ui.nodes[result.window.node].style
-  ui.beginResize(state, result.frame)
-
-  if result.frame.resizing(state, windowStyle):
-    ui.resize(state, windowStyle)
-
-  ui.showResizeCursor(result.frame, state, windowStyle)
-
+  ui.resizeWindow(state, result.frame, windowStyle)
   ui.applySize(result.window, state)
   ui.fitScreen(result.window)
   let caption = ui.titleBar(state, title, not modal)
@@ -408,6 +465,7 @@ proc openWindow*(ui: var Ui; site: Id; state: var WindowState; title: string; cl
 
   if not modal:
     ui.dragOverDock(title, caption.bar)
+
   ui.keepOnScreen(state, id)
   ui.pin(result.frame, state, windowStyle)
 
@@ -449,7 +507,14 @@ proc closeWindow*(ui: var Ui; frame: WindowFrame; state: var WindowState): Handl
     result.closed = true
 
 
-template window*(ui: var Ui; state: var WindowState; title: string; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+template window*(
+  ui: var Ui;
+  state: var WindowState;
+  title: string;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   let windowFrame = ui.openWindow(id, state, title, class, style)

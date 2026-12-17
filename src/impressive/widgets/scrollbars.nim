@@ -37,8 +37,21 @@ proc thumbFraction(ui: Ui; id: Id; orientation: Orientation): float32 =
   fraction
 
 
-proc scrollbarAt*(ui: var Ui; site: Id; offset: var float32; content, viewport: float32; orientation: Orientation; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
-  result = ui.boxAt(site, "", scrollbarClass.orientedClasses(orientation, class), @[orientedDirection(orientation)] & @style)
+proc scrollbarAt*(
+  ui: var Ui;
+  site: Id;
+  offset: var float32;
+  content, viewport: float32;
+  orientation: Orientation;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
+  result = ui.boxAt(
+    site,
+    "",
+    scrollbarClass.orientedClasses(orientation, class),
+    @[orientedDirection(orientation)] & @style
+  )
   let range = max(content - viewport, 0)
   var moved = clamp(offset, 0, range)
   ui.grab(result, orientation)
@@ -52,7 +65,14 @@ proc scrollbarAt*(ui: var Ui; site: Id; offset: var float32; content, viewport: 
   ui.closeBox(result)
 
 
-template scrollbar*(ui: var Ui; offset: var float32; content, viewport: float32; orientation = vertical; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template scrollbar*(
+  ui: var Ui;
+  offset: var float32;
+  content, viewport: float32;
+  orientation = vertical;
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.scrollbarAt(id, offset, content, viewport, orientation, class, style)

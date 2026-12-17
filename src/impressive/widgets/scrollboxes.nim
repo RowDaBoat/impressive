@@ -40,9 +40,18 @@ proc clampOffset(offset, content, view: Vec2): Vec2 =
   vec2(clamp(offset.x, 0, max(content.x - view.x, 0)), clamp(offset.y, 0, max(content.y - view.y, 0)))
 
 
-proc openScrollFrame(ui: var Ui; id: Id; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility; focused: bool): ScrollFrame =
+proc openScrollFrame(
+  ui: var Ui;
+  id: Id;
+  offset: var Vec2;
+  class: openArray[Class];
+  style: openArray[Property];
+  horizontalBar, verticalBar: ScrollbarVisibility;
+  focused: bool
+): ScrollFrame =
   result.root = ui.openBox(id, "", withClass(scrollBoxClass, class), style, false, focused = focused)
-  let viewport = hash((hash((result.root.id, hash("body"))), hash("viewport")))
+  let body = hash((result.root.id, hash("body")))
+  let viewport = hash((body, hash("viewport")))
   let previous = ui.previousBounds.getOrDefault(viewport)
   result.content = previous.content
   result.view = previous.size
@@ -55,7 +64,14 @@ proc openScrollFrame(ui: var Ui; id: Id; offset: var Vec2; class: openArray[Clas
   ui.nodes[result.viewport.node].scrollable = true
 
 
-proc openScrollBox*(ui: var Ui; site: Id; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility): ScrollFrame =
+proc openScrollBox*(
+  ui: var Ui;
+  site: Id;
+  offset: var Vec2;
+  class: openArray[Class];
+  style: openArray[Property];
+  horizontalBar, verticalBar: ScrollbarVisibility
+): ScrollFrame =
   ui.openScrollFrame(ui.scopedId(site), offset, class, style, horizontalBar, verticalBar, false)
 
 
@@ -103,7 +119,14 @@ proc closeScrollBox*(ui: var Ui; frame: ScrollFrame; offset: var Vec2): Handle {
   result.changed = moved != frame.offset
 
 
-template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; horizontalBar, verticalBar: ScrollbarVisibility; body: untyped): Handle =
+template scrollBox*(
+  ui: var Ui;
+  offset: var Vec2;
+  class: openArray[Class];
+  style: openArray[Property];
+  horizontalBar, verticalBar: ScrollbarVisibility;
+  body: untyped
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   let frame = ui.openScrollBox(id, offset, class, style, horizontalBar, verticalBar)
@@ -119,5 +142,11 @@ template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; body:
   ui.scrollBox(offset, class, [], automatic, automatic, body)
 
 
-template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+template scrollBox*(
+  ui: var Ui;
+  offset: var Vec2;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
   ui.scrollBox(offset, class, style, automatic, automatic, body)

@@ -50,7 +50,15 @@ proc textOrigin(viewport, text: ComputedStyle): Vec2 =
   )
 
 
-proc reveal(offset: var Vec2; frame: ScrollFrame; origin: Vec2; geometry: Geometry; target: int; caretWidth: float32; wraps: bool) =
+proc reveal(
+  offset: var Vec2;
+  frame: ScrollFrame;
+  origin: Vec2;
+  geometry: Geometry;
+  target: int;
+  caretWidth: float32;
+  wraps: bool
+) =
   let line = geometry.lineOf(target)
   let top = origin.y + geometry.lineTop(line)
   offset.y = revealed(offset.y, top, top + geometry.lineHeight(line), frame.view.y)
@@ -62,7 +70,13 @@ proc reveal(offset: var Vec2; frame: ScrollFrame; origin: Vec2; geometry: Geomet
   offset.x = revealed(offset.x, left, left + caretWidth, frame.view.x)
 
 
-proc contentSize(viewport, text: ComputedStyle; geometry: Geometry; textWidth: float32; previous: Vec2; wraps: bool): Vec2 =
+proc contentSize(
+  viewport, text: ComputedStyle;
+  geometry: Geometry;
+  textWidth: float32;
+  previous: Vec2;
+  wraps: bool
+): Vec2 =
   let margins = vec2(text.margin.left + text.margin.right, text.margin.top + text.margin.bottom)
   let textHeight = max(geometry.height + text.insets.y, text.minHeight)
   result = previous
@@ -72,7 +86,15 @@ proc contentSize(viewport, text: ComputedStyle; geometry: Geometry; textWidth: f
     result.x = max(result.x, viewport.insets.x + margins.x + textWidth)
 
 
-proc editArea(ui: var Ui; frame: var ScrollFrame; offset: var Vec2; line: Handle; geometry: Geometry; textStyle: ComputedStyle; moved, wraps: bool) =
+proc editArea(
+  ui: var Ui;
+  frame: var ScrollFrame;
+  offset: var Vec2;
+  line: Handle;
+  geometry: Geometry;
+  textStyle: ComputedStyle;
+  moved, wraps: bool
+) =
   let caret = ui.caretStyle(line)
   let viewport = ui.nodes[frame.viewport.node].style
   let origin = textOrigin(viewport, textStyle)
@@ -90,7 +112,14 @@ proc editArea(ui: var Ui; frame: var ScrollFrame; offset: var Vec2; line: Handle
     ui.nodes[line.node].style.minWidth = max(ui.nodes[line.node].style.minWidth, textWidth)
 
 
-proc sizeArea(ui: var Ui; frame: var ScrollFrame; line: Handle; geometry: Geometry; textStyle: ComputedStyle; wraps: bool) =
+proc sizeArea(
+  ui: var Ui;
+  frame: var ScrollFrame;
+  line: Handle;
+  geometry: Geometry;
+  textStyle: ComputedStyle;
+  wraps: bool
+) =
   let viewport = ui.nodes[frame.viewport.node].style
   let textWidth = geometry.width + textStyle.insets.x
   frame.content = contentSize(viewport, textStyle, geometry, textWidth, frame.content, wraps)
@@ -99,7 +128,15 @@ proc sizeArea(ui: var Ui; frame: var ScrollFrame; line: Handle; geometry: Geomet
     ui.nodes[line.node].style.minWidth = max(ui.nodes[line.node].style.minWidth, textWidth)
 
 
-proc textAreaAt*(ui: var Ui; site: Id; value: var string; offset: var Vec2; placeholder: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc textAreaAt*(
+  ui: var Ui;
+  site: Id;
+  value: var string;
+  offset: var Vec2;
+  placeholder: string;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   let id = ui.scopedId(site)
   let classes = withClass(textAreaClass, class)
   let original = value
@@ -115,7 +152,12 @@ proc textAreaAt*(ui: var Ui; site: Id; value: var string; offset: var Vec2; plac
   let textInline = [wrap(wraps), ellipsis(false), maxLines(0)]
   let textStyle = ui.peekStyle(textId, [widgetTextClass], textInline)
   let view = frame.view - ui.nodes[frame.viewport.node].style.insets
-  let layout = TextLayout(style: textStyle, width: ui.wrapWidth(textId, textStyle, view, wraps), page: view.y, multiline: true)
+  let layout = TextLayout(
+    style: textStyle,
+    width: ui.wrapWidth(textId, textStyle, view, wraps),
+    page: view.y,
+    multiline: true
+  )
   let before = ui.textEdit.editState
 
   if focused:
@@ -148,7 +190,14 @@ proc textAreaAt*(ui: var Ui; site: Id; value: var string; offset: var Vec2; plac
   result.changed = value != original
 
 
-template textArea*(ui: var Ui; value: var string; offset: var Vec2; placeholder = ""; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template textArea*(
+  ui: var Ui;
+  value: var string;
+  offset: var Vec2;
+  placeholder = "";
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.textAreaAt(id, value, offset, placeholder, class, style)

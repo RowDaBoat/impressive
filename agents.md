@@ -13,7 +13,9 @@ Answers must be technical and honest.
 
 ## Code style
 - These guidelines are valid for both nim and shader code, when applicable.
+- Run `nimble stylecheck` before finishing a change; it reports offenders of the mechanical rules below as `file:line: rule`.
 - Semantic naming over comments, avoid comments unless absolutely necessary.
+- Break lines greater than 120 characters, lines are broken on characters like: `: , ( [`
 - Never-nester principle: max 1-2 nesting levels; extract methods instead.
 - No `continue` in loops; extract the loop's body to it's own `proc` and use early returns.
 - `camelCase` for procs/variables, `PascalCase` for types.

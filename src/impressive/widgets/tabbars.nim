@@ -33,7 +33,14 @@ proc openTabsPanel(ui: var Ui; frame: var TabsFrame; state: var TabsState) =
   frame.plainBody = ui.boxAt(hash("panel"), "", [tabPanelClass], [])
 
 
-proc openTabs*(ui: var Ui; site: Id; state: var TabsState; orientation: Orientation; class: openArray[Class]; style: openArray[Property]) =
+proc openTabs*(
+  ui: var Ui;
+  site: Id;
+  state: var TabsState;
+  orientation: Orientation;
+  class: openArray[Class];
+  style: openArray[Property]
+) =
   var frame = TabsFrame(orientation: orientation, previous: state.order, shown: state.shown)
 
   if state.selected in state.order:
@@ -109,7 +116,14 @@ proc showTab(frame: var TabsFrame; handle: var Handle) =
   handle.changed = handle.id != frame.shown
 
 
-proc tabButton(ui: var Ui; frame: var TabsFrame; id: Id; label: string; select, closable: bool; class: openArray[Class] = []): Handle =
+proc tabButton(
+  ui: var Ui;
+  frame: var TabsFrame;
+  id: Id;
+  label: string;
+  select, closable: bool;
+  class: openArray[Class] = []
+): Handle =
   let classes = withClass(tabClass, class)
   let peeked = ui.peekAt(id, classes, [], frame.selected == id)
   frame.claim(id, select or peeked.mouseDown)
@@ -119,7 +133,14 @@ proc tabButton(ui: var Ui; frame: var TabsFrame; id: Id; label: string; select, 
   ui.closeBox(result)
 
 
-proc openTab*(ui: var Ui; site: Id; label: string; select, closable: bool; class: openArray[Class]; style: openArray[Property]): Handle =
+proc openTab*(
+  ui: var Ui;
+  site: Id;
+  label: string;
+  select, closable: bool;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle =
   let id = ui.scopedId(hash((site, hash(label))))
   var frame = ui.tabFrames.pop()
   ui.stack.add frame.strip
@@ -243,7 +264,14 @@ proc closeTabs*(ui: var Ui; state: var TabsState): Handle {.discardable.} =
   ui.closeBox(frame.root)
 
 
-template tabs*(ui: var Ui; state: var TabsState; orientation: Orientation; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+template tabs*(
+  ui: var Ui;
+  state: var TabsState;
+  orientation: Orientation;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.openTabs(id, state, orientation, class, style)
@@ -259,7 +287,13 @@ template tabs*(ui: var Ui; state: var TabsState; class: openArray[Class]; body: 
   ui.tabs(state, horizontal, class, [], body)
 
 
-template tabs*(ui: var Ui; state: var TabsState; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+template tabs*(
+  ui: var Ui;
+  state: var TabsState;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
   ui.tabs(state, horizontal, class, style, body)
 
 
@@ -267,7 +301,14 @@ template tabs*(ui: var Ui; state: var TabsState; orientation: Orientation; body:
   ui.tabs(state, orientation, [], [], body)
 
 
-template tab*(ui: var Ui; label: string; select, closable: bool; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+template tab*(
+  ui: var Ui;
+  label: string;
+  select, closable: bool;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   let tabHandle = ui.openTab(id, label, select, closable, class, style)

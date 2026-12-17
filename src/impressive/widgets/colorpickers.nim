@@ -136,7 +136,14 @@ proc colorField(ui: var Ui; value: var Color; state: var ColorPickerState): bool
   ui.closeBox(field)
 
 
-proc colorBar(ui: var Ui; site: string; amount: var float32; class: Class; style: openArray[Property]; orientation = vertical): bool =
+proc colorBar(
+  ui: var Ui;
+  site: string;
+  amount: var float32;
+  class: Class;
+  style: openArray[Property];
+  orientation = vertical
+): bool =
   let bar = ui.boxAt(hash(site), "", [class], @[orientedDirection(orientation)] & @style)
   let across = orientation == vertical
   ui.grab(bar, orientation)
@@ -169,8 +176,9 @@ proc colorHue(ui: var Ui; value: var Color; state: var ColorPickerState): bool =
 
 proc colorAlpha(ui: var Ui; value: var Color): bool =
   var amount = value.a
+  let fade = gradient(Direction.column, [value.opaque, value.clear])
 
-  if not ui.colorBar("alpha", amount, colorAlphaClass, [gradient(Direction.column, [value.opaque, value.clear])]):
+  if not ui.colorBar("alpha", amount, colorAlphaClass, [fade]):
     return
 
   value.a = amount
@@ -198,8 +206,9 @@ proc colorChannel(ui: var Ui; site: string; value: var Color; channel: int): boo
   var amount = value.channel(channel)
   let low = value.opaque.withChannel(channel, 0)
   let high = value.opaque.withChannel(channel, 1)
+  let fade = gradient(Direction.row, [low, high])
 
-  if ui.colorBar("bar", amount, colorChannelBarClass, [gradient(Direction.row, [low, high])], horizontal):
+  if ui.colorBar("bar", amount, colorChannelBarClass, [fade], horizontal):
     value = value.withChannel(channel, amount)
     result = true
 
@@ -226,7 +235,15 @@ proc colorHex(ui: var Ui; picker: Handle; value: var Color; state: var ColorPick
     false
 
 
-proc colorPickerAt*(ui: var Ui; site: Id; value: var Color; state: var ColorPickerState; alpha: bool; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc colorPickerAt*(
+  ui: var Ui;
+  site: Id;
+  value: var Color;
+  state: var ColorPickerState;
+  alpha: bool;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   state.syncHue(value)
   result = ui.boxAt(site, "", withClass(colorPickerClass, class), style)
   let bars = ui.boxAt(hash("bars"), "", [], [direction(Direction.row), gap(8)])
@@ -245,7 +262,15 @@ proc colorPickerAt*(ui: var Ui; site: Id; value: var Color; state: var ColorPick
   result.changed = changed
 
 
-proc colorButtonAt*(ui: var Ui; site: Id; value: var Color; state: var ColorPickerState; alpha: bool; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc colorButtonAt*(
+  ui: var Ui;
+  site: Id;
+  value: var Color;
+  state: var ColorPickerState;
+  alpha: bool;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   result = ui.boxAt(site, "", withClass(colorButtonClass, class), style, state.open)
 
   if result.clicked:
@@ -255,7 +280,8 @@ proc colorButtonAt*(ui: var Ui; site: Id; value: var Color; state: var ColorPick
   let swatch = ui.boxAt(hash("swatch"), "", [colorSwatchClass], [gradient(Direction.row, [shown])])
   ui.closeBox(swatch)
   ui.closeBox(result)
-  let popup = ui.openPopup(hash((result.id, hash("picker"))), state.open, below(result, vec2(0, 4)), [], [])
+  let pickerId = hash((result.id, hash("picker")))
+  let popup = ui.openPopup(pickerId, state.open, below(result, vec2(0, 4)), [], [])
 
   if popup.node > 0:
     result.changed = ui.colorPickerAt(hash("picker"), value, state, alpha, [], []).changed
@@ -263,13 +289,27 @@ proc colorButtonAt*(ui: var Ui; site: Id; value: var Color; state: var ColorPick
   ui.closePopup(popup, state.open)
 
 
-template colorPicker*(ui: var Ui; value: var Color; state: var ColorPickerState; alpha = true; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template colorPicker*(
+  ui: var Ui;
+  value: var Color;
+  state: var ColorPickerState;
+  alpha = true;
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.colorPickerAt(id, value, state, alpha, class, style)
 
 
-template colorButton*(ui: var Ui; value: var Color; state: var ColorPickerState; alpha = true; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template colorButton*(
+  ui: var Ui;
+  value: var Color;
+  state: var ColorPickerState;
+  alpha = true;
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.colorButtonAt(id, value, state, alpha, class, style)

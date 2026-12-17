@@ -32,11 +32,14 @@ type
     state: PropertyKind
     base: bool
 
+
 converter toSelector*(class: Class): Selector =
   Selector(classes: @[class])
 
+
 proc toSelector(selector: Selector): Selector =
   selector
+
 
 proc `and`*[A, B: Class | Selector](a: A; b: B): Selector =
   let left = a.toSelector
@@ -48,35 +51,45 @@ proc `and`*[A, B: Class | Selector](a: A; b: B): Selector =
     parentStates: left.parentStates + right.parentStates
   )
 
+
 proc `>`*[A, B: Class | Selector](parent: A; child: B): Selector =
   let outer = parent.toSelector
   let inner = child.toSelector
   Selector(classes: inner.classes, parent: outer.classes, states: inner.states, parentStates: outer.states)
 
+
 proc withState[T: Class | Selector](selector: T; state: PropertyKind): Selector =
   result = selector.toSelector
   result.states.incl state
 
+
 proc hover*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.hover)
+
 
 proc active*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.active)
 
+
 proc disabled*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.disabled)
+
 
 proc checked*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.checked)
 
+
 proc front*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.front)
+
 
 proc focus*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.focus)
 
+
 proc rule*(selector: Selector; properties: openArray[Property]): Rule =
   Rule(selector: selector, properties: @properties)
+
 
 proc stateKinds(properties: openArray[Property]): set[PropertyKind] =
   for property in properties:
@@ -95,104 +108,374 @@ proc newTheme*(rules: openArray[Rule]): Theme =
   Theme(rules: @rules, index: indexOf(rules))
 
 let builtinRules = [
-  rule(buttonClass, [justify Justify.center, align Align.center]),
-  rule(textClass, [clickThrough true]),
-  rule(iconButtonClass, [justify Justify.center, align Align.center]),
-  rule(widgetIconClass, [clickThrough true]),
-  rule(sliderClass, [align Align.center]),
-  rule(widgetFillClass, [clickThrough true]),
-  rule(widgetKnobClass, [clickThrough true]),
-  rule(widgetRestClass, [clickThrough true]),
-  rule(progressClass, [align Align.stretch]),
-  rule(checkboxClass, [align Align.center]),
-  rule(checkboxClass > widgetBoxClass, [justify Justify.center, align Align.center, clickThrough true]),
-  rule(checkboxClass > widgetLabelClass, [clickThrough true]),
-  rule(radioClass, [align Align.center]),
-  rule(radioClass > widgetBoxClass, [justify Justify.center, align Align.center, clickThrough true]),
-  rule(radioClass > widgetLabelClass, [clickThrough true]),
-  rule(widgetMarkClass, [clickThrough true]),
-  rule(widgetCheckClass, [width 12, height 12, backgroundImage(checkIcon, slices(0))]),
-  rule(scrollbarClass, [align Align.stretch]),
-  rule(widgetThumbClass, [clickThrough true]),
-  rule(scrollBoxClass, [direction Direction.column, align Align.stretch]),
-  rule(scrollBoxClass > widgetBodyClass, [direction Direction.row, align Align.stretch, grow 1, shrink 1]),
-  rule(widgetBodyClass > widgetViewportClass, [direction Direction.column, overflow Overflow.hidden, grow 1, shrink 1]),
-  rule(progressClass > widgetLabelClass, [overlap true, justify Justify.center, align Align.center, clickThrough true]),
-  rule(windowFrameClass, [direction Direction.column, align Align.stretch]),
-  rule(windowClass, [direction Direction.column, align Align.stretch, overflow Overflow.hidden, minWidth 120, minHeight 64]),
-  rule(windowClass > windowTitleClass, [direction Direction.row, align Align.center]),
-  rule(windowTitleClass > windowCaptionClass, [grow 1, shrink 1]),
-  rule(windowButtonClass, [justify Justify.center, align Align.center]),
-  rule(windowButtonClass > widgetMarkClass, [width 12, height 12]),
-  rule(windowCollapseClass > widgetMarkClass, [backgroundImage(collapseIcon, slices(0))]),
-  rule(checked(windowCollapseClass) > widgetMarkClass, [backgroundImage(expandIcon, slices(0))]),
-  rule(windowCloseClass > widgetMarkClass, [backgroundImage(closeIcon, slices(0))]),
-  rule(windowClass > windowBodyClass, [grow 1, shrink 1]),
-  rule(tabsClass, [direction Direction.column, align Align.stretch]),
-  rule(tabsClass and widgetVerticalClass, [direction Direction.row]),
-  rule(tabsClass > tabStripClass, [direction Direction.row, align Align.stretch, overflow Overflow.hidden]),
-  rule((tabsClass and widgetVerticalClass) > tabStripClass, [direction Direction.column]),
-  rule(tabClass, [direction Direction.row, align Align.center, shrink 1]),
-  rule(tabClass > tabLabelClass, [shrink 1, clickThrough true]),
-  rule(tabCloseClass, [justify Justify.center, align Align.center]),
-  rule(tabCloseClass > widgetMarkClass, [width 12, height 12, backgroundImage(closeIcon, slices(0))]),
-  rule(tabsClass > tabPanelClass, [grow 1, shrink 1]),
-  rule(dockSpaceClass, [direction Direction.row, align Align.stretch]),
-  rule(dockSplitClass, [direction Direction.row, align Align.stretch, grow 1, shrink 1]),
-  rule(dockSplitClass and widgetVerticalClass, [direction Direction.column]),
-  rule(dockSplitterClass, [width 4]),
-  rule(dockSplitterClass and widgetVerticalClass, [width 0, height 4]),
-  rule(dockLeafClass, [grow 1, shrink 1, minWidth 60, minHeight 60]),
-  rule(dockLeafClass > tabPanelClass, [direction Direction.column, align Align.stretch]),
-  rule(dockTargetClass, [clickThrough true, layer 1]),
-  rule(dockMarkerClass, [clickThrough true, layer 1]),
-  rule(dockGhostClass, [clickThrough true, layer 1]),
-  rule(textInputClass, [align Align.center, overflow Overflow.hidden]),
-  rule(textAreaClass, [wrap true]),
-  rule(widgetTextClass, [clickThrough true]),
-  rule(widgetSelectionClass, [overlap true, clickThrough true, background color(1, 1, 1, 0.3)]),
-  rule(widgetCaretClass, [overlap true, clickThrough true, width 1, background color(1, 1, 1, 1)]),
-  rule(dropdownClass, [direction Direction.row, align Align.center]),
-  rule(dropdownClass > dropdownLabelClass, [grow 1, shrink 1, clickThrough true]),
-  rule(dropdownArrowClass, [width 12, height 12, clickThrough true, backgroundImage(chevronDownIcon, slices(0))]),
-  rule(checked(dropdownClass) > dropdownArrowClass, [backgroundImage(chevronUpIcon, slices(0))]),
-  rule(dropdownListClass, [direction Direction.column, align Align.stretch]),
-  rule(dropdownListClass > scrollBoxClass, [maxHeight 240]),
-  rule(dropdownOptionClass, [direction Direction.row, align Align.center]),
-  rule(dropdownOptionClass > dropdownLabelClass, [clickThrough true]),
-  rule(tooltipClass, [clickThrough true, layer 3]),
-  rule(modalBackdropClass, [layer 2]),
-  rule(popupClass, [direction Direction.column]),
-  rule(tooltipLabelClass, [clickThrough true]),
-  rule(colorButtonClass, [direction Direction.row, align Align.stretch, width 24, height 24]),
-  rule(colorSwatchClass, [grow 1, direction Direction.row, align Align.stretch, clickThrough true, backgroundImage(checkerIcon, slices(0), fill = Fill.tile)]),
-  rule(colorPickerClass, [direction Direction.column, align Align.stretch, alignSelf Align.start, gap 8]),
-  rule(colorFieldClass, [width 160, height 160, direction Direction.row, align Align.stretch]),
-  rule(colorHueClass, [width 16, align Align.stretch]),
-  rule(colorAlphaClass, [width 16, align Align.stretch, backgroundImage(checkerIcon, slices(0), fill = Fill.tile)]),
-  rule(colorHandleClass, [width 12, height 12, clickThrough true]),
-  rule(colorHueClass > colorHandleClass, [width 16, height 6]),
-  rule(colorAlphaClass > colorHandleClass, [width 16, height 6]),
-  rule(colorChannelClass, [direction Direction.row, align Align.center, gap 8]),
-  rule(colorChannelBarClass, [grow 1, height 16, align Align.stretch]),
-  rule(colorChannelBarClass > colorHandleClass, [width 6, height 16]),
-  rule(colorChannelValueClass, [width 28, clickThrough true]),
+  rule(buttonClass, [
+    justify Justify.center,
+    align Align.center
+  ]),
+  rule(textClass, [
+    clickThrough true
+  ]),
+  rule(iconButtonClass, [
+    justify Justify.center,
+    align Align.center
+  ]),
+  rule(widgetIconClass, [
+    clickThrough true
+  ]),
+  rule(sliderClass, [
+    align Align.center
+  ]),
+  rule(widgetFillClass, [
+    clickThrough true
+  ]),
+  rule(widgetKnobClass, [
+    clickThrough true
+  ]),
+  rule(widgetRestClass, [
+    clickThrough true
+  ]),
+  rule(progressClass, [
+    align Align.stretch
+  ]),
+  rule(checkboxClass, [
+    align Align.center
+  ]),
+  rule(checkboxClass > widgetBoxClass, [
+    justify Justify.center,
+    align Align.center,
+    clickThrough true
+  ]),
+  rule(checkboxClass > widgetLabelClass, [
+    clickThrough true
+  ]),
+  rule(radioClass, [
+    align Align.center
+  ]),
+  rule(radioClass > widgetBoxClass, [
+    justify Justify.center,
+    align Align.center,
+    clickThrough true
+  ]),
+  rule(radioClass > widgetLabelClass, [
+    clickThrough true
+  ]),
+  rule(widgetMarkClass, [
+    clickThrough true
+  ]),
+  rule(widgetCheckClass, [
+    width 12,
+    height 12,
+    backgroundImage(checkIcon, slices(0))
+  ]),
+  rule(scrollbarClass, [
+    align Align.stretch
+  ]),
+  rule(widgetThumbClass, [
+    clickThrough true
+  ]),
+  rule(scrollBoxClass, [
+    direction Direction.column,
+    align Align.stretch
+  ]),
+  rule(scrollBoxClass > widgetBodyClass, [
+    direction Direction.row,
+    align Align.stretch,
+    grow 1,
+    shrink 1
+  ]),
+  rule(widgetBodyClass > widgetViewportClass, [
+    direction Direction.column,
+    overflow Overflow.hidden,
+    grow 1,
+    shrink 1
+  ]),
+  rule(progressClass > widgetLabelClass, [
+    overlap true,
+    justify Justify.center,
+    align Align.center,
+    clickThrough true
+  ]),
+  rule(windowFrameClass, [
+    direction Direction.column,
+    align Align.stretch
+  ]),
+  rule(windowClass, [
+    direction Direction.column,
+    align Align.stretch,
+    overflow Overflow.hidden,
+    minWidth 120,
+    minHeight 64
+  ]),
+  rule(windowClass > windowTitleClass, [
+    direction Direction.row,
+    align Align.center
+  ]),
+  rule(windowTitleClass > windowCaptionClass, [
+    grow 1,
+    shrink 1
+  ]),
+  rule(windowButtonClass, [
+    justify Justify.center,
+    align Align.center
+  ]),
+  rule(windowButtonClass > widgetMarkClass, [
+    width 12,
+    height 12
+  ]),
+  rule(windowCollapseClass > widgetMarkClass, [
+    backgroundImage(collapseIcon, slices(0))
+  ]),
+  rule(checked(windowCollapseClass) > widgetMarkClass, [
+    backgroundImage(expandIcon, slices(0))
+  ]),
+  rule(windowCloseClass > widgetMarkClass, [
+    backgroundImage(closeIcon, slices(0))
+  ]),
+  rule(windowClass > windowBodyClass, [
+    grow 1,
+    shrink 1
+  ]),
+  rule(tabsClass, [
+    direction Direction.column,
+    align Align.stretch
+  ]),
+  rule(tabsClass and widgetVerticalClass, [
+    direction Direction.row
+  ]),
+  rule(tabsClass > tabStripClass, [
+    direction Direction.row,
+    align Align.stretch,
+    overflow Overflow.hidden
+  ]),
+  rule((tabsClass and widgetVerticalClass) > tabStripClass, [
+    direction Direction.column
+  ]),
+  rule(tabClass, [
+    direction Direction.row,
+    align Align.center,
+    shrink 1
+  ]),
+  rule(tabClass > tabLabelClass, [
+    shrink 1,
+    clickThrough true
+  ]),
+  rule(tabCloseClass, [
+    justify Justify.center,
+    align Align.center
+  ]),
+  rule(tabCloseClass > widgetMarkClass, [
+    width 12,
+    height 12,
+    backgroundImage(closeIcon, slices(0))
+  ]),
+  rule(tabsClass > tabPanelClass, [
+    grow 1,
+    shrink 1
+  ]),
+  rule(dockSpaceClass, [
+    direction Direction.row,
+    align Align.stretch
+  ]),
+  rule(dockSplitClass, [
+    direction Direction.row,
+    align Align.stretch,
+    grow 1,
+    shrink 1
+  ]),
+  rule(dockSplitClass and widgetVerticalClass, [
+    direction Direction.column
+  ]),
+  rule(dockSplitterClass, [
+    width 4
+  ]),
+  rule(dockSplitterClass and widgetVerticalClass, [
+    width 0,
+    height 4
+  ]),
+  rule(dockLeafClass, [
+    grow 1,
+    shrink 1,
+    minWidth 60,
+    minHeight 60
+  ]),
+  rule(dockLeafClass > tabPanelClass, [
+    direction Direction.column,
+    align Align.stretch
+  ]),
+  rule(dockTargetClass, [
+    clickThrough true,
+    layer 1
+  ]),
+  rule(dockMarkerClass, [
+    clickThrough true,
+    layer 1
+  ]),
+  rule(dockGhostClass, [
+    clickThrough true,
+    layer 1
+  ]),
+  rule(textInputClass, [
+    align Align.center,
+    overflow Overflow.hidden
+  ]),
+  rule(textAreaClass, [
+    wrap true
+  ]),
+  rule(widgetTextClass, [
+    clickThrough true
+  ]),
+  rule(widgetSelectionClass, [
+    overlap true,
+    clickThrough true,
+    background color(1, 1, 1, 0.3)
+  ]),
+  rule(widgetCaretClass, [
+    overlap true,
+    clickThrough true,
+    width 1,
+    background color(1, 1, 1, 1)
+  ]),
+  rule(dropdownClass, [
+    direction Direction.row,
+    align Align.center
+  ]),
+  rule(dropdownClass > dropdownLabelClass, [
+    grow 1,
+    shrink 1,
+    clickThrough true
+  ]),
+  rule(dropdownArrowClass, [
+    width 12,
+    height 12,
+    clickThrough true,
+    backgroundImage(chevronDownIcon, slices(0))
+  ]),
+  rule(checked(dropdownClass) > dropdownArrowClass, [
+    backgroundImage(chevronUpIcon, slices(0))
+  ]),
+  rule(dropdownListClass, [
+    direction Direction.column,
+    align Align.stretch
+  ]),
+  rule(dropdownListClass > scrollBoxClass, [
+    maxHeight 240
+  ]),
+  rule(dropdownOptionClass, [
+    direction Direction.row,
+    align Align.center
+  ]),
+  rule(dropdownOptionClass > dropdownLabelClass, [
+    clickThrough true
+  ]),
+  rule(tooltipClass, [
+    clickThrough true,
+    layer 3
+  ]),
+  rule(modalBackdropClass, [
+    layer 2
+  ]),
+  rule(popupClass, [
+    direction Direction.column
+  ]),
+  rule(tooltipLabelClass, [
+    clickThrough true
+  ]),
+  rule(colorButtonClass, [
+    direction Direction.row,
+    align Align.stretch,
+    width 24,
+    height 24
+  ]),
+  rule(colorSwatchClass, [
+    grow 1,
+    direction Direction.row,
+    align Align.stretch,
+    clickThrough true,
+    backgroundImage(checkerIcon, slices(0), fill = Fill.tile)
+  ]),
+  rule(colorPickerClass, [
+    direction Direction.column,
+    align Align.stretch,
+    alignSelf Align.start,
+    gap 8
+  ]),
+  rule(colorFieldClass, [
+    width 160,
+    height 160,
+    direction Direction.row,
+    align Align.stretch
+  ]),
+  rule(colorHueClass, [
+    width 16,
+    align Align.stretch
+  ]),
+  rule(colorAlphaClass, [
+    width 16,
+    align Align.stretch,
+    backgroundImage(checkerIcon, slices(0), fill = Fill.tile)
+  ]),
+  rule(colorHandleClass, [
+    width 12,
+    height 12,
+    clickThrough true
+  ]),
+  rule(colorHueClass > colorHandleClass, [
+    width 16,
+    height 6
+  ]),
+  rule(colorAlphaClass > colorHandleClass, [
+    width 16,
+    height 6
+  ]),
+  rule(colorChannelClass, [
+    direction Direction.row,
+    align Align.center,
+    gap 8
+  ]),
+  rule(colorChannelBarClass, [
+    grow 1,
+    height 16,
+    align Align.stretch
+  ]),
+  rule(colorChannelBarClass > colorHandleClass, [
+    width 6,
+    height 16
+  ]),
+  rule(colorChannelValueClass, [
+    width 28,
+    clickThrough true
+  ]),
 ]
 
 var builtinIndex = indexOf(builtinRules)
 
-const stateOrder = [PropertyKind.hover, PropertyKind.active, PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.focus]
+const stateOrder = [
+  PropertyKind.hover,
+  PropertyKind.active,
+  PropertyKind.disabled,
+  PropertyKind.checked,
+  PropertyKind.front,
+  PropertyKind.focus
+]
+
 
 proc specificity(selector: Selector): int =
   selector.classes.len + selector.parent.len + selector.states.card + selector.parentStates.card
+
 
 proc containsAll(classes, required: openArray[Class]): bool =
   for class in required:
     if class notin classes:
       return false
+
   true
 
-proc matches(selector: Selector; classes, parentClasses: openArray[Class]; states, parentStates: set[PropertyKind]): bool =
+
+proc matches(
+  selector: Selector;
+  classes, parentClasses: openArray[Class];
+  states, parentStates: set[PropertyKind]
+): bool =
   if selector.classes.len == 0:
     return false
 
@@ -220,6 +503,7 @@ proc statesOf(hovered, pressed, disabled, checked, front, focused: bool): set[Pr
 
   if focused:
     result.incl PropertyKind.focus
+
 
 proc dropDuplicates(values: var seq[int]) =
   var kept = 0
@@ -251,6 +535,28 @@ proc addEntries(entries: var seq[Entry]; theme: Theme; index: int; states: set[P
     if state in states and state in theme.index.states[index]:
       entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: state)
 
+
+proc gatherEntries(theme: Theme; classes, parentClasses: openArray[Class]; states, parentStates: set[PropertyKind]) =
+  theme.index.gather(classes)
+  theme.entries.setLen(0)
+
+  for index in theme.index.found:
+    if theme.rules[index].selector.matches(classes, parentClasses, states, parentStates):
+      theme.entries.addEntries(theme, index, states)
+
+  theme.entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
+
+
+proc applyEntries(computed: var ComputedStyle; theme: Theme) =
+  for entry in theme.entries:
+    let properties {.cursor.} = theme.rules[entry.rule].properties
+
+    if entry.base:
+      computed.apply(properties)
+    else:
+      computed.applyState(properties, entry.state)
+
+
 proc compute*(
   theme: Theme;
   classes, parentClasses: openArray[Class];
@@ -266,32 +572,31 @@ proc compute*(
   result = ComputedStyle()
   let states = statesOf(hovered, pressed, disabled, checked, front, focused)
   builtinIndex.gather(classes)
+
   for index in builtinIndex.found:
     if builtinRules[index].selector.matches(classes, parentClasses, states, parentStates):
       result.apply(builtinRules[index].properties)
+
   if not theme.isNil:
-    theme.index.gather(classes)
-    theme.entries.setLen(0)
-    for index in theme.index.found:
-      if theme.rules[index].selector.matches(classes, parentClasses, states, parentStates):
-        theme.entries.addEntries(theme, index, states)
-    theme.entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
-    for entry in theme.entries:
-      let properties {.cursor.} = theme.rules[entry.rule].properties
-      if entry.base:
-        result.apply(properties)
-      else:
-        result.applyState(properties, entry.state)
+    theme.gatherEntries(classes, parentClasses, states, parentStates)
+    result.applyEntries(theme)
+
   result.apply(inline)
+
   if hovered:
     result.applyState(inline, PropertyKind.hover)
+
   if pressed:
     result.applyState(inline, PropertyKind.active)
+
   if disabled:
     result.applyState(inline, PropertyKind.disabled)
+
   if checked:
     result.applyState(inline, PropertyKind.checked)
+
   if front:
     result.applyState(inline, PropertyKind.front)
+
   if focused:
     result.applyState(inline, PropertyKind.focus)

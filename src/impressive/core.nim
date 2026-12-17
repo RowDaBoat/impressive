@@ -27,7 +27,8 @@ export icons
 export curve.Anchor, curve.AnchorKind, curve.Knot, curve.anchor, curve.knot
 export layout.Placement
 export colr.ColorGlyph, colr.ColorRasterizer, colr.colrRasterizer
-export text.Atlas, text.Font, text.FontId, text.newAtlas, text.add, text.remove, text.attach, text.font, text.fontFace, text.toSize, text.`==`
+export text.Atlas, text.Font, text.FontId, text.newAtlas, text.add, text.remove,
+  text.attach, text.font, text.fontFace, text.toSize, text.`==`
 
 type
   MouseButton* = enum
@@ -267,6 +268,19 @@ type
     grip: float32
     inert: bool
 
+  SliceGrid = object
+    columnEdges: array[4, float32]
+    rowEdges: array[4, float32]
+    columnCoordinates: array[4, float32]
+    rowCoordinates: array[4, float32]
+    origin: Vec2
+    extent: Vec2
+    pixels: Vec2
+    texture: uint32
+    fill: Fill
+    tint: Color
+    radii: Vec4
+
   Ui* = object
     size: Vec2
     scale: float32
@@ -328,8 +342,10 @@ const
 
 let emptyShape = TextShape()
 
+
 proc imageTexture(index: int): uint32 =
   colorTexture + 1 + index.uint32
+
 
 proc newImpressive*(atlas: Atlas; theme: Theme = nil): Ui =
   for icon in builtinIcons:
@@ -337,62 +353,82 @@ proc newImpressive*(atlas: Atlas; theme: Theme = nil): Ui =
 
   Ui(atlas: atlas, theme: theme, mouse: Mouse(position: vec2(-Inf, -Inf)), drawList: DrawList())
 
+
 proc `theme=`*(ui: var Ui; theme: Theme) =
   ui.theme = theme
+
 
 proc id*(handle: Handle): Id =
   handle.id
 
+
 proc hovered*(handle: Handle): bool =
   handle.hovered
+
 
 proc scroll*(handle: Handle): Vec2 =
   handle.scrollDelta
 
+
 proc pressed*(handle: Handle; button = MouseButton.left): bool =
   button in handle.pressedButtons
+
 
 proc held*(handle: Handle; button = MouseButton.left): bool =
   button in handle.heldButtons
 
+
 proc clicked*(handle: Handle; button = MouseButton.left): bool =
   button in handle.clickedButtons
+
 
 proc mouseDown*(handle: Handle; button = MouseButton.left): bool =
   button in handle.downButtons
 
+
 proc mouseUp*(handle: Handle; button = MouseButton.left): bool =
   button in handle.upButtons
+
 
 proc dismissed*(handle: Handle; button = MouseButton.left): bool =
   button in handle.dismissedButtons
 
+
 proc changed*(handle: Handle): bool =
   handle.changed
+
 
 proc checked*(handle: Handle): bool =
   handle.checked
 
+
 proc closed*(handle: Handle): bool =
   handle.closed
+
 
 proc focused*(handle: Handle): bool =
   handle.focused
 
+
 proc submitted*(handle: Handle): bool =
   handle.submitted
+
 
 proc expanded*(frame: WindowFrame): bool =
   frame.expanded
 
+
 proc clickCount*(handle: Handle; button = MouseButton.left): int =
   handle.clickCounts[button]
+
 
 proc mouseCursor*(ui: Ui): MouseCursor =
   ui.mouseCursor
 
+
 proc `clipboard=`*(ui: var Ui; clipboard: Clipboard) =
   ui.clipboard = clipboard
+
 
 proc clipboardText*(ui: Ui): string =
   if ui.clipboard.read.isNil:
@@ -400,14 +436,17 @@ proc clipboardText*(ui: Ui): string =
 
   ui.clipboard.read()
 
+
 proc `clipboardText=`*(ui: var Ui; text: string) =
   ui.clipboardFallback = text
 
   if not ui.clipboard.write.isNil:
     ui.clipboard.write(text)
 
+
 proc callSiteId*(file: string; line, column: int): Id =
   hash((file, line, column))
+
 
 macro callSite*(node: typed): Id =
   let info = node.lineInfoObj
@@ -466,8 +505,10 @@ proc radiiOf(style: ComputedStyle): Vec4 =
   let radius = style.radius
   vec4(radius.topLeft, radius.topRight, radius.bottomRight, radius.bottomLeft)
 
+
 proc modulate(a, b: Color): Color =
   color(a.r * b.r, a.g * b.g, a.b * b.b, a.a * b.a)
+
 
 proc orient(image: Image; v: float32): float32 =
   if image.flipped:
@@ -485,10 +526,47 @@ proc orient(image: Image; uv: Vec2): Vec2 =
   vec2(uv.x, image.orient(uv.y))
 
 
+proc drawSliceCell(ui: var Ui; grid: SliceGrid; row, column: int) =
+  let corner = vec2(grid.columnEdges[column], grid.rowEdges[row])
+  let pieceSize = vec2(grid.columnEdges[column + 1], grid.rowEdges[row + 1]) - corner
+
+  if pieceSize.x <= 0 or pieceSize.y <= 0:
+    return
+
+  let uv0 = vec2(grid.columnCoordinates[column], grid.rowCoordinates[row])
+  let uv1 = vec2(grid.columnCoordinates[column + 1], grid.rowCoordinates[row + 1])
+  let local = corner - grid.origin
+  let source = (uv1 - uv0) * grid.pixels * ui.scale
+  let tiled = grid.fill == tile and (row == 1 or column == 1) and source.x > 0 and source.y > 0
+
+  if tiled:
+    let repeats = vec2(
+      if column == 1: pieceSize.x / source.x else: 1,
+      if row == 1: pieceSize.y / source.y else: 1
+    )
+    let tileRegion = vec4(uv0.x, uv0.y, uv1.x - uv0.x, uv1.y - uv0.y)
+    ui.drawList.addPiece(
+      corner,
+      pieceSize,
+      vec2(0, 0),
+      repeats,
+      grid.tint,
+      grid.radii,
+      grid.texture,
+      local,
+      grid.extent,
+      tileRegion
+    )
+  else:
+    ui.drawList.addPiece(corner, pieceSize, uv0, uv1, grid.tint, grid.radii, grid.texture, local, grid.extent)
+
+
 proc drawSlices(ui: var Ui; position, size: Vec2; slice: BackgroundImage; tint: Color; radii: Vec4) =
   let index = ui.atlas.imageIndex(slice.image)
+
   if index < 0:
     return
+
   let image = ui.atlas.images[index]
   let pixels = vec2(image.width.float32, image.height.float32)
   let slices = slice.slices
@@ -497,6 +575,7 @@ proc drawSlices(ui: var Ui; position, size: Vec2; slice: BackgroundImage; tint: 
   let low = vec2(slices.left, slices.top) * ui.scale
   let high = vec2(slices.right, slices.bottom) * ui.scale
   var fit = vec2(1, 1)
+
   if low.x + high.x > extent.x: fit.x = extent.x / (low.x + high.x)
   if low.y + high.y > extent.y: fit.y = extent.y / (low.y + high.y)
   let first = vec2(round(origin.x), round(origin.y))
@@ -505,26 +584,24 @@ proc drawSlices(ui: var Ui; position, size: Vec2; slice: BackgroundImage; tint: 
   let ys = [first.y, round(origin.y + low.y * fit.y), round(origin.y + extent.y - high.y * fit.y), last.y]
   let us = [0'f32, clamp(slices.left / pixels.x, 0, 1), clamp(1 - slices.right / pixels.x, 0, 1), 1]
   let vs = image.orient([0'f32, clamp(slices.top / pixels.y, 0, 1), clamp(1 - slices.bottom / pixels.y, 0, 1), 1])
+  let grid = SliceGrid(
+    columnEdges: xs,
+    rowEdges: ys,
+    columnCoordinates: us,
+    rowCoordinates: vs,
+    origin: origin,
+    extent: extent,
+    pixels: pixels,
+    texture: imageTexture(index),
+    fill: slice.fill,
+    tint: tint,
+    radii: radii
+  )
+
   for row in 0 .. 2:
     for column in 0 .. 2:
-      let corner = vec2(xs[column], ys[row])
-      let pieceSize = vec2(xs[column + 1], ys[row + 1]) - corner
-      if pieceSize.x <= 0 or pieceSize.y <= 0:
-        continue
-      let uv0 = vec2(us[column], vs[row])
-      let uv1 = vec2(us[column + 1], vs[row + 1])
-      let local = corner - origin
-      let source = (uv1 - uv0) * pixels * ui.scale
-      let tiled = slice.fill == tile and (row == 1 or column == 1) and source.x > 0 and source.y > 0
-      if tiled:
-        let repeats = vec2(
-          if column == 1: pieceSize.x / source.x else: 1,
-          if row == 1: pieceSize.y / source.y else: 1
-        )
-        let rect = vec4(uv0.x, uv0.y, uv1.x - uv0.x, uv1.y - uv0.y)
-        ui.drawList.addPiece(corner, pieceSize, vec2(0, 0), repeats, tint, radii, imageTexture(index), local, extent, rect)
-      else:
-        ui.drawList.addPiece(corner, pieceSize, uv0, uv1, tint, radii, imageTexture(index), local, extent)
+      ui.drawSliceCell(grid, row, column)
+
 
 proc isSliced(slices: Sides): bool =
   slices.top > 0 or slices.right > 0 or slices.bottom > 0 or slices.left > 0
@@ -556,12 +633,28 @@ proc drawFitted(ui: var Ui; position, size: Vec2; slice: BackgroundImage; fit: F
     return
 
   if fit == contain:
-    let rect = containRect(position, size, pixels)
-    ui.drawList.addQuad(rect.position * ui.scale, rect.size * ui.scale, image.orient(vec2(0, 0)), image.orient(vec2(1, 1)), tint, radii, imageTexture(index))
+    let contained = containRect(position, size, pixels)
+    ui.drawList.addQuad(
+      contained.position * ui.scale,
+      contained.size * ui.scale,
+      image.orient(vec2(0, 0)),
+      image.orient(vec2(1, 1)),
+      tint,
+      radii,
+      imageTexture(index)
+    )
     return
 
   let uvs = coverUvs(size, pixels)
-  ui.drawList.addQuad(position * ui.scale, size * ui.scale, image.orient(uvs.low), image.orient(uvs.high), tint, radii, imageTexture(index))
+  ui.drawList.addQuad(
+    position * ui.scale,
+    size * ui.scale,
+    image.orient(uvs.low),
+    image.orient(uvs.high),
+    tint,
+    radii,
+    imageTexture(index)
+  )
 
 
 proc drawImage(ui: var Ui; position, size: Vec2; style: ComputedStyle; radii: Vec4) =
@@ -605,18 +698,40 @@ proc drawGradient(ui: var Ui; position, size: Vec2; gradient: Gradient; radii: V
 proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   let white = ui.atlas.whiteUv
   let radii = style.radiiOf
+
   if style.background.a > 0:
-    ui.drawList.addQuad(position * ui.scale, size * ui.scale, white, white, style.background, radii * ui.scale, atlasTexture)
+    ui.drawList.addQuad(
+      position * ui.scale,
+      size * ui.scale,
+      white,
+      white,
+      style.background,
+      radii * ui.scale,
+      atlasTexture
+    )
+
   ui.drawImage(position, size, style, radii * ui.scale)
   ui.drawGradient(position, size, style.gradient, radii * ui.scale)
+
   if style.border > 0 and style.borderColor.a > 0:
-    ui.drawList.addQuad(position * ui.scale, size * ui.scale, white, white, style.borderColor, radii * ui.scale, atlasTexture, style.border * ui.scale)
+    ui.drawList.addQuad(
+      position * ui.scale,
+      size * ui.scale,
+      white,
+      white,
+      style.borderColor,
+      radii * ui.scale,
+      atlasTexture,
+      style.border * ui.scale
+    )
+
 
 proc shape(ui: Ui; text: string; style: ComputedStyle): TextShape =
   if text.len == 0 or not ui.atlas.hasFonts:
     return emptyShape
 
   ui.atlas.shape(style.font, text, style.fontSize, style.language)
+
 
 proc drawGlyph(ui: var Ui; pen: Vec2; glyph: Glyph; style: ComputedStyle) =
   if glyph.size.x <= 0 or glyph.size.y <= 0:
@@ -643,19 +758,25 @@ proc drawGlyphs(ui: var Ui; pen: var Vec2; glyphs: openArray[ShapedGlyph]; style
     ui.drawGlyph(pen, shaped.glyph, style)
     pen.x += shaped.glyph.advance
 
+
 proc drawText(ui: var Ui; position: Vec2; node: Node) =
   if not ui.atlas.hasFonts:
     return
+
   let style = node.style
+
   for line in node.lines:
     var pen = vec2(position.x * ui.scale, (position.y + line.top + line.ascent) * ui.scale)
     ui.drawGlyphs(pen, node.shape.glyphs.toOpenArray(line.first, line.last - 1), style)
+
     if line.ellipsis:
       ui.drawGlyphs(pen, node.shape.ellipsisGlyphs, style)
+
 
 proc contains(position, size, point: Vec2): bool =
   point.x >= position.x and point.y >= position.y and
     point.x < position.x + size.x and point.y < position.y + size.y
+
 
 proc contains(bounds: Bounds; point: Vec2): bool =
   if not contains(bounds.clip.position, bounds.clip.size, point):
@@ -666,26 +787,33 @@ proc contains(bounds: Bounds; point: Vec2): bool =
 
   contains(bounds.position, bounds.size, point)
 
+
 proc scaled(clip: ClipRect; scale: float32): ClipRect =
   ClipRect(position: clip.position * scale, size: clip.size * scale)
+
 
 proc paddingBox(node: Node): ClipRect =
   let border = vec2(node.style.border, node.style.border)
   ClipRect(position: node.position + border, size: max(node.size - border * 2, vec2(0, 0)))
 
+
 proc scopedId(ui: var Ui; site: Id): Id =
   result = hash((ui.scopes[^1], site))
   let occurrence = ui.used.getOrDefault(result, 0)
   ui.used[result] = occurrence + 1
+
   if occurrence > 0:
     result = hash((result, occurrence))
+
 
 proc pushScope*(ui: var Ui; key: Hash) =
   ui.scopes.add hash((ui.scopes[^1], key))
 
+
 proc popScope*(ui: var Ui) =
   if ui.scopes.len > 1:
     ui.scopes.setLen(ui.scopes.len - 1)
+
 
 proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
   result.id = id
@@ -721,8 +849,27 @@ proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
       result.clickedButtons.incl button
 
 
-proc stateStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[Class]; style: openArray[Property]; inherited: bool; parentStates: set[PropertyKind]): ComputedStyle =
-  result = compute(ui.theme, class, parentClasses, style, handle.hovered, handle.held(left), inherited, parentStates, handle.checked, handle.front, handle.focused)
+proc stateStyle(
+  ui: var Ui;
+  handle: var Handle;
+  class, parentClasses: openArray[Class];
+  style: openArray[Property];
+  inherited: bool;
+  parentStates: set[PropertyKind]
+): ComputedStyle =
+  result = compute(
+    ui.theme,
+    class,
+    parentClasses,
+    style,
+    handle.hovered,
+    handle.held(left),
+    inherited,
+    parentStates,
+    handle.checked,
+    handle.front,
+    handle.focused
+  )
 
   if inherited:
     result.disabled = true
@@ -732,10 +879,25 @@ proc stateStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[
     return
 
   handle = Handle(id: handle.id, checked: handle.checked, front: handle.front)
-  result = compute(ui.theme, class, parentClasses, style, disabled = true, parentStates = parentStates, checked = handle.checked, front = handle.front)
+  result = compute(
+    ui.theme,
+    class,
+    parentClasses,
+    style,
+    disabled = true,
+    parentStates = parentStates,
+    checked = handle.checked,
+    front = handle.front
+  )
 
 
-proc computeStyle(ui: var Ui; handle: var Handle; class, parentClasses: openArray[Class]; style: openArray[Property]; parentStates: set[PropertyKind]): ComputedStyle =
+proc computeStyle(
+  ui: var Ui;
+  handle: var Handle;
+  class, parentClasses: openArray[Class];
+  style: openArray[Property];
+  parentStates: set[PropertyKind]
+): ComputedStyle =
   let parent = ui.nodes[ui.stack[^1]].style
   result = ui.stateStyle(handle, class, parentClasses, style, parent.disabled, parentStates)
 
@@ -763,7 +925,16 @@ proc statesOf(handle: Handle; style: ComputedStyle): set[PropertyKind] =
     result.incl PropertyKind.focus
 
 
-proc openBox(ui: var Ui; id: Id; text: string; class: openArray[Class]; style: openArray[Property]; checked: bool; front = false; focused = false): Handle =
+proc openBox(
+  ui: var Ui;
+  id: Id;
+  text: string;
+  class: openArray[Class];
+  style: openArray[Property];
+  checked: bool;
+  front = false;
+  focused = false
+): Handle =
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
   result.checked = checked
@@ -777,7 +948,14 @@ proc openBox(ui: var Ui; id: Id; text: string; class: openArray[Class]; style: o
   ui.scopes.add id
 
 
-proc boxAt*(ui: var Ui; site: Id; text: string; class: openArray[Class]; style: openArray[Property]; checked = false): Handle {.discardable.} =
+proc boxAt*(
+  ui: var Ui;
+  site: Id;
+  text: string;
+  class: openArray[Class];
+  style: openArray[Property];
+  checked = false
+): Handle {.discardable.} =
   ui.openBox(ui.scopedId(site), text, class, style, checked)
 
 
@@ -791,11 +969,14 @@ proc peekAt(ui: var Ui; id: Id; class: openArray[Class]; style: openArray[Proper
 proc clickedAt(ui: var Ui; id: Id; class: openArray[Class]; style: openArray[Property]; checked: bool): bool =
   ui.peekAt(id, class, style, checked).clicked
 
+
 proc closeBox*(ui: var Ui; handle: Handle): Handle {.discardable.} =
   if ui.stack.len > 1:
     ui.stack.setLen(ui.stack.len - 1)
+
   ui.popScope()
   handle
+
 
 template box*(ui: var Ui; text: string; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
   const site = instantiationInfo(-1, true)
@@ -804,33 +985,49 @@ template box*(ui: var Ui; text: string; class: openArray[Class]; style: openArra
   body
   ui.closeBox(handle)
 
+
 template box*(ui: var Ui; body: untyped): Handle =
   ui.box("", [], [], body)
+
 
 template box*(ui: var Ui; text: string; body: untyped): Handle =
   ui.box(text, [], [], body)
 
+
 template box*(ui: var Ui; class: openArray[Class]; body: untyped): Handle =
   ui.box("", class, [], body)
+
 
 template box*(ui: var Ui; style: openArray[Property]; body: untyped): Handle =
   ui.box("", [], style, body)
 
+
 template box*(ui: var Ui; text: string; class: openArray[Class]; body: untyped): Handle =
   ui.box(text, class, [], body)
+
 
 template box*(ui: var Ui; text: string; style: openArray[Property]; body: untyped): Handle =
   ui.box(text, [], style, body)
 
+
 template box*(ui: var Ui; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
   ui.box("", class, style, body)
+
 
 template keyed*(ui: var Ui; key: typed; body: untyped) =
   ui.pushScope(hash(key))
   body
   ui.popScope()
 
-proc lineAt*(ui: var Ui; site: Id; knots: openArray[Knot]; class: openArray[Class]; style: openArray[Property]; checked = false): Handle {.discardable.} =
+
+proc lineAt*(
+  ui: var Ui;
+  site: Id;
+  knots: openArray[Knot];
+  class: openArray[Class];
+  style: openArray[Property];
+  checked = false
+): Handle {.discardable.} =
   let id = ui.scopedId(site)
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
@@ -859,7 +1056,13 @@ proc openFloating(ui: var Ui; handle: Handle; class: openArray[Class]; computed:
   ui.scopes.add handle.id
 
 
-proc overlayAt*(ui: var Ui; site: Id; placement: Placement; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc overlayAt*(
+  ui: var Ui;
+  site: Id;
+  placement: Placement;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   let id = ui.scopedId(site)
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
@@ -876,7 +1079,13 @@ proc overlayAt*(ui: var Ui; site: Id; placement: Placement; class: openArray[Cla
   ui.nodes[result.node].placement = placement
 
 
-template overlay*(ui: var Ui; placement: Placement; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+template overlay*(
+  ui: var Ui;
+  placement: Placement;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   let handle = ui.overlayAt(id, placement, class, style)
@@ -990,6 +1199,11 @@ proc hitTest(ui: var Ui) =
       ui.releaseIds[button] = ui.hoverId
 
 
+proc resetHoverTimes(ui: var Ui) =
+  for since in ui.hoverSince.mvalues:
+    since = Inf
+
+
 proc trackHover(ui: var Ui) =
   let chain = ui.chain(ui.hitAt(ui.mouse.position, inert = true))
   var gone: seq[Id]
@@ -1007,8 +1221,7 @@ proc trackHover(ui: var Ui) =
 
   for state in ui.mouse.buttons:
     if state.pressed:
-      for since in ui.hoverSince.mvalues:
-        since = Inf
+      ui.resetHoverTimes()
 
 
 proc blurOutside(ui: var Ui) =
@@ -1100,6 +1313,7 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; tim
   ui.scopes.add 0
   ui.used.clear()
 
+
 proc recordBounds(ui: var Ui) =
   var clips = newSeq[ClipRect](ui.nodes.len)
   clips[0] = ClipRect(position: vec2(0, 0), size: ui.size)
@@ -1176,7 +1390,15 @@ proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
     return
 
   for run in pieces.dashRuns(dash.length, dash.spacing):
-    ui.drawList.addCurve(run.pieces, node.style.stroke, node.style.strokeWidth, ui.scale, dash.roundness, run.startTangent, run.finishTangent)
+    ui.drawList.addCurve(
+      run.pieces,
+      node.style.stroke,
+      node.style.strokeWidth,
+      ui.scale,
+      dash.roundness,
+      run.startTangent,
+      run.finishTangent
+    )
 
 
 proc drawNode(ui: var Ui; index: int) =
@@ -1277,7 +1499,8 @@ proc layerRoots(ui: Ui; owners: seq[int]): seq[int] =
 
   for index in 1 ..< ui.nodes.len:
     if ui.nodes[index].kind == overlayNode:
-      layers[index] = max(ui.nodes[index].style.layer, layers[owners[ui.nodes[index].parent]])
+      let parentLayer = layers[owners[ui.nodes[index].parent]]
+      layers[index] = max(ui.nodes[index].style.layer, parentLayer)
       overlays.add (layers[index], orders[index], index)
 
   overlays.sort()
@@ -1380,6 +1603,7 @@ proc endFrame*(ui: var Ui): DrawList =
   ui.uploadPage(ui.atlas.alpha, atlasTexture, alpha)
   ui.uploadPage(ui.atlas.color, colorTexture, rgba)
   ui.uploadImages()
+
   for button, state in ui.mouse.buttons:
     if state.released:
       ui.activeIds[button] = 0
@@ -1396,18 +1620,24 @@ proc endFrame*(ui: var Ui): DrawList =
   ui.topOrder = ui.currentTopOrder
   ui.drawList
 
+
 template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; body: untyped): DrawList =
   ui.beginFrame(events, size, scale)
+
   try:
     body
   finally:
     discard
+
   ui.endFrame()
+
 
 template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; time: float64; body: untyped): DrawList =
   ui.beginFrame(events, size, scale, time)
+
   try:
     body
   finally:
     discard
+
   ui.endFrame()

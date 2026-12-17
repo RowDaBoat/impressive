@@ -51,7 +51,14 @@ proc editLine(ui: var Ui; field, line: Handle; geometry: Geometry; textStyle: Co
   ui.textEdit.scroll
 
 
-proc textInputAt*(ui: var Ui; site: Id; value: var string; placeholder: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc textInputAt*(
+  ui: var Ui;
+  site: Id;
+  value: var string;
+  placeholder: string;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   let id = ui.scopedId(site)
   let classes = withClass(textInputClass, class)
   let original = value
@@ -95,7 +102,13 @@ proc textInputAt*(ui: var Ui; site: Id; value: var string; placeholder: string; 
   result.submitted = typing.submitted
 
 
-template textInput*(ui: var Ui; value: var string; placeholder = ""; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template textInput*(
+  ui: var Ui;
+  value: var string;
+  placeholder = "";
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.textInputAt(id, value, placeholder, class, style)

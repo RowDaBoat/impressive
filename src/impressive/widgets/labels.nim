@@ -36,11 +36,23 @@ proc selectText(ui: var Ui; label: Handle; content: string; style: ComputedStyle
   let geometry = ui.atlas.geometry(content, layout)
   let origin = ui.previousBounds.getOrDefault(label.id).textPosition
   ui.pointReadOnlyText(content, geometry, [label.id], origin)
-  ui.selectionParts(ui.textEdit, geometry, -Inf.float32 .. Inf.float32, ui.spaceWidth(style), ui.textOffset(label, style))
+  ui.selectionParts(
+    ui.textEdit,
+    geometry,
+    -Inf.float32 .. Inf.float32,
+    ui.spaceWidth(style),
+    ui.textOffset(label, style)
+  )
   ui.focusSeen = true
 
 
-proc textAt*(ui: var Ui; site: Id; content: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc textAt*(
+  ui: var Ui;
+  site: Id;
+  content: string;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   let id = ui.scopedId(site)
   ui.claimFocus(id, false)
 
@@ -63,24 +75,31 @@ template text*(ui: var Ui; content: string; class: openArray[Class]; style: open
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.textAt(id, content, class, style)
 
+
 template text*(ui: var Ui; content: string): Handle =
   ui.text(content, [], [])
+
 
 template text*(ui: var Ui; content: string; class: openArray[Class]): Handle =
   ui.text(content, class, [])
 
+
 template text*(ui: var Ui; content: string; style: openArray[Property]): Handle =
   ui.text(content, [], style)
+
 
 template button*(ui: var Ui; label: string; class: openArray[Class]; style: openArray[Property]): Handle =
   ui.box(label, withClass(buttonClass, class), style):
     discard
 
+
 template button*(ui: var Ui; label: string): Handle =
   ui.button(label, [], [])
 
+
 template button*(ui: var Ui; label: string; class: openArray[Class]): Handle =
   ui.button(label, class, [])
+
 
 template button*(ui: var Ui; label: string; style: openArray[Property]): Handle =
   ui.button(label, [], style)

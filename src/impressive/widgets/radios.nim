@@ -21,7 +21,15 @@ proc radioDot(ui: var Ui; checked: bool) =
   ui.closeBox(dot)
 
 
-proc radioAt*[T](ui: var Ui; site: Id; selected: var T; option: T; label: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc radioAt*[T](
+  ui: var Ui;
+  site: Id;
+  selected: var T;
+  option: T;
+  label: string;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   let id = ui.scopedId(site)
   let classes = withClass(radioClass, class)
   let clicked = ui.clickedAt(id, classes, style, selected == option) and selected != option
@@ -40,7 +48,14 @@ proc radioAt*[T](ui: var Ui; site: Id; selected: var T; option: T; label: string
   ui.closeBox(result)
 
 
-template radio*[T](ui: var Ui; selected: var T; option: T; label = ""; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template radio*[T](
+  ui: var Ui;
+  selected: var T;
+  option: T;
+  label = "";
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.radioAt(id, selected, option, label, class, style)

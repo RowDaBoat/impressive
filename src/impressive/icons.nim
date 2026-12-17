@@ -9,7 +9,12 @@ proc png*(data: string): Image =
 
   for index in 0 ..< pixels.len:
     let offset = index * 4
-    pixels[index] = rgba(decoded.data[offset].uint8, decoded.data[offset + 1].uint8, decoded.data[offset + 2].uint8, decoded.data[offset + 3].uint8)
+    pixels[index] = rgba(
+      decoded.data[offset].uint8,
+      decoded.data[offset + 1].uint8,
+      decoded.data[offset + 2].uint8,
+      decoded.data[offset + 3].uint8
+    )
 
   image(decoded.width, decoded.height, pixels)
 

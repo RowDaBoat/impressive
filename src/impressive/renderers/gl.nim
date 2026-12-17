@@ -21,9 +21,10 @@ type
     textures: Table[uint32, GLuint]
     natives: HashSet[uint32]
     maxTextureSize*: int
-    vao: GLuint
-    vbo: GLuint
-    ebo: GLuint
+    vertexArray: GLuint
+    vertexBuffer: GLuint
+    elementBuffer: GLuint
+
 
 proc compileShader(kind: GLenum; source: string): GLuint =
   result = glCreateShader(kind)
@@ -33,10 +34,12 @@ proc compileShader(kind: GLenum; source: string): GLuint =
   glCompileShader(result)
   var status: GLint
   glGetShaderiv(result, GL_COMPILE_STATUS, addr status)
+
   if status == 0:
     var log = newString(1024)
     glGetShaderInfoLog(result, log.len.GLsizei, nil, log.cstring)
     raise newException(CatchableError, "Shader compilation failed: " & $log.cstring)
+
 
 proc linkProgram(vertex, fragment: GLuint): GLuint =
   result = glCreateProgram()
@@ -45,16 +48,20 @@ proc linkProgram(vertex, fragment: GLuint): GLuint =
   glLinkProgram(result)
   var status: GLint
   glGetProgramiv(result, GL_LINK_STATUS, addr status)
+
   if status == 0:
     var log = newString(1024)
     glGetProgramInfoLog(result, log.len.GLsizei, nil, log.cstring)
     raise newException(CatchableError, "Program link failed: " & $log.cstring)
+
   glDeleteShader(vertex)
   glDeleteShader(fragment)
+
 
 proc attribute(index: GLuint; count: GLint; kind: GLenum; normalized: bool; offset: int) =
   glEnableVertexAttribArray(index)
   glVertexAttribPointer(index, count, kind, normalized, sizeof(Vertex).GLsizei, cast[pointer](offset))
+
 
 proc newGlRenderer*(): GlRenderer =
   result = GlRenderer()
@@ -75,12 +82,12 @@ proc newGlRenderer*(): GlRenderer =
   result.curvePieces = glGetUniformLocation(result.curveProgram, "pieces")
   glGenBuffers(1, addr result.pieceBuffer)
   glGenTextures(1, addr result.pieceTexture)
-  glGenVertexArrays(1, addr result.vao)
-  glGenBuffers(1, addr result.vbo)
-  glGenBuffers(1, addr result.ebo)
-  glBindVertexArray(result.vao)
-  glBindBuffer(GL_ARRAY_BUFFER, result.vbo)
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, result.ebo)
+  glGenVertexArrays(1, addr result.vertexArray)
+  glGenBuffers(1, addr result.vertexBuffer)
+  glGenBuffers(1, addr result.elementBuffer)
+  glBindVertexArray(result.vertexArray)
+  glBindBuffer(GL_ARRAY_BUFFER, result.vertexBuffer)
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, result.elementBuffer)
   attribute(0, 2, cGL_FLOAT, false, offsetOf(Vertex, position))
   attribute(1, 2, cGL_FLOAT, false, offsetOf(Vertex, uv))
   attribute(2, 4, GL_UNSIGNED_BYTE, true, offsetOf(Vertex, color))
@@ -90,6 +97,7 @@ proc newGlRenderer*(): GlRenderer =
   attribute(6, 1, cGL_FLOAT, false, offsetOf(Vertex, border))
   attribute(7, 4, cGL_FLOAT, false, offsetOf(Vertex, tile))
   glBindVertexArray(0)
+
 
 proc bytesPerPixel(format: TextureFormat): int =
   case format
@@ -101,7 +109,17 @@ proc uploadRegion(update: TextureUpdate; format: GLenum) =
   let region = update.region
   let offset = (region.y * update.width + region.x) * update.format.bytesPerPixel
   glPixelStorei(GL_UNPACK_ROW_LENGTH, update.width.GLint)
-  glTexSubImage2D(GL_TEXTURE_2D, 0, region.x.GLint, region.y.GLint, region.width.GLsizei, region.height.GLsizei, format, GL_UNSIGNED_BYTE, addr update.pixels[offset])
+  glTexSubImage2D(
+    GL_TEXTURE_2D,
+    0,
+    region.x.GLint,
+    region.y.GLint,
+    region.width.GLsizei,
+    region.height.GLsizei,
+    format,
+    GL_UNSIGNED_BYTE,
+    addr update.pixels[offset]
+  )
   glPixelStorei(GL_UNPACK_ROW_LENGTH, 0)
 
 
@@ -143,6 +161,7 @@ proc update(renderer: GlRenderer; update: TextureUpdate) =
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE.GLint)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE.GLint)
     renderer.textures[update.texture] = texture
+
   glBindTexture(GL_TEXTURE_2D, renderer.textures[update.texture])
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
   let format = if update.format == alpha: GL_RED else: GL_RGBA
@@ -155,9 +174,30 @@ proc update(renderer: GlRenderer; update: TextureUpdate) =
   of alpha:
     var swizzle = [GL_ONE.GLint, GL_ONE.GLint, GL_ONE.GLint, GL_RED.GLint]
     glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, addr swizzle[0])
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8.GLint, update.width.GLsizei, update.height.GLsizei, 0, GL_RED, GL_UNSIGNED_BYTE, update.pixels)
+    glTexImage2D(
+      GL_TEXTURE_2D,
+      0,
+      GL_R8.GLint,
+      update.width.GLsizei,
+      update.height.GLsizei,
+      0,
+      GL_RED,
+      GL_UNSIGNED_BYTE,
+      update.pixels
+    )
   of rgba:
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8.GLint, update.width.GLsizei, update.height.GLsizei, 0, GL_RGBA, GL_UNSIGNED_BYTE, update.pixels)
+    glTexImage2D(
+      GL_TEXTURE_2D,
+      0,
+      GL_RGBA8.GLint,
+      update.width.GLsizei,
+      update.height.GLsizei,
+      0,
+      GL_RGBA,
+      GL_UNSIGNED_BYTE,
+      update.pixels
+    )
+
 
 proc uploadPieces(renderer: GlRenderer; drawList: DrawList) =
   if drawList.pieces.len == 0:
@@ -186,8 +226,10 @@ proc useProgram(renderer: GlRenderer; shader: ShaderKind; framebufferSize: IVec2
 proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
   for update in drawList.textureUpdates:
     renderer.update(update)
+
   if drawList.indices.len == 0:
     return
+
   glViewport(0, 0, framebufferSize.x.GLsizei, framebufferSize.y.GLsizei)
   glEnable(GL_BLEND)
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
@@ -196,21 +238,35 @@ proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
   renderer.useProgram(shader, framebufferSize)
   glActiveTexture(GL_TEXTURE0)
   glEnable(GL_SCISSOR_TEST)
-  glBindVertexArray(renderer.vao)
-  glBindBuffer(GL_ARRAY_BUFFER, renderer.vbo)
+  glBindVertexArray(renderer.vertexArray)
+  glBindBuffer(GL_ARRAY_BUFFER, renderer.vertexBuffer)
   glBufferData(GL_ARRAY_BUFFER, drawList.vertices.len * sizeof(Vertex), addr drawList.vertices[0], GL_STREAM_DRAW)
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer.ebo)
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer.elementBuffer)
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, drawList.indices.len * sizeof(uint32), addr drawList.indices[0], GL_STREAM_DRAW)
+
   for command in drawList.commands:
     case command.kind
     of CommandKind.draw:
       let low = floor(command.clip.position)
       let high = ceil(command.clip.position + command.clip.size)
-      glScissor(low.x.GLint, (framebufferSize.y.float32 - high.y).GLint, (high.x - low.x).GLsizei, (high.y - low.y).GLsizei)
+      glScissor(
+        low.x.GLint,
+        (framebufferSize.y.float32 - high.y).GLint,
+        (high.x - low.x).GLsizei,
+        (high.y - low.y).GLsizei
+      )
+
       if command.shader != shader:
         shader = command.shader
         renderer.useProgram(shader, framebufferSize)
+
       glBindTexture(GL_TEXTURE_2D, renderer.textures.getOrDefault(command.texture))
-      glDrawElements(GL_TRIANGLES, command.indexCount.GLsizei, GL_UNSIGNED_INT, cast[pointer](command.indexOffset.int * sizeof(uint32)))
+      glDrawElements(
+        GL_TRIANGLES,
+        command.indexCount.GLsizei,
+        GL_UNSIGNED_INT,
+        cast[pointer](command.indexOffset.int * sizeof(uint32))
+      )
+
   glDisable(GL_SCISSOR_TEST)
   glBindVertexArray(0)

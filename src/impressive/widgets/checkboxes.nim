@@ -21,7 +21,14 @@ proc checkMark(ui: var Ui; checked: bool) =
   ui.closeBox(mark)
 
 
-proc checkboxAt*(ui: var Ui; site: Id; value: var bool; label: string; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc checkboxAt*(
+  ui: var Ui;
+  site: Id;
+  value: var bool;
+  label: string;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   let id = ui.scopedId(site)
   let classes = withClass(checkboxClass, class)
   let clicked = ui.clickedAt(id, classes, style, value)
@@ -39,7 +46,13 @@ proc checkboxAt*(ui: var Ui; site: Id; value: var bool; label: string; class: op
   ui.closeBox(result)
 
 
-template checkbox*(ui: var Ui; value: var bool; label = ""; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template checkbox*(
+  ui: var Ui;
+  value: var bool;
+  label = "";
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.checkboxAt(id, value, label, class, style)

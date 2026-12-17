@@ -50,12 +50,14 @@ type
     minWidth, maxWidth, minHeight, maxHeight,
     padding, margin, border, borderColor,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable, clickThrough, selectable, overlap, resizable, movable, modal, reorderable, scroll, language,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable,
+    clickThrough, selectable, overlap, resizable, movable, modal, reorderable, scroll, language,
     hover, active, focus, disabled, checked, front
 
   Property* = object
     case kind*: PropertyKind
-    of PropertyKind.background, PropertyKind.textColor, PropertyKind.borderColor, PropertyKind.stroke, PropertyKind.tint:
+    of PropertyKind.background, PropertyKind.textColor, PropertyKind.borderColor,
+       PropertyKind.stroke, PropertyKind.tint:
       value*: Color
     of PropertyKind.width, PropertyKind.height, PropertyKind.fontSize, PropertyKind.border,
        PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight,
@@ -81,8 +83,9 @@ type
       backgroundImage*: BackgroundImage
     of PropertyKind.gradient:
       gradient*: Gradient
-    of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough, PropertyKind.selectable, PropertyKind.overlap,
-       PropertyKind.resizable, PropertyKind.movable, PropertyKind.modal, PropertyKind.reorderable, PropertyKind.scroll:
+    of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough,
+       PropertyKind.selectable, PropertyKind.overlap, PropertyKind.resizable, PropertyKind.movable,
+       PropertyKind.modal, PropertyKind.reorderable, PropertyKind.scroll:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.layer:
       count*: int
@@ -90,7 +93,8 @@ type
       dash*: Dash
     of PropertyKind.language:
       name*: string
-    of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled, PropertyKind.checked, PropertyKind.front:
+    of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
+       PropertyKind.disabled, PropertyKind.checked, PropertyKind.front:
       properties*: seq[Property]
 
   ComputedStyle* = object
@@ -134,8 +138,12 @@ type
     scrolls*: bool = true
     language*: string
 
+
 proc `==`*(a, b: Class): bool {.borrow.}
+
+
 proc hash*(class: Class): Hash {.borrow.}
+
 
 proc class*(name: static string): Class =
   Class(hash(name))
@@ -218,182 +226,251 @@ const
   colorChannelBarClass* = class("colorChannelBar")
   colorChannelValueClass* = class("colorChannelValue")
 
+
 proc sides(top, right, bottom, left: float32): Sides =
   Sides(top: top, right: right, bottom: bottom, left: left)
+
 
 proc background*(color: Color): Property =
   Property(kind: PropertyKind.background, value: color)
 
+
 proc slices*(all: float32): Sides =
   sides(all, all, all, all)
+
 
 proc slices*(vertical, horizontal: float32): Sides =
   sides(vertical, horizontal, vertical, horizontal)
 
+
 proc slices*(top, right, bottom, left: float32): Sides =
   sides(top, right, bottom, left)
 
+
 proc backgroundImage*(image: Image; slices: Sides; tint = color(1, 1, 1, 1); fill = Fill.stretch): Property =
-  Property(kind: PropertyKind.backgroundImage, backgroundImage: BackgroundImage(image: image.id, slices: slices, tint: tint, fill: fill))
+  Property(
+    kind: PropertyKind.backgroundImage,
+    backgroundImage: BackgroundImage(image: image.id, slices: slices, tint: tint, fill: fill)
+  )
+
 
 proc gradient*(direction: Direction; colors: openArray[Color]): Property =
   Property(kind: PropertyKind.gradient, gradient: Gradient(direction: direction, colors: @colors))
 
+
 proc textColor*(color: Color): Property =
   Property(kind: PropertyKind.textColor, value: color)
+
 
 proc font*(font: Font): Property =
   Property(kind: PropertyKind.font, font: font.id)
 
+
 proc fontSize*(size: float32): Property =
   Property(kind: PropertyKind.fontSize, length: size)
+
 
 proc width*(length: float32): Property =
   Property(kind: PropertyKind.width, length: length)
 
+
 proc height*(length: float32): Property =
   Property(kind: PropertyKind.height, length: length)
+
 
 proc minWidth*(length: float32): Property =
   Property(kind: PropertyKind.minWidth, length: length)
 
+
 proc maxWidth*(length: float32): Property =
   Property(kind: PropertyKind.maxWidth, length: length)
+
 
 proc minHeight*(length: float32): Property =
   Property(kind: PropertyKind.minHeight, length: length)
 
+
 proc maxHeight*(length: float32): Property =
   Property(kind: PropertyKind.maxHeight, length: length)
+
 
 proc radius*(all: float32): Property =
   Property(kind: PropertyKind.radius, radii: Radii(topLeft: all, topRight: all, bottomRight: all, bottomLeft: all))
 
+
 proc radius*(topLeft, topRight, bottomRight, bottomLeft: float32): Property =
-  Property(kind: PropertyKind.radius, radii: Radii(topLeft: topLeft, topRight: topRight, bottomRight: bottomRight, bottomLeft: bottomLeft))
+  Property(
+    kind: PropertyKind.radius,
+    radii: Radii(topLeft: topLeft, topRight: topRight, bottomRight: bottomRight, bottomLeft: bottomLeft)
+  )
+
 
 proc padding*(all: float32): Property =
   Property(kind: PropertyKind.padding, sides: sides(all, all, all, all))
 
+
 proc padding*(vertical, horizontal: float32): Property =
   Property(kind: PropertyKind.padding, sides: sides(vertical, horizontal, vertical, horizontal))
+
 
 proc padding*(top, right, bottom, left: float32): Property =
   Property(kind: PropertyKind.padding, sides: sides(top, right, bottom, left))
 
+
 proc margin*(all: float32): Property =
   Property(kind: PropertyKind.margin, sides: sides(all, all, all, all))
+
 
 proc margin*(vertical, horizontal: float32): Property =
   Property(kind: PropertyKind.margin, sides: sides(vertical, horizontal, vertical, horizontal))
 
+
 proc margin*(top, right, bottom, left: float32): Property =
   Property(kind: PropertyKind.margin, sides: sides(top, right, bottom, left))
+
 
 proc border*(width: float32): Property =
   Property(kind: PropertyKind.border, length: width)
 
+
 proc borderColor*(color: Color): Property =
   Property(kind: PropertyKind.borderColor, value: color)
+
 
 proc direction*(direction: Direction): Property =
   Property(kind: PropertyKind.direction, direction: direction)
 
+
 proc justify*(justify: Justify): Property =
   Property(kind: PropertyKind.justify, justify: justify)
+
 
 proc align*(align: Align): Property =
   Property(kind: PropertyKind.align, align: align)
 
+
 proc alignSelf*(align: Align): Property =
   Property(kind: PropertyKind.alignSelf, align: align)
+
 
 proc gap*(length: float32): Property =
   Property(kind: PropertyKind.gap, length: length)
 
+
 proc grow*(factor: float32): Property =
   Property(kind: PropertyKind.grow, length: factor)
+
 
 proc shrink*(factor: float32): Property =
   Property(kind: PropertyKind.shrink, length: factor)
 
+
 proc overflow*(overflow: Overflow): Property =
   Property(kind: PropertyKind.overflow, overflow: overflow)
+
 
 proc fit*(fit: Fit): Property =
   Property(kind: PropertyKind.fit, fit: fit)
 
+
 proc wrap*(enabled: bool): Property =
   Property(kind: PropertyKind.wrap, enabled: enabled)
+
 
 proc maxLines*(count: int): Property =
   Property(kind: PropertyKind.maxLines, count: count)
 
+
 proc ellipsis*(enabled: bool): Property =
   Property(kind: PropertyKind.ellipsis, enabled: enabled)
+
 
 proc disabled*(enabled: bool): Property =
   Property(kind: PropertyKind.disable, enabled: enabled)
 
+
 proc clickThrough*(enabled: bool): Property =
   Property(kind: PropertyKind.clickThrough, enabled: enabled)
+
 
 proc selectable*(enabled: bool): Property =
   Property(kind: PropertyKind.selectable, enabled: enabled)
 
+
 proc overlap*(enabled: bool): Property =
   Property(kind: PropertyKind.overlap, enabled: enabled)
+
 
 proc language*(name: string): Property =
   Property(kind: PropertyKind.language, name: name)
 
+
 proc layer*(order: int): Property =
   Property(kind: PropertyKind.layer, count: order)
+
 
 proc stroke*(color: Color): Property =
   Property(kind: PropertyKind.stroke, value: color)
 
+
 proc tint*(color: Color): Property =
   Property(kind: PropertyKind.tint, value: color)
+
 
 proc strokeWidth*(width: float32): Property =
   Property(kind: PropertyKind.strokeWidth, length: width)
 
+
 proc dash*(length, spacing: float32; roundness = 1'f32): Property =
-  Property(kind: PropertyKind.dash, dash: Dash(length: max(length, 0), spacing: spacing, roundness: clamp(roundness, 0, 1)))
+  Property(
+    kind: PropertyKind.dash,
+    dash: Dash(length: max(length, 0), spacing: spacing, roundness: clamp(roundness, 0, 1))
+  )
+
 
 proc hover*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.hover, properties: @properties)
 
+
 proc active*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.active, properties: @properties)
+
 
 proc focus*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.focus, properties: @properties)
 
+
 proc disabled*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.disabled, properties: @properties)
+
 
 proc checked*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.checked, properties: @properties)
 
+
 proc front*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.front, properties: @properties)
+
 
 proc resizable*(enabled: bool): Property =
   Property(kind: PropertyKind.resizable, enabled: enabled)
 
+
 proc movable*(enabled: bool): Property =
   Property(kind: PropertyKind.movable, enabled: enabled)
+
 
 proc modal*(enabled: bool): Property =
   Property(kind: PropertyKind.modal, enabled: enabled)
 
+
 proc reorderable*(enabled: bool): Property =
   Property(kind: PropertyKind.reorderable, enabled: enabled)
 
+
 proc scroll*(enabled: bool): Property =
   Property(kind: PropertyKind.scroll, enabled: enabled)
+
 
 proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
   for property in properties:
@@ -442,19 +519,25 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.reorderable: computed.reorderable = property.enabled
     of PropertyKind.scroll: computed.scrolls = property.enabled
     of PropertyKind.language: computed.language = property.name
-    of PropertyKind.hover, PropertyKind.active, PropertyKind.focus, PropertyKind.disabled, PropertyKind.checked, PropertyKind.front: discard
+    of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
+       PropertyKind.disabled, PropertyKind.checked, PropertyKind.front: discard
+
 
 proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =
   for property in properties:
     if property.kind == kind:
       computed.apply(property.properties)
 
+
 proc compute*(properties: openArray[Property]; hovered = false; pressed = false; disabled = false): ComputedStyle =
   result = ComputedStyle()
   result.apply(properties)
+
   if hovered:
     result.applyState(properties, PropertyKind.hover)
+
   if pressed:
     result.applyState(properties, PropertyKind.active)
+
   if disabled:
     result.applyState(properties, PropertyKind.disabled)

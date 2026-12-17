@@ -57,8 +57,12 @@ proc cubicSection(start, first, second, finish: Vec2; low, high: float32): array
   let span = high - low
   let sectionStart = cubicPoint(start, first, second, finish, low)
   let sectionFinish = cubicPoint(start, first, second, finish, high)
-  let startTangent = (first - start) * (1 - low) * (1 - low) + (second - first) * (2 * (1 - low) * low) + (finish - second) * (low * low)
-  let finishTangent = (first - start) * (1 - high) * (1 - high) + (second - first) * (2 * (1 - high) * high) + (finish - second) * (high * high)
+  let startTangent = (first - start) * (1 - low) * (1 - low) +
+    (second - first) * (2 * (1 - low) * low) +
+    (finish - second) * (low * low)
+  let finishTangent = (first - start) * (1 - high) * (1 - high) +
+    (second - first) * (2 * (1 - high) * high) +
+    (finish - second) * (high * high)
   [sectionStart, sectionStart + startTangent * span, sectionFinish - finishTangent * span, sectionFinish]
 
 

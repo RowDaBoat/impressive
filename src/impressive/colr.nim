@@ -85,10 +85,12 @@ proc coverage(font: ColrFont; offset: int): seq[int] =
   if font.u16(offset) == 1:
     for index in 0 ..< font.u16(offset + 2):
       result.add font.u16(offset + 4 + index * 2)
+
     return
 
   for index in 0 ..< font.u16(offset + 2):
     let range = offset + 4 + index * 6
+
     for glyph in font.u16(range) .. font.u16(range + 2):
       result.add glyph
 

@@ -34,7 +34,13 @@ proc progressLabel(ui: var Ui; label: string) =
   ui.closeBox(part)
 
 
-proc openProgress(ui: var Ui; site: Id; orientation: Orientation; class: openArray[Class]; style: openArray[Property]): Handle =
+proc openProgress(
+  ui: var Ui;
+  site: Id;
+  orientation: Orientation;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle =
   ui.boxAt(site, "", progressClass.orientedClasses(orientation, class), @[orientedDirection(orientation)] & @style)
 
 
@@ -44,12 +50,30 @@ proc closeProgress(ui: var Ui; handle: Handle; amount: float32; label: string; o
   ui.closeBox(handle)
 
 
-proc progressAt*(ui: var Ui; site: Id; value, min, max: float32; label: string; orientation: Orientation; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc progressAt*(
+  ui: var Ui;
+  site: Id;
+  value, min, max: float32;
+  label: string;
+  orientation: Orientation;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   result = ui.openProgress(site, orientation, class, style)
   ui.closeProgress(result, fraction(value, min, max), label, orientation)
 
 
-proc progressAt*(ui: var Ui; site: Id; value: var float32; min, max: float32; interactive: bool; label: string; orientation: Orientation; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc progressAt*(
+  ui: var Ui;
+  site: Id;
+  value: var float32;
+  min, max: float32;
+  interactive: bool;
+  label: string;
+  orientation: Orientation;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   result = ui.openProgress(site, orientation, class, style)
   ui.grab(result, orientation)
 
@@ -61,13 +85,29 @@ proc progressAt*(ui: var Ui; site: Id; value: var float32; min, max: float32; in
   ui.closeProgress(result, fraction(value, min, max), label, orientation)
 
 
-template progress*(ui: var Ui; value, min, max: float32; label = ""; orientation = horizontal; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template progress*(
+  ui: var Ui;
+  value, min, max: float32;
+  label = "";
+  orientation = horizontal;
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.progressAt(id, value, min, max, label, orientation, class, style)
 
 
-template progress*(ui: var Ui; value: var float32; min, max: float32; interactive: bool; label = ""; orientation = horizontal; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template progress*(
+  ui: var Ui;
+  value: var float32;
+  min, max: float32;
+  interactive: bool;
+  label = "";
+  orientation = horizontal;
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.progressAt(id, value, min, max, interactive, label, orientation, class, style)

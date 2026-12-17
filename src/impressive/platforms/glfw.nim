@@ -37,11 +37,13 @@ var cursors: array[MouseCursor, CursorHandle]
 var shownCursors: Table[Window, MouseCursor]
 var held: Table[Window, set[Modifier]]
 
+
 proc toMouseButton(button: cint): MouseButton =
   case button
   of MOUSE_BUTTON_RIGHT: right
   of MOUSE_BUTTON_MIDDLE: middle
   else: left
+
 
 proc toModifiers(modifiers: cint): set[Modifier] =
   if (modifiers and MOD_SHIFT) != 0:
@@ -56,8 +58,10 @@ proc toModifiers(modifiers: cint): set[Modifier] =
   if (modifiers and MOD_SUPER) != 0:
     result.incl super
 
+
 proc pressed(window: Window; left, right: cint): bool =
   window.getKey(left) == PRESS or window.getKey(right) == PRESS
+
 
 proc heldModifiers(window: Window): set[Modifier] =
   if window.pressed(KEY_LEFT_SHIFT, KEY_RIGHT_SHIFT):
@@ -72,19 +76,23 @@ proc heldModifiers(window: Window): set[Modifier] =
   if window.pressed(KEY_LEFT_SUPER, KEY_RIGHT_SUPER):
     result.incl super
 
+
 proc queue(window: Window; event: Event) =
   var stamped = event
   stamped.time = getTime().float64
   pending.add (window, stamped)
 
+
 proc onCursorPos(window: Window; x, y: cdouble) {.cdecl.} =
   window.queue Event(kind: mouseMove, position: vec2(x.float32, y.float32), modifiers: window.heldModifiers)
+
 
 proc onMouseButton(window: Window; button, action, modifiers: cint) {.cdecl.} =
   let event =
     if action == PRESS: Event(kind: mouseDown, button: toMouseButton(button), modifiers: toModifiers(modifiers))
     else: Event(kind: mouseUp, button: toMouseButton(button), modifiers: toModifiers(modifiers))
   window.queue event
+
 
 proc onKey(window: Window; key, scancode, action, modifiers: cint) {.cdecl.} =
   if action == RELEASE:
@@ -94,11 +102,14 @@ proc onKey(window: Window; key, scancode, action, modifiers: cint) {.cdecl.} =
     if code == key:
       window.queue Event(kind: keyDown, key: mapped, modifiers: toModifiers(modifiers))
 
+
 proc onCharacter(window: Window; codepoint: cuint) {.cdecl.} =
   window.queue Event(kind: character, rune: Rune(codepoint.int32))
 
+
 proc onScroll(window: Window; x, y: cdouble) {.cdecl.} =
   window.queue Event(kind: mouseScroll, delta: vec2(x.float32, y.float32), modifiers: window.heldModifiers)
+
 
 proc listen(window: Window) =
   if window notin listening:
@@ -108,6 +119,7 @@ proc listen(window: Window) =
     discard window.setKeyCallback(onKey)
     discard window.setCharCallback(onCharacter)
     listening.add window
+
 
 proc pollModifiers(window: Window) =
   let modifiers = window.heldModifiers
@@ -120,30 +132,37 @@ proc pollModifiers(window: Window) =
   window.getCursorPos(addr x, addr y)
   window.queue Event(kind: mouseMove, position: vec2(x.float32, y.float32), modifiers: modifiers)
 
+
 proc events*(window: Window): seq[Event] =
   window.listen()
   window.pollModifiers()
   var remaining: seq[(Window, Event)]
+
   for (source, event) in pending:
     if source == window:
       result.add event
     else:
       remaining.add (source, event)
+
   pending = remaining
+
 
 proc size*(window: Window): Vec2 =
   var width, height: cint
   window.getWindowSize(addr width, addr height)
   vec2(width.float32, height.float32)
 
+
 proc framebufferSize*(window: Window): IVec2 =
   var width, height: cint
   window.getFramebufferSize(addr width, addr height)
   ivec2(width, height)
 
+
 proc scale*(window: Window): float32 =
   let size = window.size
   if size.x > 0: window.framebufferSize.x.float32 / size.x else: 1.0
+
 
 proc shape(cursor: MouseCursor): cint =
   case cursor
@@ -154,11 +173,13 @@ proc shape(cursor: MouseCursor): cint =
   of antiDiagonalCursor: resizeAntiDiagonalShape
   of textCursor: IBEAM_CURSOR
 
+
 proc handle(cursor: MouseCursor): CursorHandle =
   if cursors[cursor] == nil:
     cursors[cursor] = createStandardCursor(cursor.shape)
 
   cursors[cursor]
+
 
 proc readClipboard(window: Window): string =
   let text = window.getClipboardString()
@@ -168,11 +189,13 @@ proc readClipboard(window: Window): string =
 
   $text
 
+
 proc clipboard*(window: Window): Clipboard =
   Clipboard(
     read: proc (): string = window.readClipboard(),
     write: proc (text: string) = window.setClipboardString(text.cstring)
   )
+
 
 proc setCursor*(window: Window; cursor: MouseCursor) =
   if shownCursors.getOrDefault(window, arrowCursor) == cursor:

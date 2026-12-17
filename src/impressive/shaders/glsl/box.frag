@@ -20,15 +20,18 @@ float roundedBoxDistance(vec2 p, vec2 halfSize, vec4 radii) {
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
 }
 
+
 void main() {
   vec2 halfSize = vSize * 0.5;
   float edgeDistance = roundedBoxDistance(vLocal - halfSize, halfSize, vRadii);
   float coverage = clamp(0.5 - edgeDistance, 0.0, 1.0);
+
   if (vBorder > 0.0) {
     vec2 innerHalf = max(halfSize - vBorder, vec2(0.0));
     float innerDistance = roundedBoxDistance(vLocal - halfSize, innerHalf, max(vRadii - vBorder, vec4(0.0)));
     coverage *= clamp(0.5 + innerDistance, 0.0, 1.0);
   }
+
   vec2 halfTexel = 0.5 / vec2(textureSize(atlas, 0));
   vec2 uv = vTile.z > 0.0 ? vTile.xy + clamp(fract(vUv) * vTile.zw, halfTexel, vTile.zw - halfTexel) : vUv;
   vec4 texel = texture(atlas, uv);

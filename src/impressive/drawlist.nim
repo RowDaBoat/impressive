@@ -59,13 +59,16 @@ type
     pieces*: seq[Vec4]
     clip*: ClipRect
 
+
 proc intersect*(a, b: ClipRect): ClipRect =
   let low = max(a.position, b.position)
   let high = min(a.position + a.size, b.position + b.size)
   ClipRect(position: low, size: max(high - low, vec2(0, 0)))
 
+
 proc isEmpty*(clip: ClipRect): bool =
   clip.size.x <= 0 or clip.size.y <= 0
+
 
 proc clear*(drawList: DrawList) =
   drawList.vertices.setLen(0)
@@ -74,18 +77,40 @@ proc clear*(drawList: DrawList) =
   drawList.textureUpdates.setLen(0)
   drawList.pieces.setLen(0)
 
+
 proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32; shader = boxShader) =
   if drawList.commands.len > 0:
     let last = addr drawList.commands[^1]
-    let mergeable = last.kind == draw and last.texture == texture and last.shader == shader and last.clip == drawList.clip
+    let mergeable = last.kind == draw and last.texture == texture and
+      last.shader == shader and last.clip == drawList.clip
+
     if mergeable and last.indexOffset + last.indexCount == indexOffset:
       last.indexCount += indexCount
       return
-  drawList.commands.add Command(kind: draw, indexOffset: indexOffset, indexCount: indexCount, texture: texture, shader: shader, clip: drawList.clip)
 
-proc addShaded*(drawList: DrawList; position, size, uv0, uv1: Vec2; colors: array[4, Color]; radii: Vec4; texture: uint32; local, frame: Vec2; tile = vec4(0, 0, 0, 0); border = 0'f32) =
+  drawList.commands.add Command(
+    kind: draw,
+    indexOffset: indexOffset,
+    indexCount: indexCount,
+    texture: texture,
+    shader: shader,
+    clip: drawList.clip
+  )
+
+
+proc addShaded*(
+  drawList: DrawList;
+  position, size, uv0, uv1: Vec2;
+  colors: array[4, Color];
+  radii: Vec4;
+  texture: uint32;
+  local, frame: Vec2;
+  tile = vec4(0, 0, 0, 0);
+  border = 0'f32
+) =
   let base = drawList.vertices.len.uint32
   let indexOffset = drawList.indices.len.uint32
+
   for index, corner in [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)]:
     drawList.vertices.add Vertex(
       position: position + corner * size,
@@ -97,13 +122,32 @@ proc addShaded*(drawList: DrawList; position, size, uv0, uv1: Vec2; colors: arra
       border: border,
       tile: tile
     )
+
   drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
   drawList.addCommand(indexOffset, 6, texture)
 
-proc addPiece*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; radii: Vec4; texture: uint32; local, frame: Vec2; tile = vec4(0, 0, 0, 0); border = 0'f32) =
+
+proc addPiece*(
+  drawList: DrawList;
+  position, size, uv0, uv1: Vec2;
+  color: Color;
+  radii: Vec4;
+  texture: uint32;
+  local, frame: Vec2;
+  tile = vec4(0, 0, 0, 0);
+  border = 0'f32
+) =
   drawList.addShaded(position, size, uv0, uv1, [color, color, color, color], radii, texture, local, frame, tile, border)
 
-proc addQuad*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; radii: Vec4; texture: uint32; border = 0'f32) =
+
+proc addQuad*(
+  drawList: DrawList;
+  position, size, uv0, uv1: Vec2;
+  color: Color;
+  radii: Vec4;
+  texture: uint32;
+  border = 0'f32
+) =
   drawList.addPiece(position, size, uv0, uv1, color, radii, texture, vec2(0, 0), size, border = border)
 
 
@@ -113,9 +157,21 @@ proc addGlyph*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color;
   let rgba = color.rgba
   let far = position + size
   drawList.vertices.add Vertex(position: position, uv: uv0, color: rgba, size: size)
-  drawList.vertices.add Vertex(position: vec2(far.x, position.y), uv: vec2(uv1.x, uv0.y), color: rgba, local: vec2(size.x, 0), size: size)
+  drawList.vertices.add Vertex(
+    position: vec2(far.x, position.y),
+    uv: vec2(uv1.x, uv0.y),
+    color: rgba,
+    local: vec2(size.x, 0),
+    size: size
+  )
   drawList.vertices.add Vertex(position: far, uv: uv1, color: rgba, local: size, size: size)
-  drawList.vertices.add Vertex(position: vec2(position.x, far.y), uv: vec2(uv0.x, uv1.y), color: rgba, local: vec2(0, size.y), size: size)
+  drawList.vertices.add Vertex(
+    position: vec2(position.x, far.y),
+    uv: vec2(uv0.x, uv1.y),
+    color: rgba,
+    local: vec2(0, size.y),
+    size: size
+  )
   drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
   drawList.addCommand(indexOffset, 6, texture)
 
@@ -133,13 +189,21 @@ proc addPieces(drawList: DrawList; pieces: openArray[CurvePiece]; scale: float32
 proc piecesBounds(pieces: openArray[CurvePiece]): tuple[low, high: Vec2] =
   result.low = pieces[0].start
   result.high = pieces[0].start
+
   for piece in pieces:
     for point in [piece.start, piece.control, piece.finish]:
       result.low = min(result.low, point)
       result.high = max(result.high, point)
 
 
-proc addCurve*(drawList: DrawList; pieces: openArray[CurvePiece]; color: Color; width, scale: float32; roundness = -1'f32; startTangent, finishTangent = vec2(0, 0)) =
+proc addCurve*(
+  drawList: DrawList;
+  pieces: openArray[CurvePiece];
+  color: Color;
+  width, scale: float32;
+  roundness = -1'f32;
+  startTangent, finishTangent = vec2(0, 0)
+) =
   if pieces.len == 0:
     return
 
@@ -160,7 +224,15 @@ proc addCurve*(drawList: DrawList; pieces: openArray[CurvePiece]; color: Color; 
 
   for corner in [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)]:
     let position = mix(low, high, corner)
-    drawList.vertices.add Vertex(position: position, color: color.rgba, local: position, size: high - low, radii: parameters, border: roundness, tile: tangents)
+    drawList.vertices.add Vertex(
+      position: position,
+      color: color.rgba,
+      local: position,
+      size: high - low,
+      radii: parameters,
+      border: roundness,
+      tile: tangents
+    )
 
   drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
   drawList.addCommand(indexOffset, 6, 0, curveShader)

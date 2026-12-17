@@ -17,7 +17,15 @@ privateAccess(Bounds)
 privateAccess(DropdownFrame)
 
 
-proc openDropdown(ui: var Ui; site: Id; list: var DropdownState; selected: pointer; kind, label: string; class: openArray[Class]; style: openArray[Property]): bool =
+proc openDropdown(
+  ui: var Ui;
+  site: Id;
+  list: var DropdownState;
+  selected: pointer;
+  kind, label: string;
+  class: openArray[Class];
+  style: openArray[Property]
+): bool =
   let id = ui.scopedId(site)
   let classes = withClass(dropdownClass, class)
 
@@ -33,7 +41,8 @@ proc openDropdown(ui: var Ui; site: Id; list: var DropdownState; selected: point
 
   if frame.open:
     let width = ui.previousBounds.getOrDefault(id).size.x
-    frame.list = ui.overlayAt(hash((id, hash("list"))), below(frame.root), [dropdownListClass], [minWidth(width)])
+    let listId = hash((id, hash("list")))
+    frame.list = ui.overlayAt(listId, below(frame.root), [dropdownListClass], [minWidth(width)])
     frame.scroll = ui.openScrollBox(hash("scroll"), list.scroll, [], [], automatic, automatic)
 
   ui.dropdownFrames.add frame
@@ -102,14 +111,31 @@ template option*[T](ui: var Ui; value: T; label: string; body: untyped) =
   ui.closeBox(handle)
 
 
-template dropdownAt*[T](ui: var Ui; site: Id; selected: var T; list: var DropdownState; label: string; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+template dropdownAt*[T](
+  ui: var Ui;
+  site: Id;
+  selected: var T;
+  list: var DropdownState;
+  label: string;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
   if ui.openDropdown(site, list, addr selected, $T, label, class, style):
     body
 
   ui.closeDropdown(list)
 
 
-template dropdown*[T](ui: var Ui; selected: var T; list: var DropdownState; label: string; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+template dropdown*[T](
+  ui: var Ui;
+  selected: var T;
+  list: var DropdownState;
+  label: string;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.dropdownAt(id, selected, list, label, class, style, body)
@@ -121,13 +147,26 @@ template dropdown*[T](ui: var Ui; selected: var T; list: var DropdownState; labe
   ui.dropdownAt(id, selected, list, label, [], [], body)
 
 
-template dropdown*[T](ui: var Ui; selected: var T; list: var DropdownState; label: string; class: openArray[Class]; body: untyped): Handle =
+template dropdown*[T](
+  ui: var Ui;
+  selected: var T;
+  list: var DropdownState;
+  label: string;
+  class: openArray[Class];
+  body: untyped
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.dropdownAt(id, selected, list, label, class, [], body)
 
 
-template dropdown*[T: enum](ui: var Ui; selected: var T; list: var DropdownState; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template dropdown*[T: enum](
+  ui: var Ui;
+  selected: var T;
+  list: var DropdownState;
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.dropdownAt(id, selected, list, $selected, class, style):

@@ -26,7 +26,15 @@ proc tipVisible(ui: Ui; target: Id; delay: float64): bool =
   ui.time - since >= delay
 
 
-proc openTooltip*(ui: var Ui; site: Id; target: Handle; placement: Placement; delay: float64; class: openArray[Class]; style: openArray[Property]): Handle =
+proc openTooltip*(
+  ui: var Ui;
+  site: Id;
+  target: Handle;
+  placement: Placement;
+  delay: float64;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle =
   if not ui.tipVisible(target.id, delay):
     return
 
@@ -52,19 +60,43 @@ proc tooltipLabel(ui: var Ui; tip: Handle; label: string) =
   ui.closeBox(text)
 
 
-proc tooltipAt*(ui: var Ui; site: Id; target: Handle; label: string; placement: Placement; delay: float64; class: openArray[Class]; style: openArray[Property]): Handle {.discardable.} =
+proc tooltipAt*(
+  ui: var Ui;
+  site: Id;
+  target: Handle;
+  label: string;
+  placement: Placement;
+  delay: float64;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
   let tip = ui.openTooltip(site, target, placement, delay, class, style)
   ui.tooltipLabel(tip, label)
   ui.closeTooltip(tip)
 
 
-template tooltip*(ui: var Ui; target: Handle; label: string; placement: Placement; delay = tooltipDelay; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template tooltip*(
+  ui: var Ui;
+  target: Handle;
+  label: string;
+  placement: Placement;
+  delay = tooltipDelay;
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.tooltipAt(id, target, label, placement, delay, class, style)
 
 
-template tooltip*(ui: var Ui; target: Handle; label: string; delay = tooltipDelay; class: openArray[Class] = []; style: openArray[Property] = []): Handle =
+template tooltip*(
+  ui: var Ui;
+  target: Handle;
+  label: string;
+  delay = tooltipDelay;
+  class: openArray[Class] = [];
+  style: openArray[Property] = []
+): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.tooltipAt(id, target, label, below(target), delay, class, style)
