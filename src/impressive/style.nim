@@ -225,6 +225,18 @@ const
   colorChannelClass* = class("colorChannel")
   colorChannelBarClass* = class("colorChannelBar")
   colorChannelValueClass* = class("colorChannelValue")
+  collapsingHeaderClass* = class("collapsingHeader")
+  collapsingBarClass* = class("collapsingBar")
+  collapsingBodyClass* = class("collapsingBody")
+  menuBarClass* = class("menuBar")
+  menuTitleClass* = class("menuTitle")
+  menuListClass* = class("menuList")
+  menuItemClass* = class("menuItem")
+  menuMarkClass* = class("menuMark")
+  menuShortcutClass* = class("menuShortcut")
+  menuArrowClass* = class("menuArrow")
+  separatorClass* = class("separator")
+  separatorLineClass* = class("separatorLine")
 
 
 proc sides(top, right, bottom, left: float32): Sides =

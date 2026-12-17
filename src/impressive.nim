@@ -17,6 +17,9 @@ import impressive/widgets/dropdowns
 import impressive/widgets/tooltips
 import impressive/widgets/popups
 import impressive/widgets/colorpickers
+import impressive/widgets/collapsingheaders
+import impressive/widgets/menus
+import impressive/widgets/separators
 
 export core
 export labels
@@ -37,3 +40,6 @@ export dropdowns
 export tooltips
 export popups
 export colorpickers
+export collapsingheaders
+export menus
+export separators

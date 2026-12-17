@@ -445,6 +445,91 @@ let builtinRules = [
     width 28,
     clickThrough true
   ]),
+  rule(collapsingHeaderClass, [
+    direction Direction.column,
+    align Align.stretch
+  ]),
+  rule(collapsingBarClass, [
+    direction Direction.row,
+    align Align.center
+  ]),
+  rule(collapsingBarClass > widgetMarkClass, [
+    width 12,
+    height 12,
+    clickThrough true,
+    backgroundImage(expandIcon, slices(0))
+  ]),
+  rule(checked(collapsingBarClass) > widgetMarkClass, [
+    backgroundImage(collapseIcon, slices(0))
+  ]),
+  rule(collapsingBarClass > widgetLabelClass, [
+    grow 1,
+    shrink 1,
+    clickThrough true
+  ]),
+  rule(collapsingBodyClass, [
+    direction Direction.column,
+    align Align.stretch
+  ]),
+  rule(menuBarClass, [
+    direction Direction.row,
+    align Align.center
+  ]),
+  rule(menuListClass, [
+    direction Direction.column,
+    align Align.stretch
+  ]),
+  rule(menuItemClass, [
+    direction Direction.row,
+    align Align.center
+  ]),
+  rule(menuItemClass > menuMarkClass, [
+    width 12,
+    height 12,
+    justify Justify.center,
+    align Align.center,
+    clickThrough true
+  ]),
+  rule(menuMarkClass > widgetMarkClass, [
+    clickThrough true
+  ]),
+  rule(menuItemClass > widgetLabelClass, [
+    grow 1,
+    shrink 1,
+    clickThrough true
+  ]),
+  rule(menuShortcutClass, [
+    clickThrough true
+  ]),
+  rule(menuArrowClass, [
+    width 12,
+    height 12,
+    clickThrough true,
+    backgroundImage(chevronRightIcon, slices(0))
+  ]),
+  rule(separatorClass, [
+    direction Direction.row,
+    align Align.center,
+    alignSelf Align.stretch,
+    clickThrough true
+  ]),
+  rule(separatorClass and widgetVerticalClass, [
+    direction Direction.column
+  ]),
+  rule(separatorLineClass, [
+    grow 1,
+    shrink 1,
+    height 1,
+    clickThrough true,
+    background color(1, 1, 1, 0.2)
+  ]),
+  rule((separatorClass and widgetVerticalClass) > separatorLineClass, [
+    width 1,
+    height 0
+  ]),
+  rule(separatorClass > widgetLabelClass, [
+    clickThrough true
+  ]),
 ]
 
 var builtinIndex = indexOf(builtinRules)

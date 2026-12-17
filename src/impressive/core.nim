@@ -193,6 +193,18 @@ type
     selected: pointer
     state: ptr DropdownState
 
+  MenuState* = object
+    path: seq[Id]
+    origin: Vec2
+
+  MenuFrame = object
+    state: ptr MenuState
+    depth: int
+    bar: bool
+    shown: bool
+    owner: Handle
+    list: Handle
+
   DockLeaf = object
     path: seq[int]
     box: Id
@@ -309,6 +321,7 @@ type
     persistedLayout: DockLayout
     persistenceLoaded: bool
     dropdownFrames: seq[DropdownFrame]
+    menuFrames: seq[MenuFrame]
     keyboard: seq[Event]
     focusId: Id
     focusSeen: bool

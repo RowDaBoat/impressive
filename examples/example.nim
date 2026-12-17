@@ -916,6 +916,95 @@ let theme = newTheme([
   rule(windowTitleClass > windowCaptionClass, [
     fontSize 14
   ]),
+  rule(collapsingHeaderClass, [
+    width 260,
+    gap 4
+  ]),
+  rule(collapsingBarClass, [
+    padding(6, 8),
+    gap 8,
+    radius 4,
+    background trackColor,
+    hover [
+      background edgeColor
+    ]
+  ]),
+  rule(collapsingBarClass > widgetMarkClass, [
+    tint mutedColor
+  ]),
+  rule(collapsingBarClass > widgetLabelClass, [
+    fontSize 14,
+    textColor white
+  ]),
+  rule(collapsingBodyClass, [
+    padding(4, 8, 4, 28),
+    gap 8
+  ]),
+  rule(menuBarClass, [
+    gap 2,
+    padding 2,
+    radius 6,
+    background panelColor,
+    border 1,
+    borderColor edgeColor
+  ]),
+  rule(menuTitleClass, [
+    padding(4, 10),
+    radius 4,
+    font sans,
+    fontSize 14,
+    textColor white,
+    hover [
+      background trackColor
+    ],
+    checked [
+      background accentColor
+    ],
+    disabled [
+      textColor mutedColor
+    ]
+  ]),
+  rule(menuListClass, [
+    minWidth 180,
+    padding 4,
+    gap 2,
+    radius 6,
+    background panelColor,
+    border 1,
+    borderColor edgeColor
+  ]),
+  rule(menuItemClass, [
+    padding(5, 8),
+    gap 8,
+    radius 4,
+    hover [
+      background accentColor
+    ]
+  ]),
+  rule(menuItemClass > widgetLabelClass, [
+    fontSize 14,
+    textColor white
+  ]),
+  rule(disabled(menuItemClass) > widgetLabelClass, [
+    textColor edgeColor
+  ]),
+  rule(menuListClass > separatorClass, [
+    margin(4, 0)
+  ]),
+  rule(separatorClass, [
+    gap 8
+  ]),
+  rule(separatorClass > widgetLabelClass, [
+    fontSize 12,
+    textColor mutedColor
+  ]),
+  rule(menuShortcutClass, [
+    fontSize 12,
+    textColor mutedColor
+  ]),
+  rule(menuArrowClass, [
+    tint mutedColor
+  ]),
   rule(windowButtonClass, [
     width 22,
     height 22,
@@ -1075,8 +1164,21 @@ type
     carrying: bool
     drops: int
     scrolled: float32
-    menuOpen: bool
+    menu: MenuState
+    pinned: bool
     choice: string
+
+  Shading = enum
+    solidShading = "Solid"
+    wireShading = "Wireframe"
+    litShading = "Lit"
+
+  Menus = object
+    state: MenuState
+    grid: bool
+    snap: bool
+    shading: Shading
+    last: string
 
   Quality = enum
     draft = "Draft"
@@ -1109,6 +1211,9 @@ type
     accentPicker: ColorPickerState
     tint: Color
     tintPicker: ColorPickerState
+    renderOpen: bool
+    audioOpen: bool
+    headerToggles: int
 
   TextInputs = object
     name: string
@@ -1159,6 +1264,7 @@ type
     bottom: Choice
     locked: bool
     lockedChoice: Choice
+    menus: Menus
     interaction: Interaction
     widgets: Widgets
     textInputs: TextInputs
@@ -1507,8 +1613,57 @@ proc fruitPicker(ui: var Ui; choice: var Choice) =
       ui.option(index, fruit)
 
 
+proc fileMenu(ui: var Ui; menus: var Menus) =
+  ui.menu("File"):
+    if ui.menuItem("New", "Ctrl+N").clicked:
+      menus.last = "New"
+
+    if ui.menuItem("Open", "Ctrl+O").clicked:
+      menus.last = "Open"
+
+    ui.menu("Recent"):
+      for file in ["scene.vox", "props.vox", "terrain.vox"]:
+        if ui.menuItem(file).clicked:
+          menus.last = file
+
+    ui.separator()
+    ui.menuItem("Quit", "Ctrl+Q", enabled = false)
+
+
+proc viewMenu(ui: var Ui; menus: var Menus) =
+  ui.menu("View"):
+    ui.menuItem(menus.grid, "Show grid", "G")
+    ui.menuItem(menus.snap, "Snap", "S")
+    ui.separator()
+
+    ui.menu("Shading"):
+      for shading in Shading:
+        ui.menuItem(menus.shading, shading, $shading)
+
+    ui.menu("Locked", false):
+      discard
+
+
+proc menuDemo(ui: var Ui; menus: var Menus) =
+  ui.box([group], [align Align.center]):
+    ui.menuBar(menus.state):
+      ui.fileMenu(menus)
+      ui.menu("Edit"):
+        if ui.menuItem("Undo", "Ctrl+Z").clicked:
+          menus.last = "Undo"
+
+        ui.menuItem("Redo", "Ctrl+Y", enabled = false)
+
+      ui.viewMenu(menus)
+
+    let summary = "last: " & menus.last & ", grid " & $menus.grid & ", " & $menus.shading
+    ui.text(summary, [caption])
+
+
 proc overlayDemo(ui: var Ui; state: var State) =
   ui.section("Overlays"):
+    ui.menuDemo(state.menus)
+
     ui.box([group], [align Align.center]):
       ui.box([clipFrame]):
         ui.keyed("top"):
@@ -1765,12 +1920,20 @@ proc contextMenuDemo(ui: var Ui; interaction: var Interaction) =
       ui.text("right click for a menu", [caption])
       ui.text("chose: " & interaction.choice, [caption])
 
-    ui.contextMenu(area, interaction.menuOpen, [comboList]):
-      for item in ["Copy", "Paste", "Delete"]:
-        ui.keyed(item):
-          if ui.button(item, [option]).clicked:
+    ui.contextMenu(area, interaction.menu):
+      for item in ["Copy", "Paste"]:
+        if ui.menuItem(item, "Ctrl+" & item[0]).clicked:
+          interaction.choice = item
+
+      ui.separator()
+
+      ui.menu("Transform"):
+        for item in ["Rotate", "Mirror", "Scale"]:
+          if ui.menuItem(item).clicked:
             interaction.choice = item
-            interaction.menuOpen = false
+
+      ui.menuItem(interaction.pinned, "Pinned")
+      ui.menuItem("Delete", enabled = false)
 
 
 proc interactionDemo(ui: var Ui; state: var State) =
@@ -2084,6 +2247,45 @@ proc colors(ui: var Ui; widgets: var Widgets) =
     ui.colorPicker(widgets.tint, widgets.tintPicker)
 
 
+proc collapsingHeaders(ui: var Ui; widgets: var Widgets) =
+  ui.section("Collapsing headers"):
+    ui.box([stack], [gap 8]):
+      ui.collapsingHeader(widgets.renderOpen, "Rendering"):
+        ui.slider(widgets.gain, 0, 1)
+        ui.checkbox(widgets.looping, "Loop")
+
+      let audio = ui.collapsingHeader(widgets.audioOpen, "Audio"):
+        ui.slider(widgets.volume, 0, 1)
+        ui.checkbox(widgets.muted, "Mute")
+
+      if audio.changed:
+        inc widgets.headerToggles
+
+      ui.text("audio toggles " & $widgets.headerToggles, [caption])
+
+
+proc separators(ui: var Ui) =
+  ui.section("Separators"):
+    ui.box([stack], [
+      width 260,
+      gap 8
+    ]):
+      ui.text("above a plain rule", [caption])
+      ui.separator()
+      ui.separator("Advanced")
+      ui.text("below a titled rule", [caption])
+
+      ui.box([], [
+        direction Direction.row,
+        align Align.center,
+        gap 8
+      ]):
+        ui.button("Cut", [option])
+        ui.button("Copy", [option])
+        ui.separator()
+        ui.button("Paste", [option])
+
+
 proc widgetsDemo(ui: var Ui; state: var State) =
   ui.box([stack], [
     grow 1,
@@ -2102,6 +2304,8 @@ proc widgetsDemo(ui: var Ui; state: var State) =
 
     ui.box([group]):
       ui.colors(state.widgets)
+      ui.collapsingHeaders(state.widgets)
+      ui.separators()
 
 
 proc greeting(inputs: TextInputs): string =

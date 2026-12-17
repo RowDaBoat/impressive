@@ -26,6 +26,7 @@ const
   closeData = staticRead("icons/close.png")
   chevronDownData = staticRead("icons/chevronDown.png")
   chevronUpData = staticRead("icons/chevronUp.png")
+  chevronRightData = staticRead("icons/chevronRight.png")
   checkerData = staticRead("icons/checker.png")
 
 let
@@ -35,5 +36,15 @@ let
   closeIcon* = png(closeData)
   chevronDownIcon* = png(chevronDownData)
   chevronUpIcon* = png(chevronUpData)
+  chevronRightIcon* = png(chevronRightData)
   checkerIcon* = png(checkerData)
-  builtinIcons* = [checkIcon, collapseIcon, expandIcon, closeIcon, chevronDownIcon, chevronUpIcon, checkerIcon]
+  builtinIcons* = [
+    checkIcon,
+    collapseIcon,
+    expandIcon,
+    closeIcon,
+    chevronDownIcon,
+    chevronUpIcon,
+    checkerIcon,
+    chevronRightIcon
+  ]

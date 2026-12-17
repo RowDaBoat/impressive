@@ -81,10 +81,10 @@
 - [x] Color Picker
   - Add RGB and RGBA vector fields once Arkl1te's vector input lands.
 - [x] Docking layout persistence
-- [ ] Collapsing headers
-- [ ] Menu bar, menus, submenus, menu items (check, radio, shortcut)
-- [ ] Separators (plain and with text)
-- [ ] Context menus
+- [x] Collapsing headers
+- [x] Menu bar, menus, submenus, menu items (check, radio, shortcut)
+- [x] Separators (plain and with text)
+- [x] Context menus
 - [ ] Focus and Selection
 - [ ] Focus ring and Tab navigation
 - [ ] Selectable list items
