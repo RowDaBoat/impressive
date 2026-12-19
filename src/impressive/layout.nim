@@ -13,6 +13,10 @@ type
     pivot*: Vec2
     pinned*: bool
 
+  TextSpan* = object
+    first*, last*: int
+    style*: ComputedStyle
+
   Node* = object
     kind*: NodeKind
     id*: Hash
@@ -22,6 +26,7 @@ type
     classes*: seq[Class]
     shape*: TextShape
     lines*: seq[TextLine]
+    spans*: seq[TextSpan]
     textSize*: Vec2
     textPosition*: Vec2
     style*: ComputedStyle

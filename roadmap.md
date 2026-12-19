@@ -85,10 +85,9 @@
 - [x] Menu bar, menus, submenus, menu items (check, radio, shortcut)
 - [x] Separators (plain and with text)
 - [x] Context menus
-- [ ] Focus and Selection
-- [x] Focus ring and Tab navigation
-- [ ] Selectable list items
-- [ ] Hyperlink
+- [x] Focus ring, menus, tabs, and Tab navigation
+- [ ] Selection and selectable list items
+- [x] Hyperlink
 
 ## More Input Widgets
 - [x] Multi-line text area

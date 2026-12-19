@@ -884,10 +884,17 @@ proc reveals(edit: TextEdit; before: (int, int, int, PointerMode); textChanged: 
   (edit.editState != before or textChanged) and not edit.keepView
 
 
-proc pointText(ui: var Ui; text: var string; geometry: Geometry; surfaces: openArray[Id]; textId: Id) =
+proc pointText(
+  ui: var Ui;
+  text: var string;
+  geometry: Geometry;
+  surfaces: openArray[Id];
+  textId: Id;
+  pressable = true
+) =
   let mouse = ui.mouseInput(surfaces, ui.previousBounds.getOrDefault(textId).position)
 
-  if mouse.pressed:
+  if mouse.pressed and pressable:
     ui.textEdit.pressPointer(text, geometry, mouse, true)
 
   if mouse.held:
@@ -899,10 +906,17 @@ proc pointText(ui: var Ui; text: var string; geometry: Geometry; surfaces: openA
   ui.textEdit.snap(text)
 
 
-proc pointReadOnlyText(ui: var Ui; text: string; geometry: Geometry; surfaces: openArray[Id]; origin: Vec2) =
+proc pointReadOnlyText(
+  ui: var Ui;
+  text: string;
+  geometry: Geometry;
+  surfaces: openArray[Id];
+  origin: Vec2;
+  pressable = true
+) =
   let mouse = ui.mouseInput(surfaces, origin)
 
-  if mouse.pressed:
+  if mouse.pressed and pressable:
     ui.textEdit.pressPointer(text, geometry, mouse, false)
 
   if mouse.held:
@@ -963,6 +977,14 @@ proc textClasses(text, placeholder: string): seq[Class] =
 
   if text.len == 0 and placeholder.len > 0:
     result.add widgetPlaceholderClass
+
+
+proc textProperties(style: openArray[Property]; layout: openArray[Property]): seq[Property] =
+  result = @layout
+
+  for property in style:
+    if property.kind in {PropertyKind.font, PropertyKind.fontSize, PropertyKind.language}:
+      result.add property
 
 
 proc insets(style: ComputedStyle): Vec2 =

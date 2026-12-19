@@ -174,6 +174,7 @@ proc shape(cursor: MouseCursor): cint =
   of diagonalCursor: resizeDiagonalShape
   of antiDiagonalCursor: resizeAntiDiagonalShape
   of textCursor: IBEAM_CURSOR
+  of pointerCursor: HAND_CURSOR
 
 
 proc handle(cursor: MouseCursor): CursorHandle =

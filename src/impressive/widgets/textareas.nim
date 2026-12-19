@@ -6,6 +6,7 @@ import ../style
 import ../core {.all.}
 import scrollboxes {.all.}
 import textediting {.all.}
+import hyperlinks {.all.}
 
 privateAccess(Ui)
 privateAccess(Handle)
@@ -149,7 +150,7 @@ proc textAreaAt*(
   var frame = ui.openScrollFrame(id, offset, classes, style, horizontalBar, automatic, focused and not leaving)
   let surfaces = [id, frame.body.id, frame.viewport.id]
   let textId = hash((frame.viewport.id, hash("text")))
-  let textInline = [wrap(wraps), ellipsis(false), maxLines(0)]
+  let textInline = textProperties(style, [wrap(wraps), ellipsis(false), maxLines(0)])
   let textStyle = ui.peekStyle(textId, [widgetTextClass], textInline)
   let view = frame.view - ui.nodes[frame.viewport.node].style.insets
   let layout = TextLayout(
@@ -169,12 +170,13 @@ proc textAreaAt*(
   let active = ui.focusId == id
 
   if active:
-    ui.pointText(value, ui.atlas.geometry(value, layout), surfaces, textId)
+    ui.pointLinkedText(rootStyle.autoLink, value, ui.atlas.geometry(value, layout), surfaces, textId)
 
   let geometry = ui.atlas.geometry(value, layout)
   let moved = ui.textEdit.reveals(before, value != original)
   let line = ui.boxAt(hash("text"), value.shownText(placeholder), textClasses(value, placeholder), textInline)
   ui.fitLine(line)
+  let links = ui.editLinks(rootStyle.autoLink, line, value, layout, surfaces, textId)
 
   if active:
     ui.editArea(frame, offset, line, geometry, textStyle, moved, wraps)
@@ -188,6 +190,7 @@ proc textAreaAt*(
   result = ui.closeScrollBox(frame, offset)
   result.focused = active
   result.changed = value != original
+  ui.report(result, links)
 
 
 template textArea*(

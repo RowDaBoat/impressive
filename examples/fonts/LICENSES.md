@@ -3,7 +3,7 @@
 | Font | Author | License |
 |------|--------|---------|
 | `Roboto-Medium.ttf` | Christian Robertson | Apache License 2.0, [LICENSE-Apache-2.0.txt](LICENSE-Apache-2.0.txt) |
-| `Cousine-Regular.ttf` | Steve Matteson, Google | SIL Open Font License 1.1, [OFL-Cousine.txt](OFL-Cousine.txt) |
+| `JetBrainsMono-Regular.ttf` | The JetBrains Mono Project Authors | SIL Open Font License 1.1, [OFL-JetBrainsMono.txt](OFL-JetBrainsMono.txt) |
 | `Karla-Regular.ttf` | Jonathan Pinhorn | SIL Open Font License 1.1, [OFL-Karla.txt](OFL-Karla.txt) |
 | `ProggyClean.ttf` | Tristan Grimmer | MIT License |
 | `TwemojiMozilla.ttf` | Mozilla Foundation, emoji art by Twitter (Twemoji) | Apache License 2.0 (font code), CC BY 4.0 (emoji art) |

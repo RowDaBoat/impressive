@@ -52,7 +52,7 @@ type
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable,
     clickThrough, selectable, overlap, resizable, movable, modal, reorderable, scroll, focusable, trapFocus,
-    language,
+    autoLink, underline, language,
     hover, active, focus, disabled, checked, front
 
   Property* = object
@@ -63,7 +63,7 @@ type
     of PropertyKind.width, PropertyKind.height, PropertyKind.fontSize, PropertyKind.border,
        PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight,
        PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth,
-       PropertyKind.outline, PropertyKind.outlineOffset:
+       PropertyKind.outline, PropertyKind.outlineOffset, PropertyKind.underline:
       length*: float32
     of PropertyKind.radius:
       radii*: Radii
@@ -88,7 +88,7 @@ type
     of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough,
        PropertyKind.selectable, PropertyKind.overlap, PropertyKind.resizable, PropertyKind.movable,
        PropertyKind.modal, PropertyKind.reorderable, PropertyKind.scroll, PropertyKind.focusable,
-       PropertyKind.trapFocus:
+       PropertyKind.trapFocus, PropertyKind.autoLink:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.layer:
       count*: int
@@ -144,6 +144,8 @@ type
     scrolls*: bool = true
     focusable*: bool
     trapFocus*: bool
+    autoLink*: bool
+    underline*: float32
     language*: string
 
 
@@ -159,6 +161,7 @@ proc class*(name: static string): Class =
 const
   boxClass* = class("box")
   textClass* = class("text")
+  linkClass* = class("link")
   buttonClass* = class("button")
   iconButtonClass* = class("iconButton")
   widgetIconClass* = class("widgetIcon")
@@ -512,6 +515,14 @@ proc trapFocus*(enabled: bool): Property =
   Property(kind: PropertyKind.trapFocus, enabled: enabled)
 
 
+proc autoLink*(enabled: bool): Property =
+  Property(kind: PropertyKind.autoLink, enabled: enabled)
+
+
+proc underline*(thickness: float32): Property =
+  Property(kind: PropertyKind.underline, length: thickness)
+
+
 proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
   for property in properties:
     case property.kind
@@ -563,6 +574,8 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.scroll: computed.scrolls = property.enabled
     of PropertyKind.focusable: computed.focusable = property.enabled
     of PropertyKind.trapFocus: computed.trapFocus = property.enabled
+    of PropertyKind.autoLink: computed.autoLink = property.enabled
+    of PropertyKind.underline: computed.underline = property.length
     of PropertyKind.language: computed.language = property.name
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
        PropertyKind.disabled, PropertyKind.checked, PropertyKind.front: discard

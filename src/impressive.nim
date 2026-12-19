@@ -1,5 +1,6 @@
 import impressive/core
 import impressive/widgets/labels
+import impressive/widgets/hyperlinks
 import impressive/widgets/images
 import impressive/widgets/sliders
 import impressive/widgets/progressbars
@@ -23,6 +24,7 @@ import impressive/widgets/separators
 
 export core
 export labels
+export hyperlinks
 export images
 export sliders
 export progressbars

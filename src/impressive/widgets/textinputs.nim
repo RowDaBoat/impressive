@@ -6,6 +6,7 @@ import ../style
 import ../text
 import ../core {.all.}
 import textediting {.all.}
+import hyperlinks {.all.}
 
 privateAccess(Ui)
 privateAccess(Handle)
@@ -67,7 +68,7 @@ proc textInputAt*(
   let leaving = focused and ui.escapes
   result = ui.openBox(id, "", classes, style, false, focused = focused and not leaving)
   let textId = hash((id, hash("text")))
-  let singleLine = [wrap(false), ellipsis(false), maxLines(0)]
+  let singleLine = textProperties(style, [wrap(false), ellipsis(false), maxLines(0)])
   let textStyle = ui.peekStyle(textId, [widgetTextClass], singleLine)
   let layout = TextLayout(style: textStyle, width: Inf, multiline: false)
   let before = ui.textEdit.editState
@@ -82,10 +83,11 @@ proc textInputAt*(
   let active = ui.focusId == id
 
   if active:
-    ui.pointText(value, ui.atlas.geometry(value, layout), [id], textId)
+    ui.pointLinkedText(ui.nodes[result.node].style.autoLink, value, ui.atlas.geometry(value, layout), [id], textId)
 
   let line = ui.boxAt(hash("text"), value.shownText(placeholder), textClasses(value, placeholder), singleLine)
   ui.fitLine(line)
+  let links = ui.editLinks(ui.nodes[result.node].style.autoLink, line, value, layout, [id], textId)
   var scroll = 0'f32
 
   if active:
@@ -100,6 +102,7 @@ proc textInputAt*(
   ui.closeBox(result)
   result.changed = value != original
   result.submitted = typing.submitted
+  ui.report(result, links)
 
 
 template textInput*(

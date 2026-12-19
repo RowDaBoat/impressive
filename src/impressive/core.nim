@@ -72,6 +72,7 @@ type
     position: Vec2
     scroll: Vec2
     shift: bool
+    modifiers: set[Modifier]
     buttons: array[MouseButton, ButtonState]
 
   Id* = Hash
@@ -94,6 +95,8 @@ type
     front: bool
     focused: bool
     submitted: bool
+    hoveredLink: string
+    clickedLink: string
 
   Orientation* = enum
     horizontal, vertical
@@ -164,7 +167,7 @@ type
     leftEdge, topEdge, rightEdge, bottomEdge
 
   MouseCursor* = enum
-    arrowCursor, horizontalCursor, verticalCursor, diagonalCursor, antiDiagonalCursor, textCursor
+    arrowCursor, horizontalCursor, verticalCursor, diagonalCursor, antiDiagonalCursor, textCursor, pointerCursor
 
   WindowFrame* = object
     shown: bool
@@ -457,6 +460,14 @@ proc focused*(handle: Handle): bool =
 
 proc submitted*(handle: Handle): bool =
   handle.submitted
+
+
+proc hoveredLink*(handle: Handle): string =
+  handle.hoveredLink
+
+
+proc clickedLink*(handle: Handle): string =
+  handle.clickedLink
 
 
 proc expanded*(frame: WindowFrame): bool =
@@ -828,18 +839,118 @@ proc drawGlyphs(ui: var Ui; pen: var Vec2; glyphs: openArray[ShapedGlyph]; style
     pen.x += shaped.glyph.advance
 
 
+proc spanIndex(spans: seq[TextSpan]; offset: int): int =
+  spans.lowerBound(offset, proc (span: TextSpan; key: int): int = cmp(span.last, key + 1))
+
+
+proc inside(spans: seq[TextSpan]; index, offset: int): bool =
+  index < spans.len and spans[index].first <= offset
+
+
+proc boundary(spans: seq[TextSpan]; index, offset: int): int =
+  if index >= spans.len:
+    return high(int)
+
+  if spans.inside(index, offset):
+    return spans[index].last
+
+  spans[index].first
+
+
+proc runStop(shape: TextShape; start, stop, boundary: int): int =
+  result = start
+
+  while result < stop and shape.offsets[result] < boundary:
+    inc result
+
+
+proc kerningAt(shape: TextShape; index, lineFirst: int): float32 =
+  if index > lineFirst:
+    return shape.glyphs[index].kerning
+
+
+proc runWidth(shape: TextShape; first, last, lineFirst: int): float32 =
+  for index in first ..< last:
+    result += shape.kerningAt(index, lineFirst) + shape.glyphs[index].glyph.advance
+
+
+proc drawRun(ui: var Ui; pen: var Vec2; shape: TextShape; first, last, lineFirst: int; style: ComputedStyle) =
+  for index in first ..< last:
+    pen.x += shape.kerningAt(index, lineFirst)
+    ui.drawGlyph(pen, shape.glyphs[index].glyph, style)
+    pen.x += shape.glyphs[index].glyph.advance
+
+
+proc drawUnderline(ui: var Ui; x, width, baseline: float32; line: TextLine; style: ComputedStyle) =
+  if style.underline <= 0 or width <= 0:
+    return
+
+  let white = ui.atlas.whiteUv
+  let gap = max(-line.descent * 0.35, 1) * ui.scale
+  let thickness = max(style.underline * ui.scale, 1)
+  ui.drawList.addQuad(
+    vec2(x, round(baseline + gap)),
+    vec2(width, thickness),
+    white,
+    white,
+    style.textColor,
+    vec4(0, 0, 0, 0),
+    atlasTexture
+  )
+
+
+proc drawSpanBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
+  let white = ui.atlas.whiteUv
+
+  if style.background.a > 0:
+    ui.drawList.addQuad(
+      position * ui.scale,
+      size * ui.scale,
+      white,
+      white,
+      style.background,
+      style.radiiOf * ui.scale,
+      atlasTexture
+    )
+
+  ui.drawOutline(position, size, style)
+
+
+proc drawSegment(ui: var Ui; pen: var Vec2; top: float32; node: Node; line: TextLine; start: int): int =
+  let offset = node.shape.offsets[start]
+  let index = node.spans.spanIndex(offset)
+  let spanned = node.spans.inside(index, offset)
+  let stop = node.shape.runStop(start, line.last, node.spans.boundary(index, offset))
+  let style = if spanned: node.spans[index].style else: node.style
+  let width = node.shape.runWidth(start, stop, line.first)
+  let left = pen.x
+
+  if spanned:
+    ui.drawSpanBox(vec2(left / ui.scale, top), vec2(width / ui.scale, line.ascent - line.descent), style)
+
+  ui.drawRun(pen, node.shape, start, stop, line.first, style)
+  ui.drawUnderline(left, width, pen.y, line, style)
+  stop
+
+
+proc drawTextLine(ui: var Ui; position: Vec2; node: Node; line: TextLine) =
+  let top = position.y + line.top
+  var pen = vec2(position.x * ui.scale, (top + line.ascent) * ui.scale)
+  var index = line.first
+
+  while index < line.last:
+    index = ui.drawSegment(pen, top, node, line, index)
+
+  if line.ellipsis:
+    ui.drawGlyphs(pen, node.shape.ellipsisGlyphs, node.style)
+
+
 proc drawText(ui: var Ui; position: Vec2; node: Node) =
   if not ui.atlas.hasFonts:
     return
 
-  let style = node.style
-
   for line in node.lines:
-    var pen = vec2(position.x * ui.scale, (position.y + line.top + line.ascent) * ui.scale)
-    ui.drawGlyphs(pen, node.shape.glyphs.toOpenArray(line.first, line.last - 1), style)
-
-    if line.ellipsis:
-      ui.drawGlyphs(pen, node.shape.ellipsisGlyphs, style)
+    ui.drawTextLine(position, node, line)
 
 
 proc contains(position, size, point: Vec2): bool =
@@ -1574,6 +1685,7 @@ proc countClick(state: var ButtonState; position: Vec2; time: float64) =
 proc apply(mouse: var Mouse; event: Event) =
   if event.kind != character:
     mouse.shift = shift in event.modifiers
+    mouse.modifiers = event.modifiers
 
   case event.kind
   of mouseMove:

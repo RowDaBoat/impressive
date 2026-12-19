@@ -1,4 +1,5 @@
 import std/strutils
+import std/browsers
 import std/monotimes
 from std/times import inNanoseconds
 import nglfw
@@ -9,7 +10,7 @@ import impressive/platforms/glfw
 
 const
   sans = font(staticRead("fonts/Roboto-Medium.ttf"), 16, 32)
-  mono = font(staticRead("fonts/Cousine-Regular.ttf"), 16)
+  mono = font(staticRead("fonts/JetBrainsMono-Regular.ttf"), 16)
   karla = font(staticRead("fonts/Karla-Regular.ttf"), 24)
   proggy = font(staticRead("fonts/ProggyClean.ttf"), 13)
   twemoji = font(staticRead("fonts/TwemojiMozilla.ttf"))
@@ -146,6 +147,7 @@ const
   option = class("option")
   help = class("help")
   pad = class("pad")
+  quiet = class("quiet")
 
 let
   pageColor = color(0.07, 0.07, 0.09)
@@ -297,6 +299,18 @@ let theme = newTheme([
     font sans,
     fontSize 14,
     textColor mutedColor
+  ]),
+  rule(linkClass and quiet, [
+    textColor mutedColor,
+    underline 0,
+    hover [
+      textColor white,
+      underline 1
+    ]
+  ]),
+  rule(quiet > linkClass, [
+    textColor white,
+    underline 2
   ]),
   rule(narrow, [
     width 180,
@@ -1163,6 +1177,7 @@ type
     dockingTab = "Docking"
     dynamicTextTab = "Dynamic text"
     focusTab = "Focus"
+    linksTab = "Links"
 
   Choice = object
     selected: int
@@ -1240,6 +1255,8 @@ type
     log: string
     logOffset: Vec2
     lockedOffset: Vec2
+    code: string
+    codeOffset: Vec2
     changes: int
     locked: bool
 
@@ -1265,6 +1282,15 @@ type
     dialog: WindowState
     opening: bool
     title: string
+
+  Links = object
+    opened: string
+    copied: string
+    menu: MenuState
+    menuLink: string
+    website: string
+    message: string
+    messageOffset: Vec2
 
   Windows = object
     inspector: WindowState
@@ -1308,6 +1334,7 @@ type
     docking: Docking
     dynamicText: DynamicText
     focus: Focus
+    links: Links
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
@@ -1324,7 +1351,7 @@ proc fonts(ui: var Ui) =
       font sans,
       fontSize 16
     ])
-    ui.text("Cousine Regular, monospace", [
+    ui.text("JetBrains Mono Regular, monospace", [
       font mono,
       fontSize 16
     ])
@@ -2408,6 +2435,16 @@ proc textAreas(ui: var Ui; inputs: var TextInputs) =
     ui.text("wrap false scrolls sideways instead", [caption])
 
 
+proc codeEditor(ui: var Ui; inputs: var TextInputs) =
+  ui.section("Monospaced"):
+    ui.textArea(inputs.code, inputs.codeOffset, style = [
+      font mono,
+      wrap false,
+      height 360
+    ])
+    ui.text("font mono keeps columns aligned; long lines scroll sideways", [caption])
+
+
 proc selectableTexts(ui: var Ui) =
   ui.section("Selectable text"):
     ui.text("Status: connected", [selectable true])
@@ -2451,6 +2488,7 @@ proc textInputDemo(ui: var Ui; inputs: var TextInputs) =
     ]):
       ui.longInputs(inputs)
       ui.textAreas(inputs)
+      ui.codeEditor(inputs)
       ui.selectableTexts()
       ui.lockedInput(inputs)
 
@@ -2460,6 +2498,69 @@ proc initialTextInputs(): TextInputs =
     sentence: "Long values scroll inside the field to keep the caret in view: press End to jump to the end of this" &
       " sentence, Home to come back, or keep typing past the edge.",
     scripts: "日本語, 한국어, Ελληνικά, русский and emoji 👍🏽🎉",
+    code: """
+╔══════╤═══════╤═════╗
+║ Name │ Type  │ Qty ║
+╟──────┼───────┼─────╢
+║ Iron │ Ore   │  12 ║
+║ Oak  │ Wood  │  40 ║
+╚══════╧═══════╧═════╝
+
+import std/[strutils, tables]
+
+type
+  Token = object
+    kind: TokenKind
+    text: string
+    line, column: int
+
+  TokenKind = enum
+    identifier, number, operator, newline
+
+proc tokenize(source: string): seq[Token] =
+  var line = 1
+  var column = 1
+  var index = 0
+
+  while index < source.len:
+    let character = source[index]
+
+    case character
+    of 'a'..'z', 'A'..'Z', '_':
+      let start = index
+      while index < source.len and source[index] in IdentChars:
+        inc index
+      result.add Token(kind: identifier, text: source[start ..< index], line: line, column: column)
+      column += index - start
+    of '0'..'9':
+      let start = index
+      while index < source.len and source[index] in Digits:
+        inc index
+      result.add Token(kind: number, text: source[start ..< index], line: line, column: column)
+      column += index - start
+    of '\n':
+      result.add Token(kind: newline, line: line, column: column)
+      inc line
+      column = 1
+      inc index
+    of ' ':
+      inc column
+      inc index
+    else:
+      result.add Token(kind: operator, text: $character, line: line, column: column)
+      inc column
+      inc index
+
+proc countIdentifiers(tokens: seq[Token]): CountTable[string] =
+  for token in tokens:
+    if token.kind == identifier:
+      result.inc token.text
+
+when isMainModule:
+  let tokens = tokenize("let width = height * 2 + padding")
+  for name, count in countIdentifiers(tokens):
+    echo name.alignLeft(12), count
+""",
     log: "[12:00:01] compiling example.nim with the opengl and nglfw features enabled\n[12:00:04] linking\n[12:00:05]" &
       " done, run ./example to open the showcase window, then pick the Text input tab to try the text area and its" &
       " keyboard shortcuts"
@@ -2760,6 +2861,99 @@ proc focusDemo(ui: var Ui; focus: var Focus) =
   ui.renameDialog(focus)
 
 
+const
+  shortcutName = when defined(macosx): "Cmd" else: "Ctrl"
+  repoIssues = "https://github.com/RowDaBoat/impressive/issues"
+  repoRoadmap = "https://github.com/RowDaBoat/impressive/blob/main/roadmap.md"
+
+
+proc follow(links: var Links; url: string) =
+  if url.len == 0:
+    return
+
+  links.opened = url
+  openDefaultBrowser(url)
+
+
+proc linkTooltip(ui: var Ui; target: Handle) =
+  if target.hoveredLink.len > 0:
+    ui.tooltip(target, target.hoveredLink)
+
+
+proc copyLinkMenu(ui: var Ui; target: Handle; links: var Links) =
+  let opening = target.clicked(MouseButton.right) and target.hoveredLink.len > 0
+
+  if opening:
+    links.menuLink = target.hoveredLink
+
+  ui.contextMenu(links.menu, opening):
+    if ui.menuItem("Copy link").clicked:
+      ui.clipboardText = links.menuLink
+      links.copied = links.menuLink
+
+
+proc linkedText(ui: var Ui; links: var Links) =
+  ui.section("Auto-linked text"):
+    let about = ui.text(
+      "Impressive lives at https://github.com/RowDaBoat/impressive, Nim at https://nim-lang.org (docs at" &
+        " https://nim-lang.org/docs/lib.html). Long links wrap with the text:" &
+        " https://github.com/RowDaBoat/impressive/blob/main/src/impressive/widgets/hyperlinks.nim.",
+      [paragraph], [
+        wrap true,
+        autoLink true
+      ]
+    )
+    links.follow(about.clickedLink)
+    ui.linkTooltip(about)
+    ui.copyLinkMenu(about, links)
+    let selectableLabel = "Selectable text opens links on " & shortcutName & "+click: " & repoIssues
+    let selectableText = ui.text(selectableLabel, [paragraph], [
+      selectable true,
+      autoLink true
+    ])
+    links.follow(selectableText.clickedLink)
+    let quietText = ui.text("Rules restyle them: " & repoRoadmap, [paragraph, quiet], [
+      autoLink true
+    ])
+    links.follow(quietText.clickedLink)
+    ui.text("opened: " & links.opened & ", copied: " & links.copied, [caption])
+    ui.text("hover shows the URL, right click copies it", [caption])
+    ui.text("Tab enters a text once, arrows move between its links", [caption])
+
+
+proc linkWidgets(ui: var Ui; links: var Links) =
+  ui.section("Link widget"):
+    ui.box([], [
+      gap 16
+    ]):
+      links.follow(ui.link("Nim manual", "https://nim-lang.org/docs/manual.html").clickedLink)
+      links.follow(ui.link("https://nim-lang.org").clickedLink)
+      links.follow(ui.link("Quiet link", repoRoadmap, [quiet]).clickedLink)
+
+    ui.text("ui.link is a Tab stop, Enter opens it", [caption])
+
+
+proc linkedInputs(ui: var Ui; links: var Links) =
+  ui.section("Links in inputs"):
+    links.follow(ui.textInput(links.website, "Website", style = [autoLink true]).clickedLink)
+    let area = ui.textArea(links.message, links.messageOffset, "Message", style = [
+      autoLink true,
+      height 90
+    ])
+    links.follow(area.clickedLink)
+    ui.text(shortcutName & "+click opens a link, a plain click places the caret", [caption])
+
+
+proc linksDemo(ui: var Ui; links: var Links) =
+  ui.box([stack], [
+    gap 16,
+    width 560
+  ]):
+    ui.linkedText(links)
+    ui.linkWidgets(links)
+    ui.linkedInputs(links)
+
+
 proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   case demo
   of boxesTab: ui.boxesAndButtons(state)
@@ -2778,6 +2972,7 @@ proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   of dockingTab: ui.dockingDemo(state.docking)
   of dynamicTextTab: ui.dynamicTextDemo(state.dynamicText)
   of focusTab: ui.focusDemo(state.focus)
+  of linksTab: ui.linksDemo(state.links)
 
 
 proc contentStyle(demo: Tab): seq[Property] =
@@ -2870,7 +3065,11 @@ var state = State(
   textInputs: initialTextInputs(),
   windows: initialWindows(),
   docking: initialDocking(),
-  focus: Focus(volume: 0.5, dialog: WindowState(open: false))
+  focus: Focus(volume: 0.5, dialog: WindowState(open: false)),
+  links: Links(
+    website: "https://nim-lang.org",
+    message: "Thanks! The demo is at https://github.com/RowDaBoat/impressive/tree/main/examples (draft), see you there."
+  )
 )
 
 

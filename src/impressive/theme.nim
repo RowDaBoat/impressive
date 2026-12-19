@@ -110,6 +110,9 @@ proc newTheme*(rules: openArray[Rule]): Theme =
 
 const
   focusRingColor = color(0.35, 0.6, 1, 1)
+  linkColor = color(0.45, 0.68, 1, 1)
+  linkHoverColor = color(0.65, 0.82, 1, 1)
+  linkActiveColor = color(0.35, 0.55, 0.9, 1)
   outerRingClasses = [
     buttonClass,
     checkboxClass,
@@ -117,7 +120,8 @@ const
     sliderClass,
     dropdownClass,
     collapsingBarClass,
-    colorButtonClass
+    colorButtonClass,
+    linkClass
   ]
   innerRingClasses = [tabClass, dropdownOptionClass]
   selectionClasses = [menuTitleClass, menuItemClass]
@@ -179,6 +183,16 @@ let builtinRules = @[
   ]),
   rule(textClass, [
     clickThrough true
+  ]),
+  rule(linkClass, [
+    textColor linkColor,
+    underline 1
+  ]),
+  rule(hover(linkClass), [
+    textColor linkHoverColor
+  ]),
+  rule(active(linkClass), [
+    textColor linkActiveColor
   ]),
   rule(iconButtonClass, [
     justify Justify.center,

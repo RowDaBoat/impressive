@@ -5,6 +5,7 @@ import vmath
 import ../style
 import ../core {.all.}
 import textediting {.all.}
+import hyperlinks {.all.}
 
 privateAccess(Ui)
 privateAccess(Handle)
@@ -35,7 +36,7 @@ proc selectText(ui: var Ui; label: Handle; content: string; style: ComputedStyle
   ui.readFrom(content, layout)
   let geometry = ui.atlas.geometry(content, layout)
   let origin = ui.previousBounds.getOrDefault(label.id).textPosition
-  ui.pointReadOnlyText(content, geometry, [label.id], origin)
+  ui.pointLinkedLabel(style.autoLink, content, geometry, [label.id], origin)
   ui.selectionParts(
     ui.textEdit,
     geometry,
@@ -66,6 +67,9 @@ proc textAt*(
     ui.selectText(result, content, computed)
   else:
     ui.blur(id)
+
+  if computed.autoLink:
+    ui.linkLabel(result, content, ui.labelLayout(result, computed))
 
   ui.closeBox(result)
 
