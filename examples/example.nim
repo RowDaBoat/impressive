@@ -904,6 +904,29 @@ let theme = newTheme([
   rule(widgetBodyClass > widgetViewportClass, [
     gap 4
   ]),
+  rule(scrollBoxClass and selectListClass, [
+    width 320,
+    height 220,
+    gap 0
+  ]),
+  rule(selectableClass, [
+    padding(4, 8),
+    gap 8,
+    radius 4,
+    hover [
+      background edgeColor
+    ]
+  ]),
+  rule(selected(selectableClass), [
+    background accentPressed,
+    hover [
+      background accentColor
+    ]
+  ]),
+  rule(selectableClass > widgetLabelClass, [
+    fontSize 14,
+    textColor white
+  ]),
 
   rule(imageClass and picture, [
     width 96,
@@ -1178,6 +1201,7 @@ type
     dynamicTextTab = "Dynamic text"
     focusTab = "Focus"
     linksTab = "Links"
+    selectionTab = "Selection"
 
   Choice = object
     selected: int
@@ -1283,6 +1307,15 @@ type
     opening: bool
     title: string
 
+  Selections = object
+    nodes: Selection[string]
+    nodesScroll: Vec2
+    locked: seq[bool]
+    opened: string
+    tracks: Selection[int]
+    tracksScroll: Vec2
+    playing: int
+
   Links = object
     opened: string
     copied: string
@@ -1335,6 +1368,7 @@ type
     dynamicText: DynamicText
     focus: Focus
     links: Links
+    selections: Selections
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
@@ -2954,6 +2988,67 @@ proc linksDemo(ui: var Ui; links: var Links) =
     ui.linkedInputs(links)
 
 
+const
+  sceneNodes = [
+    "Camera", "Sun", "Sky", "Terrain", "Water", "Player", "Sword", "Shield", "Torch", "Campfire",
+    "Tree 1", "Tree 2", "Tree 3", "Rock 1", "Rock 2", "Bridge", "House", "Door", "Window", "Chest",
+    "Lantern", "Fence", "Well", "Cart", "Barrel"
+  ]
+  tracks = ["Intro", "Morning", "Rain", "Market", "Chase", "Night", "Ending"]
+
+
+proc sceneRow(ui: var Ui; selections: var Selections; index: int) =
+  let name = sceneNodes[index]
+  let row = ui.selectable(selections.nodes, name):
+    ui.text(name, [], [
+      grow 1
+    ])
+    ui.checkbox(selections.locked[index], "Locked")
+
+  if row.activated:
+    selections.opened = name
+
+
+proc outliner(ui: var Ui; selections: var Selections) =
+  ui.section("Outliner"):
+    ui.checkbox(selections.nodes.multiple, "Multiple selection")
+
+    ui.selectList(selections.nodes, selections.nodesScroll):
+      for index in 0 ..< sceneNodes.len:
+        ui.sceneRow(selections, index)
+
+    ui.text("selected: " & selections.nodes.selection.join(", "), [caption], [
+      width 320,
+      wrap true
+    ])
+    ui.text("opened: " & selections.opened, [caption])
+    ui.text(shortcutName & "+click toggles, Shift+click adds a range, drag selects rows", [caption])
+    ui.text("arrows move, Shift+arrows extend, " & shortcutName & "+A selects all, Enter or double click opens",
+      [caption])
+
+
+proc playlist(ui: var Ui; selections: var Selections) =
+  ui.section("Playlist"):
+    let list = ui.selectList(selections.tracks, selections.tracksScroll):
+      for index, track in tracks:
+        if ui.selectable(selections.tracks, index, track).activated:
+          selections.playing = index
+
+    if list.changed:
+      selections.playing = -1
+
+    let playing = if selections.playing >= 0: tracks[selections.playing] else: "nothing"
+    ui.text("single selection, double click plays: " & playing, [caption])
+
+
+proc selectionDemo(ui: var Ui; selections: var Selections) =
+  ui.box([], [
+    gap 16
+  ]):
+    ui.outliner(selections)
+    ui.playlist(selections)
+
+
 proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   case demo
   of boxesTab: ui.boxesAndButtons(state)
@@ -2973,6 +3068,7 @@ proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   of dynamicTextTab: ui.dynamicTextDemo(state.dynamicText)
   of focusTab: ui.focusDemo(state.focus)
   of linksTab: ui.linksDemo(state.links)
+  of selectionTab: ui.selectionDemo(state.selections)
 
 
 proc contentStyle(demo: Tab): seq[Property] =
@@ -3066,6 +3162,11 @@ var state = State(
   windows: initialWindows(),
   docking: initialDocking(),
   focus: Focus(volume: 0.5, dialog: WindowState(open: false)),
+  selections: Selections(
+    nodes: Selection[string](multiple: true),
+    locked: newSeq[bool](sceneNodes.len),
+    playing: -1
+  ),
   links: Links(
     website: "https://nim-lang.org",
     message: "Thanks! The demo is at https://github.com/RowDaBoat/impressive/tree/main/examples (draft), see you there."

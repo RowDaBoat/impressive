@@ -93,6 +93,8 @@ type
     checked: bool
     closed: bool
     front: bool
+    selected: bool
+    activated: bool
     focused: bool
     submitted: bool
     hoveredLink: string
@@ -456,6 +458,14 @@ proc closed*(handle: Handle): bool =
 
 proc focused*(handle: Handle): bool =
   handle.focused
+
+
+proc selected*(handle: Handle): bool =
+  handle.selected
+
+
+proc activated*(handle: Handle): bool =
+  handle.activated
 
 
 proc submitted*(handle: Handle): bool =
@@ -1051,7 +1061,8 @@ proc stateStyle(
     parentStates,
     handle.checked,
     handle.front,
-    handle.focused
+    handle.focused,
+    handle.selected
   )
 
   if inherited:
@@ -1061,7 +1072,7 @@ proc stateStyle(
   if not result.disabled:
     return
 
-  handle = Handle(id: handle.id, checked: handle.checked, front: handle.front)
+  handle = Handle(id: handle.id, checked: handle.checked, front: handle.front, selected: handle.selected)
   result = compute(
     ui.theme,
     class,
@@ -1070,7 +1081,8 @@ proc stateStyle(
     disabled = true,
     parentStates = parentStates,
     checked = handle.checked,
-    front = handle.front
+    front = handle.front,
+    selected = handle.selected
   )
 
 
@@ -1103,6 +1115,9 @@ proc statesOf(handle: Handle; style: ComputedStyle): set[PropertyKind] =
 
   if handle.front:
     result.incl PropertyKind.front
+
+  if handle.selected:
+    result.incl PropertyKind.selected
 
   if handle.focused:
     result.incl PropertyKind.focus
@@ -1148,7 +1163,7 @@ proc registerFocus(ui: var Ui; handle: Handle; style: ComputedStyle) =
     id: handle.id,
     trap: ui.enclosingTrap,
     group: ui.currentGroup,
-    checked: handle.checked,
+    checked: handle.checked or handle.selected,
     typing: handle.id in ui.typingIds
   )
 
@@ -1175,12 +1190,14 @@ proc openBox(
   style: openArray[Property];
   checked: bool;
   front = false;
-  focused = false
+  focused = false;
+  selected = false
 ): Handle =
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
   result.checked = checked
   result.front = front
+  result.selected = selected
   result.focused = focused or ui.ownsFocus(id) and ui.focusVisible
   let computed = ui.computeStyle(result, class, ui.nodes[parent].classes, style, ui.nodes[parent].states)
   var node = newNode(id, parent, text, class, ui.shape(text, computed), computed)

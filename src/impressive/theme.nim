@@ -83,6 +83,10 @@ proc front*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.front)
 
 
+proc selected*[T: Class | Selector](selector: T): Selector =
+  selector.withState(PropertyKind.selected)
+
+
 proc focus*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.focus)
 
@@ -113,6 +117,7 @@ const
   linkColor = color(0.45, 0.68, 1, 1)
   linkHoverColor = color(0.65, 0.82, 1, 1)
   linkActiveColor = color(0.35, 0.55, 0.9, 1)
+  selectedColor = color(0.35, 0.6, 1, 0.35)
   outerRingClasses = [
     buttonClass,
     checkboxClass,
@@ -123,7 +128,7 @@ const
     colorButtonClass,
     linkClass
   ]
-  innerRingClasses = [tabClass, dropdownOptionClass]
+  innerRingClasses = [tabClass, dropdownOptionClass, selectableClass]
   selectionClasses = [menuTitleClass, menuItemClass]
   focusTrapClasses = [modalClass, popupClass, menuListClass, dropdownListClass]
 
@@ -586,6 +591,19 @@ let builtinRules = @[
     clickThrough true,
     backgroundImage(chevronRightIcon, slices(0))
   ]),
+  rule(selectableClass, [
+    direction Direction.row,
+    align Align.center,
+    alignSelf Align.stretch
+  ]),
+  rule(selected(selectableClass), [
+    background selectedColor
+  ]),
+  rule(selectableClass > widgetLabelClass, [
+    grow 1,
+    shrink 1,
+    clickThrough true
+  ]),
   rule(separatorClass, [
     direction Direction.row,
     align Align.center,
@@ -619,6 +637,7 @@ const stateOrder = [
   PropertyKind.disabled,
   PropertyKind.checked,
   PropertyKind.front,
+  PropertyKind.selected,
   PropertyKind.focus
 ]
 
@@ -649,7 +668,7 @@ proc matches(
   classes.containsAll(selector.classes) and parentClasses.containsAll(selector.parent)
 
 
-proc statesOf(hovered, pressed, disabled, checked, front, focused: bool): set[PropertyKind] =
+proc statesOf(hovered, pressed, disabled, checked, front, selected, focused: bool): set[PropertyKind] =
   if hovered:
     result.incl PropertyKind.hover
 
@@ -664,6 +683,9 @@ proc statesOf(hovered, pressed, disabled, checked, front, focused: bool): set[Pr
 
   if front:
     result.incl PropertyKind.front
+
+  if selected:
+    result.incl PropertyKind.selected
 
   if focused:
     result.incl PropertyKind.focus
@@ -731,10 +753,11 @@ proc compute*(
   parentStates: set[PropertyKind] = {};
   checked = false;
   front = false;
-  focused = false
+  focused = false;
+  selected = false
 ): ComputedStyle =
   result = ComputedStyle()
-  let states = statesOf(hovered, pressed, disabled, checked, front, focused)
+  let states = statesOf(hovered, pressed, disabled, checked, front, selected, focused)
   builtinIndex.gather(classes)
 
   for index in builtinIndex.found:
@@ -761,6 +784,9 @@ proc compute*(
 
   if front:
     result.applyState(inline, PropertyKind.front)
+
+  if selected:
+    result.applyState(inline, PropertyKind.selected)
 
   if focused:
     result.applyState(inline, PropertyKind.focus)

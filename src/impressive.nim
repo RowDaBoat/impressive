@@ -21,6 +21,7 @@ import impressive/widgets/colorpickers
 import impressive/widgets/collapsingheaders
 import impressive/widgets/menus
 import impressive/widgets/separators
+import impressive/widgets/selections
 
 export core
 export labels
@@ -45,3 +46,4 @@ export colorpickers
 export collapsingheaders
 export menus
 export separators
+export selections

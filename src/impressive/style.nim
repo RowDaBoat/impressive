@@ -53,7 +53,7 @@ type
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable,
     clickThrough, selectable, overlap, resizable, movable, modal, reorderable, scroll, focusable, trapFocus,
     autoLink, underline, language,
-    hover, active, focus, disabled, checked, front
+    hover, active, focus, disabled, checked, front, selected
 
   Property* = object
     case kind*: PropertyKind
@@ -97,7 +97,7 @@ type
     of PropertyKind.language:
       name*: string
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
-       PropertyKind.disabled, PropertyKind.checked, PropertyKind.front:
+       PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.selected:
       properties*: seq[Property]
 
   ComputedStyle* = object
@@ -248,6 +248,8 @@ const
   menuArrowClass* = class("menuArrow")
   separatorClass* = class("separator")
   separatorLineClass* = class("separatorLine")
+  selectListClass* = class("selectList")
+  selectableClass* = class("selectable")
 
 
 proc sides(top, right, bottom, left: float32): Sides =
@@ -475,6 +477,10 @@ proc front*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.front, properties: @properties)
 
 
+proc selected*(properties: openArray[Property]): Property =
+  Property(kind: PropertyKind.selected, properties: @properties)
+
+
 proc resizable*(enabled: bool): Property =
   Property(kind: PropertyKind.resizable, enabled: enabled)
 
@@ -578,7 +584,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.underline: computed.underline = property.length
     of PropertyKind.language: computed.language = property.name
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
-       PropertyKind.disabled, PropertyKind.checked, PropertyKind.front: discard
+       PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.selected: discard
 
 
 proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =

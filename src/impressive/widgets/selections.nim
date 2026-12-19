@@ -1,0 +1,476 @@
+import std/hashes
+import std/sets
+import std/tables
+import std/importutils
+import vmath
+import ../style
+import ../core {.all.}
+import scrollboxes {.all.}
+import textediting {.all.}
+
+privateAccess(Ui)
+privateAccess(Handle)
+privateAccess(Mouse)
+privateAccess(ButtonState)
+privateAccess(Bounds)
+
+type
+  Selection*[T] = object
+    multiple*: bool
+    items: seq[T]
+    rows: seq[T]
+    building: seq[T]
+    before: seq[T]
+    list: Id
+    dragging: bool
+    dragMoved: bool
+    dragAnchor: T
+    dragBase: seq[T]
+    hasActivated: bool
+    activatedItem: T
+
+  KeyMove = object
+    target: int
+    extend: bool
+
+
+proc select*[T](selection: var Selection[T]; item: T) =
+  selection.items = @[item]
+
+
+proc select*[T](selection: var Selection[T]; items: openArray[T]) =
+  selection.items.setLen(0)
+
+  for item in items:
+    if item notin selection.items:
+      selection.items.add item
+
+
+proc deselect*[T](selection: var Selection[T]; item: T) =
+  let index = selection.items.find(item)
+
+  if index >= 0:
+    selection.items.delete(index)
+
+
+proc selectAdditive*[T](selection: var Selection[T]; item: T) =
+  if item in selection.items:
+    selection.deselect(item)
+  else:
+    selection.items.add item
+
+
+proc selectAdditive*[T](selection: var Selection[T]; items: openArray[T]) =
+  for item in items:
+    if item notin selection.items:
+      selection.items.add item
+
+
+proc clear*[T](selection: var Selection[T]) =
+  selection.items.setLen(0)
+
+
+proc selection*[T](selection: Selection[T]): seq[T] =
+  selection.items
+
+
+proc isSelected*[T](selection: Selection[T]; item: T): bool =
+  item in selection.items
+
+
+proc lastSelection*[T](selection: Selection[T]): T =
+  if selection.items.len > 0:
+    return selection.items[^1]
+
+
+proc report(handle: var Handle; changed, activated: bool) =
+  handle.changed = changed
+  handle.activated = activated
+
+
+proc pressClicks(ui: Ui): int =
+  ui.mouse.buttons[MouseButton.left].clicks
+
+
+proc pressModifiers(ui: Ui): set[Modifier] =
+  ui.mouse.buttons[MouseButton.left].pressModifiers
+
+
+proc leftDown(ui: Ui): bool =
+  ui.mouse.buttons[MouseButton.left].down
+
+
+proc keyEvents(ui: Ui): seq[Event] =
+  ui.keyboard
+
+
+proc rowId[T](list: Id; item: T): Id =
+  hash((list, hash(item)))
+
+
+proc moveLast[T](selection: var Selection[T]; item: T) =
+  selection.deselect(item)
+  selection.items.add item
+
+
+proc span[T](rows: seq[T]; first, last: int): seq[T] =
+  let step = if last >= first: 1 else: -1
+  var index = first
+
+  while index != last + step:
+    result.add rows[index]
+    index += step
+
+
+proc addRange[T](selection: var Selection[T]; first, last: int) =
+  let items = selection.rows.span(first, last)
+  selection.selectAdditive(items)
+  selection.moveLast(selection.rows[last])
+
+
+proc dropRange[T](selection: var Selection[T]; first, last: int) =
+  let step = if last >= first: 1 else: -1
+
+  for item in selection.rows.span(first, last - step):
+    selection.deselect(item)
+
+  selection.moveLast(selection.rows[last])
+
+
+proc rangeFromLast[T](selection: var Selection[T]; last: int) =
+  let first = selection.rows.find(selection.lastSelection)
+
+  if selection.items.len == 0 or first < 0:
+    selection.select(selection.rows[last])
+    return
+
+  selection.addRange(first, last)
+
+
+proc activate[T](selection: var Selection[T]; item: T) =
+  selection.hasActivated = true
+  selection.activatedItem = item
+
+
+proc pressedControl(ui: Ui; row: Id): bool =
+  var current = ui.pressIds[MouseButton.left]
+
+  while current != row and current != 0 and current in ui.previousBounds:
+    if ui.previousFocusStops.findStop(current) >= 0:
+      return true
+
+    current = ui.previousBounds[current].parent
+
+
+proc pressedRow(ui: Ui; row: Id): bool =
+  let press = ui.mouse.buttons[MouseButton.left]
+  press.pressed and row in ui.pressChains[MouseButton.left] and not ui.pressedControl(row)
+
+
+proc rowIndex[T](ui: Ui; selection: Selection[T]; matches: proc (ui: Ui; row: Id): bool): int =
+  result = -1
+
+  for index, item in selection.rows:
+    if result < 0 and matches(ui, rowId(selection.list, item)):
+      result = index
+
+
+proc hoveredRow(ui: Ui; row: Id): bool =
+  row in ui.hoverChain
+
+
+proc focusedRow(ui: Ui; row: Id): bool =
+  row == ui.focusId
+
+
+proc startDrag[T](selection: var Selection[T]; item: T; base: seq[T]) =
+  selection.dragging = true
+  selection.dragMoved = false
+  selection.dragAnchor = item
+  selection.dragBase = base
+
+
+proc pressAdditive[T](selection: var Selection[T]; item: T) =
+  let base = selection.items
+  selection.selectAdditive(item)
+  selection.startDrag(item, base)
+
+
+proc applyPress[T](selection: var Selection[T]; index: int; modifiers: set[Modifier]) =
+  let item = selection.rows[index]
+
+  if selection.multiple and modifiers.isShortcut:
+    selection.pressAdditive(item)
+  elif selection.multiple and shift in modifiers:
+    selection.rangeFromLast(index)
+  else:
+    selection.select(item)
+    selection.startDrag(item, @[])
+
+
+proc selectByPress[T](ui: Ui; selection: var Selection[T]) =
+  let index = ui.rowIndex(selection, pressedRow)
+
+  if index < 0:
+    return
+
+  if ui.pressClicks >= 2:
+    selection.activate(selection.rows[index])
+    return
+
+  selection.applyPress(index, ui.pressModifiers)
+
+
+proc dragTo[T](selection: var Selection[T]; index: int) =
+  let anchor = selection.rows.find(selection.dragAnchor)
+
+  if anchor < 0:
+    return
+
+  if not selection.multiple:
+    selection.select(selection.rows[index])
+    return
+
+  selection.items = selection.dragBase
+  selection.addRange(anchor, index)
+
+
+proc selectByDrag[T](ui: Ui; selection: var Selection[T]) =
+  if not ui.leftDown:
+    selection.dragging = false
+    return
+
+  let index = ui.rowIndex(selection, hoveredRow)
+
+  if index < 0:
+    return
+
+  selection.dragMoved = selection.dragMoved or selection.rows[index] != selection.dragAnchor
+
+  if selection.dragMoved:
+    selection.dragTo(index)
+
+
+proc pageRows(ui: Ui; list, row: Id): int =
+  let body = hash((list, hash("body")))
+  let viewport = hash((body, hash("viewport")))
+  let view = ui.previousBounds.getOrDefault(viewport).size.y
+  let height = ui.previousBounds.getOrDefault(row).size.y
+
+  if height <= 0:
+    return 1
+
+  max(1, int(view / height))
+
+
+proc moveTarget(key: Key; current, count, page: int): int =
+  case key
+  of upKey: max(current - 1, 0)
+  of downKey: min(current + 1, count - 1)
+  of pageUpKey: max(current - page, 0)
+  of pageDownKey: min(current + page, count - 1)
+  of homeKey: 0
+  of endKey: count - 1
+  else: -1
+
+
+proc focusRow(ui: var Ui; row: Id) =
+  ui.takeFocus(row)
+  ui.revealId = row
+  ui.focusVisible = true
+
+
+proc moveSelection[T](selection: var Selection[T]; current: int; move: KeyMove) =
+  let item = selection.rows[move.target]
+
+  if not move.extend:
+    selection.select(item)
+  elif selection.isSelected(item) and move.target != current:
+    selection.dropRange(current, move.target)
+  else:
+    selection.addRange(current, move.target)
+
+
+proc applyMove[T](ui: var Ui; selection: var Selection[T]; current: int; move: KeyMove) =
+  if move.target < 0 or move.target == current:
+    return
+
+  selection.moveSelection(current, move)
+  ui.focusRow(rowId(selection.list, selection.rows[move.target]))
+
+
+proc spaceKeyed[T](selection: var Selection[T]; item: T; modifiers: set[Modifier]) =
+  if selection.multiple and modifiers.isShortcut:
+    selection.selectAdditive(item)
+  else:
+    selection.select(item)
+
+
+proc applyCommand[T](selection: var Selection[T]; item: T; event: Event): bool =
+  result = true
+
+  if event.key == aKey and selection.multiple and event.modifiers.isShortcut:
+    selection.select(selection.rows)
+  elif event.key == spaceKey:
+    selection.spaceKeyed(item, event.modifiers)
+  elif event.key == enterKey and event.modifiers == {}:
+    selection.activate(item)
+  else:
+    result = false
+
+
+proc applyKey[T](ui: var Ui; selection: var Selection[T]; current: int; event: Event) =
+  let item = selection.rows[current]
+
+  if event.kind != keyDown or selection.applyCommand(item, event):
+    return
+
+  if event.modifiers * {control, alt, super} != {}:
+    return
+
+  let page = ui.pageRows(selection.list, rowId(selection.list, item))
+  let target = moveTarget(event.key, current, selection.rows.len, page)
+  let extend = selection.multiple and shift in event.modifiers
+  ui.applyMove(selection, current, KeyMove(target: target, extend: extend))
+
+
+proc selectByKeys[T](ui: var Ui; selection: var Selection[T]) =
+  let events = ui.keyEvents
+
+  for event in events:
+    let current = ui.rowIndex(selection, focusedRow)
+
+    if current >= 0:
+      ui.applyKey(selection, current, event)
+
+
+proc beginSelection[T](ui: var Ui; selection: var Selection[T]) =
+  selection.before = selection.items
+  selection.hasActivated = false
+  ui.selectByPress(selection)
+
+  if selection.dragging:
+    ui.selectByDrag(selection)
+
+  ui.selectByKeys(selection)
+  selection.building.setLen(0)
+
+
+proc openSelectList*[T](
+  ui: var Ui;
+  site: Id;
+  selection: var Selection[T];
+  offset: var Vec2;
+  class: openArray[Class];
+  style: openArray[Property]
+): ScrollFrame =
+  selection.list = ui.scopedId(site)
+  ui.beginSelection(selection)
+  let classes = withClass(selectListClass, class)
+  result = ui.openScrollFrame(selection.list, offset, classes, style, automatic, automatic, false)
+  ui.openFocusGroup(hash("rows"), {}, false)
+
+
+proc closeSelectList*[T](
+  ui: var Ui;
+  selection: var Selection[T];
+  frame: ScrollFrame;
+  offset: var Vec2
+): Handle {.discardable.} =
+  ui.closeFocusGroup()
+  swap(selection.rows, selection.building)
+  result = ui.closeScrollBox(frame, offset)
+  result.report(selection.items != selection.before, selection.hasActivated)
+
+
+proc openSelectable*[T](
+  ui: var Ui;
+  selection: var Selection[T];
+  item: T;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle =
+  let id = rowId(selection.list, item)
+  let selected = selection.isSelected(item)
+  let classes = withClass(selectableClass, class)
+  selection.building.add item
+  result = ui.openBox(id, "", classes, style, false, selected = selected)
+  result.report(false, selection.hasActivated and selection.activatedItem == item)
+
+
+proc closeSelectable*(ui: var Ui; row: Handle): Handle {.discardable.} =
+  ui.closeBox(row)
+
+
+proc selectableLabel*[T](
+  ui: var Ui;
+  selection: var Selection[T];
+  item: T;
+  label: string;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
+  let row = ui.openSelectable(selection, item, class, style)
+  let caption = ui.openBox(ui.scopedId(hash("label")), label, [widgetLabelClass], [], false, selected = row.selected)
+  ui.closeBox(caption)
+  ui.closeSelectable(row)
+
+
+template selectList*[T](
+  ui: var Ui;
+  selection: var Selection[T];
+  offset: var Vec2;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
+  const site = instantiationInfo(-1, true)
+  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
+  let frame = ui.openSelectList(id, selection, offset, class, style)
+  body
+  ui.closeSelectList(selection, frame, offset)
+
+
+template selectList*[T](ui: var Ui; selection: var Selection[T]; offset: var Vec2; body: untyped): Handle =
+  ui.selectList(selection, offset, [], [], body)
+
+
+template selectList*[T](
+  ui: var Ui;
+  selection: var Selection[T];
+  offset: var Vec2;
+  class: openArray[Class];
+  body: untyped
+): Handle =
+  ui.selectList(selection, offset, class, [], body)
+
+
+template selectable*[T](
+  ui: var Ui;
+  selection: var Selection[T];
+  item: T;
+  class: openArray[Class];
+  style: openArray[Property];
+  body: untyped
+): Handle =
+  let row = ui.openSelectable(selection, item, class, style)
+  body
+  ui.closeSelectable(row)
+
+
+template selectable*[T](ui: var Ui; selection: var Selection[T]; item: T; body: untyped): Handle =
+  ui.selectable(selection, item, [], [], body)
+
+
+template selectable*[T](
+  ui: var Ui;
+  selection: var Selection[T];
+  item: T;
+  class: openArray[Class];
+  body: untyped
+): Handle =
+  ui.selectable(selection, item, class, [], body)
+
+
+proc selectable*[T](ui: var Ui; selection: var Selection[T]; item: T; label: string): Handle {.discardable.} =
+  ui.selectableLabel(selection, item, label, [], [])

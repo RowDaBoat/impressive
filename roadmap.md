@@ -86,7 +86,7 @@
 - [x] Separators (plain and with text)
 - [x] Context menus
 - [x] Focus ring, menus, tabs, and Tab navigation
-- [ ] Selection and selectable list items
+- [x] Selection and selectable list items
 - [x] Hyperlink
 
 ## More Input Widgets
