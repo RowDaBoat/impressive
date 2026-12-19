@@ -89,3 +89,13 @@ proc toggleLabel(ui: var Ui; label: string; checked: bool) =
 
   let part = ui.boxAt(hash("label"), label, [widgetLabelClass], [], checked)
   ui.closeBox(part)
+
+
+proc keyPressed(ui: Ui; key: Key): bool =
+  for event in ui.keyboard:
+    if event.kind == keyDown and event.key == key and event.modifiers * {control, alt, super} == {}:
+      return true
+
+
+proc pressedOn(ui: Ui; id: Id; key: Key): bool =
+  ui.focusId == id and ui.keyPressed(key)

@@ -2082,9 +2082,23 @@ proc enterTrap(ui: var Ui; trap: Id) =
     ui.revealId = entries[0].id
 
 
+proc fallbackStop(ui: Ui; lost: int): Id =
+  let trap = ui.previousFocusStops[lost].trap
+
+  for index in countdown(lost - 1, 0):
+    let current = ui.focusStops.findStop(ui.previousFocusStops[index].id)
+
+    if result == 0 and current >= 0 and ui.focusStops[current].trap == trap and not ui.focusStops[current].typing:
+      result = ui.focusStops[current].id
+
+
 proc settleFocus(ui: var Ui) =
   if not ui.focusSeen:
+    let lost = ui.previousFocusStops.findStop(ui.focusId)
     ui.focusId = 0
+
+    if lost >= 0 and ui.previousFocusStops[lost].trap in ui.focusTraps & 0:
+      ui.takeFocus(ui.fallbackStop(lost))
 
   ui.restoreFocus()
   let traps = ui.focusTraps

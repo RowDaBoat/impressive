@@ -32,6 +32,9 @@ proc openDropdown(
   if ui.clickedAt(id, classes, style, list.open):
     list.open = not list.open
 
+  if not list.open and ui.pressedOn(id, downKey):
+    list.open = true
+
   var frame = DropdownFrame(open: list.open, kind: kind, selected: selected, state: addr list)
   frame.root = ui.openBox(id, "", classes, style, list.open)
   let caption = ui.boxAt(hash("label"), label, [textClass, dropdownLabelClass], [], list.open)

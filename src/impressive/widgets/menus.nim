@@ -39,16 +39,6 @@ proc openAt(frame: MenuFrame; id: Id) =
   frame.state.path.add id
 
 
-proc keyPressed(ui: Ui; key: Key): bool =
-  for event in ui.keyboard:
-    if event.kind == keyDown and event.key == key and event.modifiers * {control, alt, super} == {}:
-      return true
-
-
-proc pressedOn(ui: Ui; id: Id; key: Key): bool =
-  ui.focusId == id and ui.keyPressed(key)
-
-
 proc entered(ui: Ui; handle: Handle): bool =
   handle.hovered and ui.hoverSince.getOrDefault(handle.id, -1) == ui.time
 
