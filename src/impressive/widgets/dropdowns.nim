@@ -43,6 +43,7 @@ proc openDropdown(
     let width = ui.previousBounds.getOrDefault(id).size.x
     let listId = hash((id, hash("list")))
     frame.list = ui.overlayAt(listId, below(frame.root), [dropdownListClass], [minWidth(width)])
+    ui.openFocusGroup(listId, {vertical}, false)
     frame.scroll = ui.openScrollBox(hash("scroll"), list.scroll, [], [], automatic, automatic)
 
   ui.dropdownFrames.add frame
@@ -58,6 +59,7 @@ proc closeDropdown(ui: var Ui; list: var DropdownState): Handle {.discardable.} 
     return
 
   ui.closeScrollBox(frame.scroll, list.scroll)
+  ui.closeFocusGroup()
   let overlay = ui.closeBox(frame.list)
 
   if overlay.dismissed or ui.takeEscape:

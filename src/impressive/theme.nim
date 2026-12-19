@@ -107,7 +107,72 @@ proc indexOf(rules: openArray[Rule]): RuleIndex =
 proc newTheme*(rules: openArray[Rule]): Theme =
   Theme(rules: @rules, index: indexOf(rules))
 
-let builtinRules = [
+
+const
+  focusRingColor = color(0.35, 0.6, 1, 1)
+  outerRingClasses = [
+    buttonClass,
+    checkboxClass,
+    radioClass,
+    sliderClass,
+    dropdownClass,
+    collapsingBarClass,
+    colorButtonClass
+  ]
+  innerRingClasses = [tabClass, dropdownOptionClass]
+  selectionClasses = [menuTitleClass, menuItemClass]
+  focusTrapClasses = [modalClass, popupClass, menuListClass, dropdownListClass]
+
+
+proc ringRule(class: Class; offset: float32): seq[Rule] =
+  @[
+    rule(class, [
+      focusable true
+    ]),
+    rule(focus(class), [
+      outline 2,
+      outlineOffset offset,
+      outlineColor focusRingColor
+    ])
+  ]
+
+
+proc selectionRules(class: Class): seq[Rule] =
+  @[
+    rule(class, [
+      focusable true
+    ]),
+    rule(focus(class), [
+      background focusRingColor
+    ]),
+    rule(front(class), [
+      background focusRingColor
+    ])
+  ]
+
+
+proc focusRules(): seq[Rule] =
+  for class in outerRingClasses:
+    result.add ringRule(class, 1)
+
+  for class in innerRingClasses:
+    result.add ringRule(class, -2)
+
+  for class in selectionClasses:
+    result.add selectionRules(class)
+
+  for class in [textInputClass, textAreaClass]:
+    result.add rule(class, [
+      focusable true
+    ])
+
+  for class in focusTrapClasses:
+    result.add rule(class, [
+      trapFocus true
+    ])
+
+
+let builtinRules = @[
   rule(buttonClass, [
     justify Justify.center,
     align Align.center
@@ -530,7 +595,7 @@ let builtinRules = [
   rule(separatorClass > widgetLabelClass, [
     clickThrough true
   ]),
-]
+] & focusRules()
 
 var builtinIndex = indexOf(builtinRules)
 

@@ -20,6 +20,7 @@ privateAccess(Bounds)
 
 const
   scrollStep = 40'f32
+  revealMargin = 4'f32
 
 
 proc visible(visibility: ScrollbarVisibility; overflowing: bool): bool =
@@ -40,6 +41,27 @@ proc clampOffset(offset, content, view: Vec2): Vec2 =
   vec2(clamp(offset.x, 0, max(content.x - view.x, 0)), clamp(offset.y, 0, max(content.y - view.y, 0)))
 
 
+proc revealAxis(offset, low, high, view: float32): float32 =
+  if low - revealMargin < 0:
+    return offset + low - revealMargin
+
+  if high + revealMargin > view:
+    return offset + min(high + revealMargin - view, low - revealMargin)
+
+  offset
+
+
+proc revealed(ui: Ui; viewport: Id; offset: Vec2): Vec2 =
+  if not ui.revealReady or viewport notin ui.chain(ui.revealId):
+    return offset
+
+  let view = ui.previousBounds[viewport]
+  let target = ui.previousBounds[ui.revealId]
+  let low = target.position - view.position
+  let high = low + target.size
+  vec2(revealAxis(offset.x, low.x, high.x, view.size.x), revealAxis(offset.y, low.y, high.y, view.size.y))
+
+
 proc openScrollFrame(
   ui: var Ui;
   id: Id;
@@ -56,7 +78,7 @@ proc openScrollFrame(
   result.content = previous.content
   result.view = previous.size
   result.offset = offset
-  offset = clampOffset(offset - ui.wheel(result.root, viewport), result.content, result.view)
+  offset = clampOffset(ui.revealed(viewport, offset) - ui.wheel(result.root, viewport), result.content, result.view)
   result.horizontalBar = horizontalBar.visible(result.content.x > result.view.x)
   result.verticalBar = verticalBar.visible(result.content.y > result.view.y)
   result.body = ui.boxAt(hash("body"), "", [widgetBodyClass], [])

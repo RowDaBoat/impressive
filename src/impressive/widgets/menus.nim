@@ -39,29 +39,82 @@ proc openAt(frame: MenuFrame; id: Id) =
   frame.state.path.add id
 
 
-proc trackTitle(frame: MenuFrame; id: Id; title: Handle) =
+proc keyPressed(ui: Ui; key: Key): bool =
+  for event in ui.keyboard:
+    if event.kind == keyDown and event.key == key and event.modifiers * {control, alt, super} == {}:
+      return true
+
+
+proc pressedOn(ui: Ui; id: Id; key: Key): bool =
+  ui.focusId == id and ui.keyPressed(key)
+
+
+proc entered(ui: Ui; handle: Handle): bool =
+  handle.hovered and ui.hoverSince.getOrDefault(handle.id, -1) == ui.time
+
+
+proc leaveBar(ui: var Ui; frame: MenuFrame; id: Id) =
+  if frame.state.path.len == 0 and ui.focusId == id and ui.takeEscape:
+    ui.takeFocus(0)
+
+
+proc trackTitle(ui: var Ui; frame: MenuFrame; id: Id; title: Handle) =
+  ui.leaveBar(frame, id)
   let open = frame.isOpen(id)
 
   if title.clicked and open:
     frame.closeFrom()
     return
 
-  let switching = title.hovered and frame.state.path.len > 0
+  let menuShown = frame.state.path.len > 0
+  let switching = menuShown and (ui.entered(title) or ui.focusVisible and ui.focusId == id)
+  let opening = ui.pressedOn(id, downKey)
 
-  if not open and (title.clicked or switching):
+  if not open and (title.clicked or switching or opening):
+    frame.openAt(id)
+    ui.focusVisible = ui.focusVisible or opening
+
+
+proc trackSubmenu(ui: var Ui; frame: MenuFrame; id: Id; item: Handle) =
+  let opening = item.clicked or ui.pressedOn(id, rightKey)
+
+  if (ui.entered(item) or opening) and not frame.isOpen(id):
     frame.openAt(id)
 
 
-proc trackSubmenu(frame: MenuFrame; id: Id; item: Handle) =
-  if item.hovered and not frame.isOpen(id):
-    frame.openAt(id)
-
-
-proc track(frame: MenuFrame; id: Id; handle: Handle) =
+proc track(ui: var Ui; frame: MenuFrame; id: Id; handle: Handle) =
   if frame.bar:
-    frame.trackTitle(id, handle)
+    ui.trackTitle(frame, id, handle)
   else:
-    frame.trackSubmenu(id, handle)
+    ui.trackSubmenu(frame, id, handle)
+
+
+proc switchTitle(ui: var Ui; state: ptr MenuState; step: int) =
+  let titles = state.titles
+  let index = if state.path.len > 0: titles.find(state.path[0]) else: -1
+
+  if index < 0:
+    return
+
+  let target = titles[(index + step + titles.len) mod titles.len]
+  state.path = @[target]
+  ui.takeFocus(target)
+  ui.focusSeen = true
+  ui.focusVisible = true
+
+
+proc closeLevel(ui: var Ui; frame: MenuFrame) =
+  frame.state.path.setLen(frame.depth - 1)
+  ui.focusVisible = true
+
+
+proc steerMenu(ui: var Ui; frame: MenuFrame; id: Id; submenu: bool) =
+  if ui.pressedOn(id, leftKey) and frame.depth > 1:
+    ui.closeLevel(frame)
+  elif ui.pressedOn(id, leftKey) and frame.inBar:
+    ui.switchTitle(frame.state, -1)
+  elif ui.pressedOn(id, rightKey) and frame.inBar and not submenu:
+    ui.switchTitle(frame.state, 1)
 
 
 proc itemLabel(ui: var Ui; label: string; checked: bool) =
@@ -90,7 +143,7 @@ proc menuOwner(ui: var Ui; parent: MenuFrame; id: Id; label: string; open: bool;
   if parent.bar:
     return ui.openBox(id, label, [menuTitleClass], style, open)
 
-  result = ui.openBox(id, "", [menuItemClass], style, open)
+  result = ui.openBox(id, "", [menuItemClass], style, open, front = open)
   ui.itemMark(widgetCheckClass, false)
   ui.itemLabel(label, open)
   ui.part("arrow", menuArrowClass, [])
@@ -111,12 +164,16 @@ proc openMenuBar*(
   style: openArray[Property]
 ): Handle =
   let id = ui.scopedId(site)
+  state.nextTitles.setLen(0)
   ui.menuFrames.add MenuFrame(state: addr state, bar: true)
+  ui.openFocusGroup(id, {horizontal}, false)
   ui.openBox(id, "", withClass(menuBarClass, class), style, state.path.len > 0)
 
 
 proc closeMenuBar*(ui: var Ui; bar: Handle): Handle {.discardable.} =
-  discard ui.menuFrames.pop()
+  let frame = ui.menuFrames.pop()
+  swap(frame.state.titles, frame.state.nextTitles)
+  ui.closeFocusGroup()
   ui.closeBox(bar)
 
 
@@ -125,19 +182,27 @@ proc openMenu*(ui: var Ui; label: string; enabled: bool): bool =
   let id = ui.scopedId(hash(label))
   let style = enabledStyle(enabled)
   let class = if parent.bar: menuTitleClass else: menuItemClass
-  parent.track(id, ui.peekAt(id, [class], style, parent.isOpen(id)))
+  ui.track(parent, id, ui.peekAt(id, [class], style, parent.isOpen(id)))
+
+  if parent.bar:
+    parent.state.nextTitles.add id
+  else:
+    ui.steerMenu(parent, id, true)
+
   let open = parent.isOpen(id)
-  var frame = MenuFrame(state: parent.state, depth: parent.depth + 1, shown: open)
+  var frame = MenuFrame(state: parent.state, depth: parent.depth + 1, shown: open, inBar: parent.bar or parent.inBar)
   frame.owner = ui.menuOwner(parent, id, label, open, style)
 
   if open:
     frame.list = ui.overlayAt(hash("list"), parent.listPlacement(frame.owner), [menuListClass], [])
+    ui.openFocusGroup(frame.list.id, {vertical}, false)
 
   ui.menuFrames.add frame
   open
 
 
 proc closeList(ui: var Ui; frame: MenuFrame) =
+  ui.closeFocusGroup()
   let list = ui.closeBox(frame.list)
   let dismissed = list.dismissed(MouseButton.left) or list.dismissed(MouseButton.right)
 
@@ -161,12 +226,13 @@ proc menuItemAt(ui: var Ui; label: string; checked, enabled: bool): Handle =
   let style = enabledStyle(enabled)
   let peeked = ui.peekAt(id, [menuItemClass], style, checked)
 
-  if peeked.hovered:
+  if ui.entered(peeked):
     frame.closeFrom()
 
   if peeked.clicked:
     frame.state.path.setLen(0)
 
+  ui.steerMenu(frame, id, false)
   peeked
 
 
@@ -228,6 +294,7 @@ proc openContextMenu*(
 
   if open:
     frame.list = ui.overlayAt(hash((id, hash("list"))), at(state.origin), withClass(menuListClass, class), style)
+    ui.openFocusGroup(frame.list.id, {vertical}, false)
 
   ui.menuFrames.add frame
   open

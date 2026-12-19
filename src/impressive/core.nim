@@ -42,7 +42,7 @@ type
 
   Key* = enum
     backspaceKey, deleteKey, leftKey, rightKey, upKey, downKey, homeKey, endKey, pageUpKey, pageDownKey,
-    enterKey, escapeKey, aKey, cKey, vKey, xKey, yKey, zKey
+    enterKey, escapeKey, tabKey, spaceKey, aKey, cKey, vKey, xKey, yKey, zKey
 
   Event* = object
     modifiers*: set[Modifier]
@@ -97,6 +97,22 @@ type
 
   Orientation* = enum
     horizontal, vertical
+
+  FocusGroup = object
+    id: Id
+    axes: set[Orientation]
+    follow: bool
+
+  FocusStop = object
+    id: Id
+    trap: Id
+    group: FocusGroup
+    checked: bool
+    typing: bool
+
+  FocusReturn = object
+    trap: Id
+    target: Id
 
   ScrollbarVisibility* = enum
     automatic, always, never
@@ -196,11 +212,14 @@ type
   MenuState* = object
     path: seq[Id]
     origin: Vec2
+    titles: seq[Id]
+    nextTitles: seq[Id]
 
   MenuFrame = object
     state: ptr MenuState
     depth: int
     bar: bool
+    inBar: bool
     shown: bool
     owner: Handle
     list: Handle
@@ -325,6 +344,19 @@ type
     keyboard: seq[Event]
     focusId: Id
     focusSeen: bool
+    focusVisible: bool
+    focusPending: bool
+    outlined: seq[int]
+    revealId: Id
+    revealReady: bool
+    keyActivated: Id
+    focusGroups: seq[FocusGroup]
+    focusStops: seq[FocusStop]
+    previousFocusStops: seq[FocusStop]
+    focusTraps: seq[Id]
+    previousFocusTraps: seq[Id]
+    focusReturns: seq[FocusReturn]
+    typingIds: HashSet[Id]
     textEdit: TextEdit
     floatLatch: bool
     clipboard: Clipboard
@@ -708,6 +740,30 @@ proc drawGradient(ui: var Ui; position, size: Vec2; gradient: Gradient; radii: V
     ui.drawList.addShaded(origin + start, span, white, white, colors, radii, atlasTexture, start, extent)
 
 
+proc outlineRadii(radii: Vec4; spread: float32): Vec4 =
+  for index in 0 .. 3:
+    result[index] = if radii[index] > 0: radii[index] + spread else: 0
+
+
+proc drawOutline(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
+  if style.outline <= 0 or style.outlineColor.a <= 0:
+    return
+
+  let spread = style.outlineOffset + style.outline
+  let margin = vec2(spread, spread)
+  let white = ui.atlas.whiteUv
+  ui.drawList.addQuad(
+    (position - margin) * ui.scale,
+    (size + margin * 2) * ui.scale,
+    white,
+    white,
+    style.outlineColor,
+    outlineRadii(style.radiiOf, spread) * ui.scale,
+    atlasTexture,
+    style.outline * ui.scale
+  )
+
+
 proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   let white = ui.atlas.whiteUv
   let radii = style.radiiOf
@@ -834,6 +890,9 @@ proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
   if disabled:
     return
 
+  if id == ui.keyActivated:
+    result.clickedButtons.incl MouseButton.left
+
   result.hovered = id in ui.hoverChain
 
   if ui.hoverId == id:
@@ -938,6 +997,65 @@ proc statesOf(handle: Handle; style: ComputedStyle): set[PropertyKind] =
     result.incl PropertyKind.focus
 
 
+proc enclosingTrap(ui: Ui): Id =
+  for index in countdown(ui.stack.high, 0):
+    let node {.cursor.} = ui.nodes[ui.stack[index]]
+
+    if node.style.trapFocus:
+      return node.id
+
+
+proc takeFocus(ui: var Ui; id: Id) =
+  if ui.focusId == id:
+    return
+
+  ui.focusId = id
+  ui.textEdit = TextEdit()
+
+
+proc currentGroup(ui: Ui): FocusGroup =
+  if ui.focusGroups.len > 0:
+    return ui.focusGroups[^1]
+
+
+proc pressedFocus(ui: Ui; id: Id): bool =
+  ui.mouse.buttons[MouseButton.left].pressed and id in ui.pressChains[MouseButton.left]
+
+
+proc registerFocus(ui: var Ui; handle: Handle; style: ComputedStyle) =
+  if not style.focusable or style.disabled:
+    return
+
+  if ui.focusPending or ui.pressedFocus(handle.id):
+    ui.focusPending = false
+    ui.takeFocus(handle.id)
+
+  if ui.focusId == handle.id:
+    ui.focusSeen = true
+
+  ui.focusStops.add FocusStop(
+    id: handle.id,
+    trap: ui.enclosingTrap,
+    group: ui.currentGroup,
+    checked: handle.checked,
+    typing: handle.id in ui.typingIds
+  )
+
+
+proc registerTrap(ui: var Ui; id: Id; style: ComputedStyle) =
+  if not style.trapFocus:
+    return
+
+  ui.focusTraps.add id
+
+  if id notin ui.previousFocusTraps:
+    ui.focusReturns.add FocusReturn(trap: id, target: ui.focusId)
+
+
+proc ownsFocus(ui: Ui; id: Id): bool =
+  id == ui.focusId and id notin ui.typingIds
+
+
 proc openBox(
   ui: var Ui;
   id: Id;
@@ -952,10 +1070,13 @@ proc openBox(
   result = ui.interact(id, ui.nodes[parent].style.disabled)
   result.checked = checked
   result.front = front
-  result.focused = focused
+  result.focused = focused or ui.ownsFocus(id) and ui.focusVisible
   let computed = ui.computeStyle(result, class, ui.nodes[parent].classes, style, ui.nodes[parent].states)
   var node = newNode(id, parent, text, class, ui.shape(text, computed), computed)
   node.states = result.statesOf(computed)
+  ui.registerFocus(result, computed)
+  ui.registerTrap(id, computed)
+  result.focused = (focused or ui.ownsFocus(id)) and not computed.disabled
   result.node = ui.nodes.append node
   ui.stack.add result.node
   ui.scopes.add id
@@ -1027,6 +1148,39 @@ template box*(ui: var Ui; class: openArray[Class]; style: openArray[Property]; b
   ui.box("", class, style, body)
 
 
+proc focus*(ui: var Ui; handle: Handle) =
+  ui.takeFocus(handle.id)
+  ui.revealId = handle.id
+  ui.focusSeen = true
+
+
+proc focusNext*(ui: var Ui) =
+  ui.focusPending = true
+
+
+proc blur*(ui: var Ui) =
+  ui.takeFocus(0)
+
+
+proc openFocusGroup*(ui: var Ui; key: Hash; axes: set[Orientation]; follow: bool) =
+  ui.focusGroups.add FocusGroup(id: hash((ui.scopes[^1], key)), axes: axes, follow: follow)
+
+
+proc closeFocusGroup*(ui: var Ui) =
+  if ui.focusGroups.len > 0:
+    ui.focusGroups.setLen(ui.focusGroups.len - 1)
+
+
+template focusGroup*(ui: var Ui; key: typed; axes: set[Orientation]; follow: bool; body: untyped) =
+  ui.openFocusGroup(hash(key), axes, follow)
+  body
+  ui.closeFocusGroup()
+
+
+template focusGroup*(ui: var Ui; key: typed; body: untyped) =
+  ui.focusGroup(key, {horizontal, vertical}, false, body)
+
+
 template keyed*(ui: var Ui; key: typed; body: untyped) =
   ui.pushScope(hash(key))
   body
@@ -1064,6 +1218,7 @@ proc openFloating(ui: var Ui; handle: Handle; class: openArray[Class]; computed:
   var node = newNode(handle.id, ui.stack[^1], "", class, emptyShape, computed)
   node.states = handle.statesOf(computed)
   node.kind = overlayNode
+  ui.registerTrap(handle.id, computed)
   result = ui.nodes.append node
   ui.stack.add result
   ui.scopes.add handle.id
@@ -1243,6 +1398,164 @@ proc blurOutside(ui: var Ui) =
       ui.focusId = 0
 
 
+proc hideFocusOnPress(ui: var Ui) =
+  for state in ui.mouse.buttons:
+    if state.pressed:
+      ui.focusVisible = false
+
+
+proc findStop(stops: seq[FocusStop]; id: Id): int =
+  result = -1
+
+  for index, stop in stops:
+    if stop.id == id and id != 0:
+      return index
+
+
+proc groupKey(stop: FocusStop): Id =
+  if stop.group.id != 0:
+    return stop.group.id
+
+  stop.id
+
+
+proc memberRank(ui: Ui; stop: FocusStop): int =
+  if stop.id == ui.focusId:
+    return 2
+
+  if stop.checked:
+    return 1
+
+
+proc groupTarget(ui: Ui; stops: seq[FocusStop]; trap, group: Id): Id =
+  var best = -1
+
+  for stop in stops:
+    let rank = ui.memberRank(stop)
+
+    if stop.trap == trap and stop.group.id == group and rank > best:
+      best = rank
+      result = stop.id
+
+
+proc tabEntries(ui: Ui; stops: seq[FocusStop]; trap: Id): seq[FocusStop] =
+  var seen: HashSet[Id]
+
+  for stop in stops:
+    if stop.trap == trap and stop.groupKey notin seen:
+      seen.incl stop.groupKey
+      var entry = stop
+      entry.id = if stop.group.id != 0: ui.groupTarget(stops, trap, stop.group.id) else: stop.id
+      result.add entry
+
+
+proc activeTrap(ui: Ui): Id =
+  if ui.previousFocusTraps.len > 0:
+    return ui.previousFocusTraps[^1]
+
+
+proc focusedKey(ui: Ui; stops: seq[FocusStop]): Id =
+  let index = stops.findStop(ui.focusId)
+
+  if index >= 0:
+    return stops[index].groupKey
+
+
+proc wrapped(index, step, count: int): int =
+  (index + step + count) mod count
+
+
+proc moveTab(ui: var Ui; backward: bool) =
+  let entries = ui.tabEntries(ui.previousFocusStops, ui.activeTrap)
+
+  if entries.len == 0:
+    return
+
+  let key = ui.focusedKey(ui.previousFocusStops)
+  let step = if backward: -1 else: 1
+  var index = -1
+
+  for position, entry in entries:
+    if key != 0 and entry.groupKey == key:
+      index = position
+
+  let first = if backward: entries.high else: 0
+  let next = if index < 0: first else: wrapped(index, step, entries.len)
+  ui.takeFocus(entries[next].id)
+  ui.revealId = entries[next].id
+  ui.focusVisible = true
+
+
+proc groupMembers(stops: seq[FocusStop]; current: FocusStop): seq[Id] =
+  for stop in stops:
+    if stop.trap == current.trap and stop.group.id == current.group.id:
+      result.add stop.id
+
+
+proc moveInGroup(ui: var Ui; axis: Orientation; step: int) =
+  let index = ui.previousFocusStops.findStop(ui.focusId)
+
+  if index < 0:
+    return
+
+  let current = ui.previousFocusStops[index]
+
+  if current.typing or current.group.id == 0 or axis notin current.group.axes:
+    return
+
+  let members = ui.previousFocusStops.groupMembers(current)
+  let target = members[wrapped(members.find(current.id), step, members.len)]
+  ui.takeFocus(target)
+  ui.revealId = target
+  ui.focusVisible = true
+
+  if current.group.follow:
+    ui.keyActivated = target
+
+
+proc arrow(ui: var Ui; axis: Orientation; step: int) =
+  if ui.activeTrap != 0 and ui.previousFocusStops.findStop(ui.focusId) < 0:
+    ui.moveTab(step < 0)
+    return
+
+  ui.moveInGroup(axis, step)
+
+
+proc activateFocus(ui: var Ui) =
+  let index = ui.previousFocusStops.findStop(ui.focusId)
+
+  if index < 0 or ui.previousFocusStops[index].typing:
+    return
+
+  ui.keyActivated = ui.focusId
+  ui.focusVisible = true
+
+
+proc navigate(ui: var Ui; event: Event) =
+  if event.kind != keyDown or event.modifiers * {control, alt, super} != {}:
+    return
+
+  case event.key
+  of tabKey: ui.moveTab(shift in event.modifiers)
+  of enterKey, spaceKey: ui.activateFocus()
+  of leftKey: ui.arrow(horizontal, -1)
+  of rightKey: ui.arrow(horizontal, 1)
+  of upKey: ui.arrow(vertical, -1)
+  of downKey: ui.arrow(vertical, 1)
+  else: discard
+
+
+proc navigateFocus(ui: var Ui) =
+  ui.keyActivated = 0
+  ui.hideFocusOnPress()
+
+  for event in ui.keyboard:
+    ui.navigate(event)
+
+  ui.typingIds.clear()
+  ui.revealReady = ui.revealId != 0 and ui.revealId in ui.previousBounds
+
+
 proc beginInput(mouse: var Mouse) =
   mouse.scroll = vec2(0, 0)
 
@@ -1318,6 +1631,7 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; tim
   ui.hitTest()
   ui.trackHover()
   ui.blurOutside()
+  ui.navigateFocus()
   ui.drawList.clear()
   ui.nodes.setLen(0)
   ui.stack.setLen(0)
@@ -1434,6 +1748,25 @@ proc drawNode(ui: var Ui; index: int) =
 
   if node.text.len > 0:
     ui.drawText(node.textPosition, node)
+
+  if node.style.outline > 0:
+    ui.outlined.add index
+
+
+proc outlineClip(ui: Ui; node: Node): ClipRect =
+  let spread = max(node.style.outlineOffset + node.style.outline, 0)
+  let clip = ui.currentBounds[node.id].clip
+  let grown = ClipRect(position: clip.position - vec2(spread, spread), size: clip.size + vec2(spread, spread) * 2)
+  grown.intersect(ClipRect(position: vec2(0, 0), size: ui.size))
+
+
+proc drawOutlines(ui: var Ui) =
+  for index in ui.outlined:
+    let node {.cursor.} = ui.nodes[index]
+    ui.drawList.clip = ui.outlineClip(node).scaled(ui.scale)
+    ui.drawOutline(node.position, node.size, node.style)
+
+  ui.outlined.setLen(0)
 
 
 proc position(ui: Ui; placement: Placement; size: Vec2; parent: Id): Vec2 =
@@ -1553,6 +1886,8 @@ proc drawLayers(ui: var Ui) =
     for index in members[root]:
       ui.drawNode(index)
 
+    ui.drawOutlines()
+
 
 proc uploadPage(ui: var Ui; page: Page; texture: uint32; format: TextureFormat) =
   if not page.dirty:
@@ -1602,6 +1937,60 @@ proc uploadImages(ui: var Ui) =
   ui.atlas.attachedImages.setLen(0)
 
 
+proc restoreFocus(ui: var Ui) =
+  var kept: seq[FocusReturn]
+  var restored = -1
+
+  for index, entry in ui.focusReturns:
+    if entry.trap in ui.focusTraps:
+      kept.add entry
+    elif restored < 0:
+      restored = index
+
+  if restored >= 0 and ui.focusId == 0:
+    ui.takeFocus(ui.focusReturns[restored].target)
+
+  ui.focusReturns = kept
+
+
+proc enterTrap(ui: var Ui; trap: Id) =
+  if trap in ui.previousFocusTraps:
+    return
+
+  let index = ui.focusStops.findStop(ui.focusId)
+
+  if index >= 0 and ui.focusStops[index].trap == trap:
+    return
+
+  ui.takeFocus(0)
+  let entries = ui.tabEntries(ui.focusStops, trap)
+
+  if ui.focusVisible and entries.len > 0:
+    ui.takeFocus(entries[0].id)
+    ui.revealId = entries[0].id
+
+
+proc settleFocus(ui: var Ui) =
+  if not ui.focusSeen:
+    ui.focusId = 0
+
+  ui.restoreFocus()
+  let traps = ui.focusTraps
+
+  for trap in traps:
+    ui.enterTrap(trap)
+
+  swap(ui.previousFocusStops, ui.focusStops)
+  ui.focusStops.setLen(0)
+  swap(ui.previousFocusTraps, ui.focusTraps)
+  ui.focusTraps.setLen(0)
+  ui.focusGroups.setLen(0)
+  ui.focusPending = false
+
+  if ui.revealReady:
+    ui.revealId = 0
+
+
 proc endFrame*(ui: var Ui): DrawList =
   ui.indices.clear()
 
@@ -1626,9 +2015,7 @@ proc endFrame*(ui: var Ui): DrawList =
   swap(ui.previousOrder, ui.currentOrder)
   ui.currentOrder.setLen(0)
 
-  if not ui.focusSeen:
-    ui.focusId = 0
-
+  ui.settleFocus()
   ui.frontWindow = ui.currentFrontWindow
   ui.topOrder = ui.currentTopOrder
   ui.drawList

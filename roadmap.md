@@ -86,7 +86,7 @@
 - [x] Separators (plain and with text)
 - [x] Context menus
 - [ ] Focus and Selection
-- [ ] Focus ring and Tab navigation
+- [x] Focus ring and Tab navigation
 - [ ] Selectable list items
 - [ ] Hyperlink
 

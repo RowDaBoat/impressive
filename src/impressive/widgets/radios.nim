@@ -48,6 +48,10 @@ proc radioAt*[T](
   ui.closeBox(result)
 
 
+template radioGroup*(ui: var Ui; key: typed; body: untyped) =
+  ui.focusGroup(key, {horizontal, vertical}, true, body)
+
+
 template radio*[T](
   ui: var Ui;
   selected: var T;

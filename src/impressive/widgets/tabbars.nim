@@ -126,8 +126,10 @@ proc tabButton(
 ): Handle =
   let classes = withClass(tabClass, class)
   let peeked = ui.peekAt(id, classes, [], frame.selected == id)
-  frame.claim(id, select or peeked.mouseDown)
+  frame.claim(id, select or peeked.mouseDown or peeked.clicked)
+  ui.openFocusGroup(ui.nodes[frame.strip].id, {horizontal, vertical}, true)
   result = ui.openBox(id, "", classes, [], frame.selected == id)
+  ui.closeFocusGroup()
   ui.tabLabel(label, result.checked)
   result.closed = closable and ui.tabClose(result.checked)
   ui.closeBox(result)

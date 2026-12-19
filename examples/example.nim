@@ -839,6 +839,9 @@ let theme = newTheme([
     radius 4,
     background accentColor
   ]),
+  rule(menuMarkClass > widgetDotClass, [
+    background white
+  ]),
   rule(radioClass > widgetLabelClass, [
     fontSize 14,
     textColor mutedColor,
@@ -957,6 +960,9 @@ let theme = newTheme([
     hover [
       background trackColor
     ],
+    focus [
+      background accentColor
+    ],
     checked [
       background accentColor
     ],
@@ -978,6 +984,12 @@ let theme = newTheme([
     gap 8,
     radius 4,
     hover [
+      background accentColor
+    ],
+    focus [
+      background accentColor
+    ],
+    front [
       background accentColor
     ]
   ]),
@@ -1150,6 +1162,7 @@ type
     windowsTab = "Windows"
     dockingTab = "Docking"
     dynamicTextTab = "Dynamic text"
+    focusTab = "Focus"
 
   Choice = object
     selected: int
@@ -1230,6 +1243,29 @@ type
     changes: int
     locked: bool
 
+  Plan = enum
+    freePlan = "Free"
+    proPlan = "Pro"
+    teamPlan = "Team"
+
+  Alignment = enum
+    leftAlignment = "Left"
+    centerAlignment = "Center"
+    rightAlignment = "Right"
+
+  Focus = object
+    name: string
+    email: string
+    subscribe: bool
+    plan: Plan
+    planList: DropdownState
+    volume: float32
+    alignment: Alignment
+    presses: int
+    dialog: WindowState
+    opening: bool
+    title: string
+
   Windows = object
     inspector: WindowState
     log: WindowState
@@ -1271,6 +1307,7 @@ type
     windows: Windows
     docking: Docking
     dynamicText: DynamicText
+    focus: Focus
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
@@ -2144,10 +2181,11 @@ proc checkboxes(ui: var Ui; widgets: var Widgets) =
 
 proc qualityRadios(ui: var Ui; widgets: var Widgets) =
   ui.box([stack], [gap 8]):
-    for option in Quality:
-      ui.keyed(option):
-        if ui.radio(widgets.quality, option, $option).changed:
-          inc widgets.qualityChanges
+    ui.radioGroup("quality"):
+      for option in Quality:
+        ui.keyed(option):
+          if ui.radio(widgets.quality, option, $option).changed:
+            inc widgets.qualityChanges
 
     if ui.dropdown(widgets.quality, widgets.qualityList).changed:
       inc widgets.qualityChanges
@@ -2157,11 +2195,12 @@ proc qualityRadios(ui: var Ui; widgets: var Widgets) =
 
 proc sizeRadios(ui: var Ui; widgets: var Widgets) =
   ui.box([stack], [gap 8]):
-    for size in [8, 16, 32]:
-      ui.keyed(size):
-        ui.radio(widgets.size, size, $size & " px")
+    ui.radioGroup("size"):
+      for size in [8, 16, 32]:
+        ui.keyed(size):
+          ui.radio(widgets.size, size, $size & " px")
 
-    ui.radio(widgets.size, 64, "64 px", style = [disabled true])
+      ui.radio(widgets.size, 64, "64 px", style = [disabled true])
 
 
 proc radios(ui: var Ui; widgets: var Widgets) =
@@ -2638,6 +2677,89 @@ proc dynamicTextDemo(ui: var Ui; state: var DynamicText) =
     ui.mixedScripts(state.frame)
 
 
+proc planRadios(ui: var Ui; focus: var Focus) =
+  ui.radioGroup("plan"):
+    ui.box([group], [
+      gap 16
+    ]):
+      for plan in Plan:
+        ui.keyed(plan):
+          ui.radio(focus.plan, plan, $plan)
+
+
+proc focusButtons(ui: var Ui; focus: var Focus; name: Handle) =
+  ui.box([group], [
+    gap 8
+  ]):
+    if ui.button("Focus name", [secondary]).clicked:
+      ui.focus(name)
+
+    if ui.button("Rename", [primary]).clicked:
+      focus.dialog.open = true
+      focus.opening = true
+
+    if ui.button("Press me").clicked:
+      inc focus.presses
+
+
+proc tabOrder(ui: var Ui; focus: var Focus) =
+  ui.section("Tab order"):
+    let name = ui.textInput(focus.name, "Name")
+    ui.textInput(focus.email, "Email")
+    ui.checkbox(focus.subscribe, "Subscribe")
+    ui.planRadios(focus)
+    ui.dropdown(focus.plan, focus.planList)
+    ui.slider(focus.volume, 0, 1, 0.05)
+    ui.focusButtons(focus, name)
+    ui.text("pressed " & $focus.presses & ", name focused " & $name.focused, [caption])
+    ui.text("Tab and Shift+Tab move, Enter or Space press, arrows move inside radios, tabs and lists", [caption])
+
+
+proc toolbar(ui: var Ui; focus: var Focus) =
+  ui.section("Focus group"):
+    ui.focusGroup("toolbar", {horizontal}, false):
+      ui.box([group], [
+        gap 8
+      ]):
+        for alignment in Alignment:
+          ui.keyed(alignment):
+            if ui.button($alignment, [secondary]).clicked:
+              focus.alignment = alignment
+
+    ui.text("one Tab stop, left and right arrows move, aligned " & $focus.alignment, [caption])
+
+
+proc renameDialog(ui: var Ui; focus: var Focus) =
+  ui.window(focus.dialog, "Rename", [modal true]):
+    if focus.opening:
+      ui.focusNext()
+      focus.opening = false
+
+    ui.textInput(focus.title, "Title")
+    ui.text("Tab stays inside the dialog, Escape closes it and focus goes back", [caption])
+
+    ui.box([], [
+      gap 8,
+      justify Justify.finish
+    ]):
+      if ui.button("Cancel", [secondary]).clicked:
+        focus.dialog.open = false
+
+      if ui.button("Rename", [primary]).clicked:
+        focus.name = focus.title
+        focus.dialog.open = false
+
+
+proc focusDemo(ui: var Ui; focus: var Focus) =
+  ui.box([stack], [
+    gap 16
+  ]):
+    ui.tabOrder(focus)
+    ui.toolbar(focus)
+
+  ui.renameDialog(focus)
+
+
 proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   case demo
   of boxesTab: ui.boxesAndButtons(state)
@@ -2655,6 +2777,7 @@ proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   of windowsTab: ui.windowsDemo(state.windows)
   of dockingTab: ui.dockingDemo(state.docking)
   of dynamicTextTab: ui.dynamicTextDemo(state.dynamicText)
+  of focusTab: ui.focusDemo(state.focus)
 
 
 proc contentStyle(demo: Tab): seq[Property] =
@@ -2746,7 +2869,8 @@ var state = State(
   ),
   textInputs: initialTextInputs(),
   windows: initialWindows(),
-  docking: initialDocking()
+  docking: initialDocking(),
+  focus: Focus(volume: 0.5, dialog: WindowState(open: false))
 )
 
 

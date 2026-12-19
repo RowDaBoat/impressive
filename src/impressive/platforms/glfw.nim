@@ -23,6 +23,8 @@ const
     (KEY_ENTER, enterKey),
     (KEY_KP_ENTER, enterKey),
     (KEY_ESCAPE, escapeKey),
+    (KEY_TAB, tabKey),
+    (KEY_SPACE, spaceKey),
     (KEY_A, aKey),
     (KEY_C, cKey),
     (KEY_V, vKey),

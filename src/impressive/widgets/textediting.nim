@@ -622,6 +622,7 @@ proc pressKey(
   of endKey: text.toEnd(edit, atlas, layout, modifiers)
   of enterKey: text.enter(edit, layout, typing)
   of escapeKey: typing.escaped = true
+  of tabKey, spaceKey: discard
   of aKey: text.selectAll(edit, modifiers)
   of cKey: text.copy(edit, modifiers, typing)
   of xKey: text.cut(edit, modifiers, typing)
@@ -933,6 +934,8 @@ proc blur(ui: var Ui; id: Id) =
 
 
 proc claimFocus(ui: var Ui; id: Id; disabled: bool) =
+  ui.typingIds.incl id
+
   if disabled:
     ui.blur(id)
     return

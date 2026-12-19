@@ -48,20 +48,22 @@ type
   PropertyKind* {.pure.} = enum
     background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
     minWidth, maxWidth, minHeight, maxHeight,
-    padding, margin, border, borderColor,
+    padding, margin, border, borderColor, outline, outlineColor, outlineOffset,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow,
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable,
-    clickThrough, selectable, overlap, resizable, movable, modal, reorderable, scroll, language,
+    clickThrough, selectable, overlap, resizable, movable, modal, reorderable, scroll, focusable, trapFocus,
+    language,
     hover, active, focus, disabled, checked, front
 
   Property* = object
     case kind*: PropertyKind
     of PropertyKind.background, PropertyKind.textColor, PropertyKind.borderColor,
-       PropertyKind.stroke, PropertyKind.tint:
+       PropertyKind.outlineColor, PropertyKind.stroke, PropertyKind.tint:
       value*: Color
     of PropertyKind.width, PropertyKind.height, PropertyKind.fontSize, PropertyKind.border,
        PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight,
-       PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth:
+       PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth,
+       PropertyKind.outline, PropertyKind.outlineOffset:
       length*: float32
     of PropertyKind.radius:
       radii*: Radii
@@ -85,7 +87,8 @@ type
       gradient*: Gradient
     of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough,
        PropertyKind.selectable, PropertyKind.overlap, PropertyKind.resizable, PropertyKind.movable,
-       PropertyKind.modal, PropertyKind.reorderable, PropertyKind.scroll:
+       PropertyKind.modal, PropertyKind.reorderable, PropertyKind.scroll, PropertyKind.focusable,
+       PropertyKind.trapFocus:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.layer:
       count*: int
@@ -110,6 +113,9 @@ type
     padding*, margin*: Sides
     border*: float32
     borderColor*: Color = color(0, 0, 0, 0)
+    outline*: float32
+    outlineColor*: Color = color(0, 0, 0, 0)
+    outlineOffset*: float32
     direction*: Direction = row
     justify*: Justify = Justify.start
     align*: Align = stretch
@@ -136,6 +142,8 @@ type
     modal*: bool
     reorderable*: bool
     scrolls*: bool = true
+    focusable*: bool
+    trapFocus*: bool
     language*: string
 
 
@@ -484,6 +492,26 @@ proc scroll*(enabled: bool): Property =
   Property(kind: PropertyKind.scroll, enabled: enabled)
 
 
+proc outline*(width: float32): Property =
+  Property(kind: PropertyKind.outline, length: width)
+
+
+proc outlineColor*(color: Color): Property =
+  Property(kind: PropertyKind.outlineColor, value: color)
+
+
+proc outlineOffset*(offset: float32): Property =
+  Property(kind: PropertyKind.outlineOffset, length: offset)
+
+
+proc focusable*(enabled: bool): Property =
+  Property(kind: PropertyKind.focusable, enabled: enabled)
+
+
+proc trapFocus*(enabled: bool): Property =
+  Property(kind: PropertyKind.trapFocus, enabled: enabled)
+
+
 proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
   for property in properties:
     case property.kind
@@ -502,6 +530,9 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.padding: computed.padding = property.sides
     of PropertyKind.margin: computed.margin = property.sides
     of PropertyKind.border: computed.border = property.length
+    of PropertyKind.outline: computed.outline = property.length
+    of PropertyKind.outlineColor: computed.outlineColor = property.value
+    of PropertyKind.outlineOffset: computed.outlineOffset = property.length
     of PropertyKind.direction: computed.direction = property.direction
     of PropertyKind.justify: computed.justify = property.justify
     of PropertyKind.align: computed.align = property.align
@@ -530,6 +561,8 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.modal: computed.modal = property.enabled
     of PropertyKind.reorderable: computed.reorderable = property.enabled
     of PropertyKind.scroll: computed.scrolls = property.enabled
+    of PropertyKind.focusable: computed.focusable = property.enabled
+    of PropertyKind.trapFocus: computed.trapFocus = property.enabled
     of PropertyKind.language: computed.language = property.name
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
        PropertyKind.disabled, PropertyKind.checked, PropertyKind.front: discard

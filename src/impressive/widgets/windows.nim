@@ -397,10 +397,6 @@ proc raiseWindow(ui: var Ui; state: var WindowState; id: Id; modal: bool; classe
   if modal:
     classes.add modalClass
     state.collapsed = false
-
-    if windowBoxId(id) notin ui.previousBounds:
-      ui.focusId = 0
-
     ui.backdrop(id)
   else:
     ui.bringToFront(state, id)

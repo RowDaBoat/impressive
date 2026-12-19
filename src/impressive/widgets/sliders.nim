@@ -10,6 +10,7 @@ import ../image
 import ../core {.all.}
 import common {.all.}
 
+privateAccess(Ui)
 privateAccess(Handle)
 
 
@@ -26,6 +27,42 @@ proc sliderParts(ui: var Ui; amount: float32; orientation: Orientation) =
   ui.part("rest", widgetRestClass, rest)
   ui.part("knob", widgetKnobClass, [])
   ui.part("fill", widgetFillClass, fill)
+
+
+proc steppedValue(key: Key; value, min, max, step: float32): float32 =
+  let unit = if step > 0: step else: (max - min) / 100
+  let page = (max - min) / 10
+
+  case key
+  of leftKey, downKey: value - unit
+  of rightKey, upKey: value + unit
+  of pageDownKey: value - page
+  of pageUpKey: value + page
+  of homeKey: min
+  of endKey: max
+  else: value
+
+
+proc keyedValue(ui: var Ui; value, min, max, step: float32): float32 =
+  result = value
+
+  for event in ui.keyboard:
+    if event.kind == keyDown and event.modifiers == {}:
+      result = snap(clamp(steppedValue(event.key, result, min, max, step), min, max), min, max, step)
+
+
+proc stepSlider(ui: var Ui; handle: var Handle; value: var float32; min, max, step: float32) =
+  if ui.focusId != handle.id:
+    return
+
+  let stepped = ui.keyedValue(value, min, max, step)
+
+  if stepped == value:
+    return
+
+  value = stepped
+  handle.changed = true
+  ui.focusVisible = true
 
 
 proc sliderAt*(
@@ -50,6 +87,7 @@ proc sliderAt*(
     result.changed = dragged != value
     value = dragged
 
+  ui.stepSlider(result, value, min, max, step)
   ui.sliderParts(fraction(value, min, max), orientation)
   ui.closeBox(result)
 
