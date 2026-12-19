@@ -424,7 +424,8 @@ proc pasteable(text: string; multiline: bool): string =
 
 
 proc isShortcut(modifiers: set[Modifier]): bool =
-  control in modifiers and alt notin modifiers
+  const shortcutModifier = when defined(macosx): super else: control
+  shortcutModifier in modifiers and alt notin modifiers
 
 
 proc eraseBack(text: var string; edit: var TextEdit; modifiers: set[Modifier]) =
