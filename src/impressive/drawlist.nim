@@ -59,6 +59,10 @@ type
     pieces*: seq[Vec4]
     clip*: ClipRect
 
+const
+  feather = 1'f32
+  edgeTolerance = 0.01'f32
+
 
 proc intersect*(a, b: ClipRect): ClipRect =
   let low = max(a.position, b.position)
@@ -98,6 +102,27 @@ proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32; sh
   )
 
 
+proc featherStart(local: float32): float32 =
+  if local <= edgeTolerance:
+    return feather
+
+  0
+
+
+proc featherEnd(local, size, frame: float32): float32 =
+  if local + size >= frame - edgeTolerance:
+    return feather
+
+  0
+
+
+proc uvPerPixel(uv0, uv1, size: Vec2): Vec2 =
+  vec2(
+    if size.x > 0: (uv1.x - uv0.x) / size.x else: 0,
+    if size.y > 0: (uv1.y - uv0.y) / size.y else: 0
+  )
+
+
 proc addShaded*(
   drawList: DrawList;
   position, size, uv0, uv1: Vec2;
@@ -110,13 +135,21 @@ proc addShaded*(
 ) =
   let base = drawList.vertices.len.uint32
   let indexOffset = drawList.indices.len.uint32
+  let low = vec2(featherStart(local.x), featherStart(local.y))
+  let high = vec2(featherEnd(local.x, size.x, frame.x), featherEnd(local.y, size.y, frame.y))
+  let rate = uvPerPixel(uv0, uv1, size)
+  let start = position - low
+  let extent = size + low + high
+  let uvStart = uv0 - low * rate
+  let uvEnd = uv1 + high * rate
+  let localStart = local - low
 
   for index, corner in [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)]:
     drawList.vertices.add Vertex(
-      position: position + corner * size,
-      uv: mix(uv0, uv1, corner),
+      position: start + corner * extent,
+      uv: mix(uvStart, uvEnd, corner),
       color: colors[index].rgba,
-      local: local + corner * size,
+      local: localStart + corner * extent,
       size: frame,
       radii: radii,
       border: border,

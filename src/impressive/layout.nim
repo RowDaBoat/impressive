@@ -442,6 +442,22 @@ proc layout*(nodes: var seq[Node]; size: Vec2) =
   nodes.arrange(0, vec2(0, 0), size)
 
 
+proc snapped*(value, scale: float32): float32 =
+  round(value * scale) / scale
+
+
+proc snapped*(point: Vec2; scale: float32): Vec2 =
+  vec2(point.x.snapped(scale), point.y.snapped(scale))
+
+
+proc snapToPixels*(nodes: var seq[Node]; scale: float32) =
+  for node in nodes.mitems:
+    let low = node.position.snapped(scale)
+    let high = (node.position + node.size).snapped(scale)
+    node.position = low
+    node.size = high - low
+
+
 proc measureOverlay*(nodes: var seq[Node]; index: int; available: float32): Vec2 =
   nodes.measure(index, available)
   nodes[index].measured

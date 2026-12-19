@@ -88,6 +88,7 @@
 - [x] Focus ring, menus, tabs, and Tab navigation
 - [x] Selection and selectable list items
 - [x] Hyperlink
+- [ ] Tidy up the example.
 
 ## More Input Widgets
 - [x] Multi-line text area

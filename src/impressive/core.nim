@@ -830,7 +830,7 @@ proc drawGlyph(ui: var Ui; pen: Vec2; glyph: Glyph; style: ComputedStyle) =
   var origin = pen + glyph.offset
 
   if glyph.exact:
-    origin = vec2(round(origin.x), round(origin.y))
+    origin = origin.snapped(1)
 
   let texture = if glyph.color: colorTexture else: atlasTexture
   let page = if glyph.color: ui.atlas.color else: ui.atlas.alpha
@@ -945,7 +945,7 @@ proc drawSegment(ui: var Ui; pen: var Vec2; top: float32; node: Node; line: Text
 
 proc drawTextLine(ui: var Ui; position: Vec2; node: Node; line: TextLine) =
   let top = position.y + line.top
-  var pen = vec2(position.x * ui.scale, (top + line.ascent) * ui.scale)
+  var pen = vec2(position.x, top + line.ascent).snapped(ui.scale) * ui.scale
   var index = line.first
 
   while index < line.last:
@@ -2142,6 +2142,7 @@ proc endFrame*(ui: var Ui): DrawList =
 
   ui.nodes.layout(ui.size)
   ui.layoutOverlays()
+  ui.nodes.snapToPixels(ui.scale)
   ui.recordBounds()
   ui.drawLayers()
 
