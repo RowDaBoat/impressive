@@ -1278,17 +1278,10 @@ type
     pinned: bool
     choice: string
 
-  Shading = enum
-    solidShading = "Solid"
-    wireShading = "Wireframe"
-    litShading = "Lit"
-
   Menus = object
     state: MenuState
-    grid: bool
-    snap: bool
-    shading: Shading
-    last: string
+    resetLayout: bool
+    quit: bool
 
   Quality = enum
     draft = "Draft"
@@ -1372,7 +1365,6 @@ type
     volumeOpen: bool
     resets: int
     top: Choice
-    bottom: Choice
     locked: bool
     lockedChoice: Choice
     menus: Menus
@@ -1786,35 +1778,12 @@ proc fruitPicker(ui: var Ui; choice: var Choice) =
       ui.option(index, fruit)
 
 
-proc fileMenu(ui: var Ui; menus: var Menus) =
-  ui.menu("File"):
-    if ui.menuItem("New", "Ctrl+N").clicked:
-      menus.last = "New"
-
-    if ui.menuItem("Open", "Ctrl+O").clicked:
-      menus.last = "Open"
-
-    ui.menu("Recent"):
-      for file in ["scene.vox", "props.vox", "terrain.vox"]:
-        if ui.menuItem(file).clicked:
-          menus.last = file
-
+proc impressiveMenu(ui: var Ui; menus: var Menus; docking: var Docking) =
+  ui.menu("Impressive"):
+    menus.resetLayout = ui.menuItem("Reset Layout").clicked
+    ui.menuItem(docking.layout.central, "Central Panel")
     ui.separator()
-    ui.menuItem("Quit", "Ctrl+Q", enabled = false)
-
-
-proc viewMenu(ui: var Ui; menus: var Menus) =
-  ui.menu("View"):
-    ui.menuItem(menus.grid, "Show grid", "G")
-    ui.menuItem(menus.snap, "Snap", "S")
-    ui.separator()
-
-    ui.menu("Shading"):
-      for shading in Shading:
-        ui.menuItem(menus.shading, shading, $shading)
-
-    ui.menu("Locked", false):
-      discard
+    menus.quit = ui.menuItem("Quit").clicked
 
 
 proc examplesMenu(ui: var Ui; layout: var LayoutExample; widgets: var WidgetsExample; text: var TextExample;
@@ -1831,27 +1800,18 @@ proc examplesMenu(ui: var Ui; layout: var LayoutExample; widgets: var WidgetsExa
     ui.menuItem(lines.window.open, "Lines")
 
 
-proc menuDemo(ui: var Ui; menus: var Menus; layout: var LayoutExample; widgets: var WidgetsExample;
-    text: var TextExample; textInput: var TextInputExample; interaction: var InteractionExample;
-    overlays: var OverlaysExample; lists: var ListsExample; lines: var LinesExample) =
-  ui.menuBar(menus.state):
-    ui.fileMenu(menus)
-    ui.menu("Edit"):
-      if ui.menuItem("Undo", "Ctrl+Z").clicked:
-        menus.last = "Undo"
-
-      ui.menuItem("Redo", "Ctrl+Shift+Z", enabled = false)
-
-    ui.viewMenu(menus)
-    ui.examplesMenu(layout, widgets, text, textInput, interaction, overlays, lists, lines)
+proc menuDemo(ui: var Ui; state: var State) =
+  ui.menuBar(state.menus.state):
+    ui.impressiveMenu(state.menus, state.docking)
+    ui.examplesMenu(state.layout, state.widgetsExample, state.textExample, state.textInputExample,
+      state.interactionExample, state.overlaysExample, state.listsExample, state.linesExample)
 
 
 proc overlayDemo(ui: var Ui; state: var State) =
   ui.section("Overlays"):
     ui.box([group], [align Align.center]):
       ui.box([clipFrame]):
-        ui.keyed("top"):
-          ui.fruitPicker(state.top)
+        ui.fruitPicker(state.top)
 
       ui.text("inside overflow clip", [caption])
       let helpButton = ui.button("?", [help])
@@ -1874,14 +1834,6 @@ proc overlayDemo(ui: var Ui; state: var State) =
           ui.slider(state.volume, 0, 1, orientation = vertical, style = [height 120])
 
       ui.text("popups stay open until a press outside or Escape", [caption])
-
-    ui.box([], [height 240]): discard
-
-    ui.box([group], [align Align.center]):
-      ui.keyed("bottom"):
-        ui.fruitPicker(state.bottom)
-
-      ui.text("flips above near the window edge", [caption])
 
 
 proc renameModal(ui: var Ui; rename: var Rename) =
@@ -2550,8 +2502,26 @@ when isMainModule:
 const layoutPath = "layout.json"
 
 
+proc activeTabs(active: string; tabs: varargs[string]): DockNode =
+  result = dockTabs(tabs)
+  result.active = active
+
+
+proc fixedSplit(orientation: Orientation; ratio, extent: float32; first, second: DockNode): DockNode =
+  result = dockSplit(orientation, ratio, first, second)
+  result.extent = extent
+
+
 proc initialDocking(): Docking =
-  Docking(layout: dockLayout(dockCentral()))
+  let examples = fixedSplit(
+    horizontal,
+    0.3,
+    348,
+    activeTabs("Layout", "Layout", "Lines", "Interaction"),
+    fixedSplit(vertical, 0.7, 260.7, dockCentral(), activeTabs("Overlays", "Overlays"))
+  )
+  let reference = activeTabs("Widgets", "Widgets", "Text", "Text input", "Lists")
+  Docking(layout: dockLayout(fixedSplit(horizontal, 0.7, 348, examples, reference)))
 
 
 const tickerMessage = "Every frame this paragraph changes, so its shape misses the cache and is shaped again. "
@@ -2771,7 +2741,7 @@ proc playlist(ui: var Ui; selections: var Selections) =
 proc initialLayoutExample(): LayoutExample =
   LayoutExample(
     window: WindowState(
-      open: false,
+      open: true,
       position: vec2(60, 120),
       size: vec2(720, 560)
     ),
@@ -2803,7 +2773,7 @@ proc layoutWindow(ui: var Ui; state: var State) =
 proc initialWidgetsExample(): WidgetsExample =
   WidgetsExample(
     window: WindowState(
-      open: false,
+      open: true,
       position: vec2(90, 150),
       size: vec2(720, 560)
     ),
@@ -2855,7 +2825,7 @@ proc widgetsWindow(ui: var Ui; state: var State) =
 proc initialTextExample(): TextExample =
   TextExample(
     window: WindowState(
-      open: false,
+      open: true,
       position: vec2(120, 180),
       size: vec2(720, 560)
     ),
@@ -2900,7 +2870,7 @@ proc textWindow(ui: var Ui; state: var State) =
 proc initialTextInputExample(): TextInputExample =
   TextInputExample(
     window: WindowState(
-      open: false,
+      open: true,
       position: vec2(150, 210),
       size: vec2(720, 560)
     ),
@@ -2939,7 +2909,7 @@ proc textInputWindow(ui: var Ui; state: var State) =
 proc initialInteractionExample(): InteractionExample =
   InteractionExample(
     window: WindowState(
-      open: false,
+      open: true,
       position: vec2(180, 240),
       size: vec2(720, 560)
     ),
@@ -2971,7 +2941,7 @@ proc interactionWindow(ui: var Ui; state: var State) =
 proc initialOverlaysExample(): OverlaysExample =
   OverlaysExample(
     window: WindowState(
-      open: false,
+      open: true,
       position: vec2(210, 270),
       size: vec2(720, 560)
     ),
@@ -2995,7 +2965,7 @@ proc overlaysWindow(ui: var Ui; state: var State) =
 proc initialListsExample(): ListsExample =
   ListsExample(
     window: WindowState(
-      open: false,
+      open: true,
       position: vec2(240, 300),
       size: vec2(720, 560)
     ),
@@ -3019,7 +2989,7 @@ proc listsWindow(ui: var Ui; state: var State) =
 proc initialLinesExample(): LinesExample =
   LinesExample(
     window: WindowState(
-      open: false,
+      open: true,
       position: vec2(270, 330),
       size: vec2(720, 560)
     ),
@@ -3036,13 +3006,27 @@ proc linesWindow(ui: var Ui; state: var State) =
       ui.nodeGraph(state)
 
 
+proc resetLayout(state: var State) =
+  state.docking.layout.root = initialDocking().layout.root
+  state.layout.window = initialLayoutExample().window
+  state.widgetsExample.window = initialWidgetsExample().window
+  state.textExample.window = initialTextExample().window
+  state.textInputExample.window = initialTextInputExample().window
+  state.interactionExample.window = initialInteractionExample().window
+  state.overlaysExample.window = initialOverlaysExample().window
+  state.listsExample.window = initialListsExample().window
+  state.linesExample.window = initialLinesExample().window
+
+
 proc showcase(ui: var Ui; state: var State) =
   state.dynamicText.tick()
   sectionCounts.clear()
 
   ui.box([app]):
-    ui.menuDemo(state.menus, state.layout, state.widgetsExample, state.textExample, state.textInputExample,
-      state.interactionExample, state.overlaysExample, state.listsExample, state.linesExample)
+    ui.menuDemo(state)
+
+    if state.menus.resetLayout:
+      state.resetLayout()
 
     ui.box([page]):
       ui.box([group, header]):
@@ -3161,6 +3145,9 @@ proc drawFrame() =
     ui.showcase(state)
 
   window.setCursor(ui.mouseCursor)
+
+  if state.menus.quit:
+    window.setWindowShouldClose(true)
 
   glClearColor(0, 0, 0, 1)
   glClear(GL_COLOR_BUFFER_BIT)

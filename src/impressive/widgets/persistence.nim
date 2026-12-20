@@ -123,6 +123,7 @@ proc windowsJson(ui: Ui): JsonNode =
 proc saveLayout*(ui: Ui; layout: DockLayout): string =
   let document = %*{
     "version": layoutVersion,
+    "central": layout.central,
     "dock": layout.root.toJson,
     "windows": ui.windowsJson
   }
@@ -144,6 +145,7 @@ proc loadLayout*(ui: var Ui; text: string; layout: var DockLayout): bool =
     return false
 
   layout.root = document{"dock"}.toDockNode
+  layout.central = document{"central"}.getBool(layout.central)
   ui.pendingWindows.clear()
 
   for title, node in document{"windows"}.getFields:
@@ -184,7 +186,9 @@ proc sameNode(first, second: DockNode): bool =
 
 
 proc layoutChanged(ui: Ui; layout: DockLayout): bool =
-  not ui.persistedLayout.root.sameNode(layout.root) or ui.persistedWindows != ui.windowRecords
+  ui.persistedLayout.central != layout.central or
+    not ui.persistedLayout.root.sameNode(layout.root) or
+    ui.persistedWindows != ui.windowRecords
 
 
 proc persistLayout*(ui: var Ui; path: string; layout: var DockLayout) =

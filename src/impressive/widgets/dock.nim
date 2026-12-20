@@ -3,6 +3,7 @@ import std/sets
 import std/tables
 import std/importutils
 import vmath
+import chroma
 import ../style
 import ../core {.all.}
 import common {.all.}
@@ -52,8 +53,8 @@ proc dockSplit*(orientation: Orientation; ratio: float32; first, second: DockNod
   DockNode(kind: dockSplitKind, orientation: orientation, ratio: ratio, children: @[first, second])
 
 
-proc dockLayout*(root: DockNode): DockLayout =
-  DockLayout(root: root)
+proc dockLayout*(root: DockNode; central = true): DockLayout =
+  DockLayout(root: root, central: central)
 
 
 proc tabId(frame: Id; key: string): Id =
@@ -101,6 +102,13 @@ proc markCentral(node: var DockNode) =
     return
 
   node.children[0].markCentral()
+
+
+proc unmarkCentral(node: var DockNode) =
+  node.central = false
+
+  for child in node.children.mitems:
+    child.unmarkCentral()
 
 
 proc styleOf(ui: var Ui; class: openArray[Class]): ComputedStyle =
@@ -252,6 +260,7 @@ proc childSizing(node: DockNode; index: int; path: seq[int]): seq[Property] =
 proc openLeaf(ui: var Ui; frame: var DockFrame; node: DockNode; path: seq[int]; size: seq[Property]) =
   let box = ui.boxAt(hash((hash("leaf"), path)), "", node.leafClasses, size)
   var leaf = DockLeaf(path: path, box: box.id, keys: node.tabs)
+  frame.boxes[path] = box.node
 
   for key in node.tabs:
     leaf.ids.add tabId(frame.id, key)
@@ -296,6 +305,8 @@ proc openSplit(
   ui.openNode(frame, node.children[0], path & 0, node.childSizing(0, path), metrics)
   let bar = ui.openBox(splitter, "", dockSplitterClass.orientedClasses(orientation, []), [], false)
   ui.closeBox(bar)
+  frame.boxes[path] = box.node
+  frame.splitters[path] = bar.node
   ui.openNode(frame, node.children[1], path & 1, node.childSizing(1, path), metrics)
   ui.closeBox(box)
 
@@ -315,6 +326,19 @@ proc openNode(
   ui.openSplit(frame, node, path, size, metrics)
 
 
+proc prune(node: var DockNode)
+
+
+proc applyCentral(layout: var DockLayout) =
+  if not layout.central:
+    layout.root.unmarkCentral()
+    layout.root.prune()
+    return
+
+  if not layout.root.hasCentral:
+    layout.root.markCentral()
+
+
 proc openDockSpace*(ui: var Ui; site: Id; layout: var DockLayout; class: openArray[Class]; style: openArray[Property]) =
   let left = ui.mouse.buttons[MouseButton.left]
 
@@ -324,10 +348,9 @@ proc openDockSpace*(ui: var Ui; site: Id; layout: var DockLayout; class: openArr
   var frame = DockFrame()
   frame.root = ui.boxAt(site, "", withClass(dockSpaceClass, class), style)
   frame.id = frame.root.id
+  ui.dockPresent[frame.id] = initHashSet[string]()
   layout.root.sanitize()
-
-  if not layout.root.hasCentral:
-    layout.root.markCentral()
+  layout.applyCentral()
 
   ui.openNode(frame, layout.root, @[], sizing(@[], 1, horizontal), ui.dockMetrics)
   ui.dockFrames.add frame
@@ -759,8 +782,61 @@ proc dropAbsent(ui: Ui; frame: DockFrame; layout: var DockLayout) =
       layout.root.remove(key)
 
 
+proc showsTab(frame: DockFrame; path: seq[int]): bool =
+  for leaf in frame.leaves:
+    if leaf.path == path:
+      return leaf.tabs.seen.len > 0
+
+
+proc vacant(frame: DockFrame; node: DockNode; path: seq[int]): bool =
+  if node.kind == dockTabsKind:
+    return not node.central and not frame.showsTab(path)
+
+  frame.vacant(node.children[0], path & 0) and frame.vacant(node.children[1], path & 1)
+
+
+proc hide(ui: var Ui; node: int) =
+  ui.nodes[node].style.width = 0
+  ui.nodes[node].style.height = 0
+  ui.nodes[node].style.minWidth = 0
+  ui.nodes[node].style.minHeight = 0
+  ui.nodes[node].style.grow = 0
+  ui.nodes[node].style.horizontalOverflow = fit
+  ui.nodes[node].style.verticalOverflow = fit
+
+
+proc collapse(ui: var Ui; frame: DockFrame; node: DockNode; path: seq[int]) =
+  if node.kind == dockTabsKind:
+    return
+
+  for index, child in node.children:
+    if frame.vacant(child, path & index):
+      ui.hide(frame.boxes[path & index])
+      ui.hide(frame.splitters[path])
+    else:
+      ui.collapse(frame, child, path & index)
+
+
+proc unpaint(ui: var Ui; node: int) =
+  ui.nodes[node].style.background = color(0, 0, 0, 0)
+  ui.nodes[node].style.backgroundImage = BackgroundImage()
+  ui.nodes[node].style.gradient = Gradient()
+  ui.nodes[node].style.borderColor = color(0, 0, 0, 0)
+  ui.nodes[node].style.outlineColor = color(0, 0, 0, 0)
+
+
+proc unpaintEmpty(ui: var Ui; frame: DockFrame) =
+  for leaf in frame.leaves:
+    if leaf.tabs.seen.len == 0:
+      ui.unpaint(frame.boxes[leaf.path])
+      ui.unpaint(leaf.tabs.strip)
+      ui.unpaint(leaf.tabs.plainBody.node)
+
+
 proc closeDockSpace*(ui: var Ui; layout: var DockLayout): Handle {.discardable.} =
   var frame = ui.dockFrames.pop()
+  ui.collapse(frame, layout.root, @[])
+  ui.unpaintEmpty(frame)
 
   for leaf in frame.leaves.mitems:
     ui.settle(leaf, layout)

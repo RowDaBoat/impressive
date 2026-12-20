@@ -256,19 +256,31 @@ proc textItem(node: Node): Item =
   )
 
 
-proc measure(nodes: var seq[Node]; index: int; available: float32)
+proc measure(nodes: var seq[Node]; index: int; available: float32; assigned = false)
+
+
+proc widened(nodes: seq[Node]; item: Item): bool =
+  let width = nodes[item.node].style.width
+  width > 0 and item.main > width
+
+
+proc rewraps(nodes: seq[Node]; item: Item): bool =
+  if item.node == noNode or not nodes[item.node].wraps:
+    return false
+
+  item.main < nodes[item.node].measured.x or nodes.widened(item)
 
 
 proc remeasureWrapped(nodes: var seq[Node]; items: seq[Item]) =
   for item in items:
-    if item.node != noNode and nodes[item.node].wraps and item.main < nodes[item.node].measured.x:
-      nodes.measure(item.node, item.main)
+    if nodes.rewraps(item):
+      nodes.measure(item.node, item.main, nodes.widened(item))
 
 
-proc measure(nodes: var seq[Node]; index: int; available: float32) =
+proc measure(nodes: var seq[Node]; index: int; available: float32; assigned = false) =
   let style = nodes[index].style
   let direction = style.direction
-  let outer = if style.width > 0: style.width else: available
+  let outer = if style.width > 0 and not assigned: style.width else: available
   let capped = if style.maxWidth > 0: min(outer, style.maxWidth) else: outer
   let limit = max(capped - style.insetTotal.x, 0)
   var wraps = false

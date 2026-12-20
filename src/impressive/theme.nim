@@ -363,7 +363,8 @@ let builtinRules = @[
   ]),
   rule(dockSpaceClass, [
     direction Direction.row,
-    align Align.stretch
+    align Align.stretch,
+    overflow fit
   ]),
   rule(dockSplitClass, [
     direction Direction.row,

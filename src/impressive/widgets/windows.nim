@@ -412,6 +412,13 @@ proc resizeWindow(ui: var Ui; state: var WindowState; frame: Handle; style: Comp
   ui.showResizeCursor(frame, state, style)
 
 
+proc centerOnOpen(ui: Ui; state: var WindowState; previous: WindowState) =
+  if previous.open or state.position != previous.position or state.size == vec2(0, 0):
+    return
+
+  state.position = (ui.size - state.size) / 2
+
+
 proc openWindow*(
   ui: var Ui;
   site: Id;
@@ -420,6 +427,7 @@ proc openWindow*(
   class: openArray[Class];
   style: openArray[Property]
 ): WindowFrame =
+  let previous = ui.windowRecords.getOrDefault(title)
   ui.recordWindow(state, title)
   ui.presentInDock(title)
 
@@ -430,7 +438,9 @@ proc openWindow*(
   var classes = withClass(windowClass, class)
   let modal = ui.probeStyle(windowBoxId(id), classes, style).modal
 
-  if not modal:
+  if modal:
+    ui.centerOnOpen(state, previous)
+  else:
     let leaf = ui.dockedLeaf(title)
 
     if leaf >= 0:

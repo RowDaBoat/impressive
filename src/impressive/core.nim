@@ -160,6 +160,7 @@ type
 
   DockLayout* = object
     root*: DockNode
+    central*: bool
 
   DockEdge = enum
     centerDrop, leftDrop, topDrop, rightDrop, bottomDrop
@@ -255,6 +256,8 @@ type
     dropped: DockDrop
     undocked: seq[string]
     ghost: string
+    boxes: Table[seq[int], int]
+    splitters: Table[seq[int], int]
 
   Clipboard* = object
     read*: proc (): string
