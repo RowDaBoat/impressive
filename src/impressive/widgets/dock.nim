@@ -226,14 +226,14 @@ proc centralSizing(orientation: Orientation): seq[Property] =
   @[mainSize(orientation, dockBasis), grow(1), shrink(1)]
 
 
-proc adoptExtent(ui: Ui; node: var DockNode; box: Id; metrics: DockMetrics) =
+proc adoptExtent(node: var DockNode; area: Vec2; metrics: DockMetrics) =
   let side = node.centralSide
 
   if side < 0 or node.extent > 0:
     return
 
   let orientation = node.orientation
-  let total = ui.previousBounds.getOrDefault(box).size.along(orientation)
+  let total = area.along(orientation)
   let free = total - metrics.thickness.along(orientation) - dockBasis * 2
 
   if free <= 0:
@@ -241,6 +241,21 @@ proc adoptExtent(ui: Ui; node: var DockNode; box: Id; metrics: DockMetrics) =
 
   let share = if side == 0: 1 - node.ratio else: node.ratio
   node.extent = dockBasis + free * share
+
+
+proc childArea(node: DockNode; index: int; area: Vec2; metrics: DockMetrics): Vec2 =
+  let orientation = node.orientation
+  let side = node.centralSide
+  let total = area.along(orientation)
+  let thickness = metrics.thickness.along(orientation)
+  let free = total - thickness - dockBasis * 2
+  var main = dockBasis + free * (if index == 0: node.ratio else: 1 - node.ratio)
+
+  if side >= 0 and node.extent > 0:
+    main = if index == side: total - thickness - node.extent else: node.extent
+
+  result = area
+  result[ord(orientation)] = max(main, 0)
 
 
 proc childSizing(node: DockNode; index: int; path: seq[int]): seq[Property] =
@@ -285,6 +300,7 @@ proc openNode(
   node: var DockNode;
   path: seq[int];
   size: seq[Property];
+  area: Vec2;
   metrics: DockMetrics
 )
 
@@ -295,19 +311,20 @@ proc openSplit(
   node: var DockNode;
   path: seq[int];
   size: seq[Property];
+  area: Vec2;
   metrics: DockMetrics
 ) =
   let orientation = node.orientation
   let box = ui.boxAt(hash((hash("split"), path)), "", dockSplitClass.orientedClasses(orientation, []), size)
   let splitter = hash((box.id, hash("splitter")))
-  ui.adoptExtent(node, box.id, metrics)
+  node.adoptExtent(area, metrics)
   ui.resizeSplit(node, box.id, splitter, metrics)
-  ui.openNode(frame, node.children[0], path & 0, node.childSizing(0, path), metrics)
+  ui.openNode(frame, node.children[0], path & 0, node.childSizing(0, path), node.childArea(0, area, metrics), metrics)
   let bar = ui.openBox(splitter, "", dockSplitterClass.orientedClasses(orientation, []), [], false)
   ui.closeBox(bar)
   frame.boxes[path] = box.node
   frame.splitters[path] = bar.node
-  ui.openNode(frame, node.children[1], path & 1, node.childSizing(1, path), metrics)
+  ui.openNode(frame, node.children[1], path & 1, node.childSizing(1, path), node.childArea(1, area, metrics), metrics)
   ui.closeBox(box)
 
 
@@ -317,13 +334,14 @@ proc openNode(
   node: var DockNode;
   path: seq[int];
   size: seq[Property];
+  area: Vec2;
   metrics: DockMetrics
 ) =
   if node.kind == dockTabsKind:
     ui.openLeaf(frame, node, path, size)
     return
 
-  ui.openSplit(frame, node, path, size, metrics)
+  ui.openSplit(frame, node, path, size, area, metrics)
 
 
 proc prune(node: var DockNode)
@@ -352,7 +370,8 @@ proc openDockSpace*(ui: var Ui; site: Id; layout: var DockLayout; class: openArr
   layout.root.sanitize()
   layout.applyCentral()
 
-  ui.openNode(frame, layout.root, @[], sizing(@[], 1, horizontal), ui.dockMetrics)
+  let area = ui.previousBounds.getOrDefault(frame.id).size
+  ui.openNode(frame, layout.root, @[], sizing(@[], 1, horizontal), area, ui.dockMetrics)
   ui.dockFrames.add frame
 
 

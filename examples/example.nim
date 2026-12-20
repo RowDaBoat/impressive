@@ -1,4 +1,6 @@
+import std/hashes
 import std/strutils
+import std/sequtils
 import std/tables
 import std/browsers
 import std/monotimes
@@ -8,6 +10,7 @@ import opengl
 import impressive
 import impressive/renderers/gl
 import impressive/platforms/glfw
+import waves
 
 const
   sans = font(staticRead("fonts/Roboto-Medium.ttf"), 12, 14, 16, 32)
@@ -156,8 +159,7 @@ const
   fruit = class("fruit")
 
 let
-  pageColor = color(0.07, 0.07, 0.09)
-  panelColor = color(0.12, 0.12, 0.15)
+  panelColor = color(0.12, 0.12, 0.15, 0.8)
   edgeColor = color(0.22, 0.22, 0.28)
   trackColor = color(0.18, 0.18, 0.23)
   accentColor = color(0.30, 0.60, 1.00)
@@ -176,8 +178,7 @@ let theme = newTheme([
     grow 1,
     direction column,
     gap 16,
-    padding 20,
-    background pageColor
+    padding 20
   ]),
   rule(header, [
     align Align.finish,
@@ -1136,6 +1137,7 @@ let theme = newTheme([
     radius(0, 8, 8, 8)
   ]),
   rule(tabPanelClass > windowClass, [
+    background color(0, 0, 0, 0),
     radius(0, 8, 8, 8),
     border 1,
     borderColor edgeColor
@@ -1295,6 +1297,9 @@ type
     playlistOpen: bool
     shelvesOpen: bool
     shelves: Shelves
+    longListOpen: bool
+    longListScroll: Vec2
+    longListSelection: Selection[int]
 
   LinesExample = object
     window: WindowState
@@ -3111,6 +3116,24 @@ proc shelvesDemo(ui: var Ui; shelves: var Shelves) =
     ui.text("drop the new fruit on a list, Escape cancels a drag", [caption], listCaption)
 
 
+const
+  longListRows = 10_000
+  longListRowHeight = 24'f32
+
+
+let longListItems = toSeq(0 ..< longListRows)
+
+
+proc longRows(ui: var Ui; selection: var Selection[int]; scroll: var Vec2) =
+  ui.section("Long list"):
+    ui.longList(selection, scroll, longListItems, longListRowHeight, [], [height 288], row):
+      let text = "Row " & $(row + 1) & " of " & $longListRows
+      ui.selectableLabel(selection, row, text, [], [height longListRowHeight, padding(4, 8), fontSize 14])
+
+    ui.text($longListRows & " rows, only the ones in view are built, arrows and Home/End move the selection",
+      [caption], listCaption)
+
+
 proc initialListsExample(): ListsExample =
   ListsExample(
     window: WindowState(
@@ -3121,6 +3144,8 @@ proc initialListsExample(): ListsExample =
     outlinerOpen: true,
     playlistOpen: true,
     shelvesOpen: true,
+    longListOpen: true,
+    longListSelection: Selection[int](multiple: true),
     shelves: Shelves(
       items: [
         @["Apple", "Banana", "Cherry", "Date", "Elderberry", "Fig"],
@@ -3147,6 +3172,9 @@ proc listsWindow(ui: var Ui; state: var State) =
 
     ui.collapsingHeader(state.listsExample.shelvesOpen, "Drag and drop", [foldout]):
       ui.shelvesDemo(state.listsExample.shelves)
+
+    ui.collapsingHeader(state.listsExample.longListOpen, "Long list", [foldout]):
+      ui.longRows(state.listsExample.longListSelection, state.listsExample.longListScroll)
 
 
 proc initialLinesExample(): LinesExample =
@@ -3263,6 +3291,8 @@ proc renderLive(framebuffer: GLuint; time: float) =
 
 
 let liveTarget = newLiveTarget()
+var backdrop = newWaves()
+var lastFrame = getTime()
 atlas.attach(liveView, liveTarget.texture.uint64)
 var ui = newImpressive(atlas, theme)
 ui.clipboard = window.clipboard
@@ -3303,7 +3333,10 @@ var state = State(
 
 
 proc drawFrame() =
-  renderLive(liveTarget.framebuffer, getTime())
+  let time = getTime()
+  let delta = float32(time - lastFrame)
+  lastFrame = time
+  renderLive(liveTarget.framebuffer, time)
   ui.persistLayout(layoutPath, state.docking.layout)
   let drawList = ui.frame(window.events, window.size, window.scale):
     ui.showcase(state)
@@ -3313,8 +3346,13 @@ proc drawFrame() =
   if state.menus.quit:
     window.setWindowShouldClose(true)
 
+  var cursorX, cursorY: cdouble
+  window.getCursorPos(addr cursorX, addr cursorY)
+  let size = window.size
+  let target = vec2(cursorX.float32 / size.x * 2 - 1, 1 - cursorY.float32 / size.y * 2)
   glClearColor(0, 0, 0, 1)
   glClear(GL_COLOR_BUFFER_BIT)
+  backdrop.draw(window.framebufferSize, time.float32, delta, target)
   renderer.draw(drawList, window.framebufferSize)
   window.swapBuffers()
 

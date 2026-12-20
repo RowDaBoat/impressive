@@ -14,6 +14,7 @@ privateAccess(Mouse)
 privateAccess(ButtonState)
 privateAccess(Bounds)
 privateAccess(DragDrop)
+privateAccess(ScrollFrame)
 
 type
   Selection*[T] = object
@@ -31,6 +32,17 @@ type
     activatedItem: T
     pending: bool
     pendingItem: T
+    virtual: bool
+    chosen: seq[T]
+    revealing: bool
+    revealIndex: int
+
+  LongFrame* = object
+    list: ScrollFrame
+    inner: Handle
+    count: int
+    rowHeight: float32
+    rows*: Slice[int]
 
   KeyMove = object
     target: int
@@ -349,6 +361,8 @@ proc applyMove[T](ui: var Ui; selection: var Selection[T]; current: int; move: K
     return
 
   selection.moveSelection(current, move)
+  selection.revealing = true
+  selection.revealIndex = move.target
   ui.focusRow(rowId(selection.list, selection.rows[move.target]))
 
 
@@ -419,6 +433,7 @@ proc openList*[T](
   style: openArray[Property]
 ): ScrollFrame =
   selection.list = ui.scopedId(site)
+  selection.virtual = false
   ui.beginSelection(selection)
   let classes = withClass(listClass, class)
   result = ui.openScrollFrame(selection.list, offset, classes, style, false)
@@ -432,9 +447,80 @@ proc closeList*[T](
   offset: var Vec2
 ): Handle {.discardable.} =
   ui.closeFocusGroup()
-  swap(selection.rows, selection.building)
+
+  if selection.virtual:
+    swap(selection.rows, selection.chosen)
+  else:
+    swap(selection.rows, selection.building)
+
   result = ui.closeScrollBox(frame, offset)
   result.report(selection.items != selection.before, selection.hasActivated)
+
+
+const
+  longOverscan = 2
+
+
+proc viewHeight(frame: ScrollFrame): float32 =
+  frame.view.y
+
+
+proc visibleRows(count: int; rowHeight, offset, view: float32): Slice[int] =
+  let first = max(int(offset / rowHeight) - longOverscan, 0)
+  let last = min(int((offset + view) / rowHeight) + longOverscan, count - 1)
+  first .. last
+
+
+proc revealedOffset(offset: float32; index: int; rowHeight, view: float32): float32 =
+  let top = index.float32 * rowHeight
+  let bottom = top + rowHeight
+
+  if top < offset:
+    return top
+
+  if bottom > offset + view:
+    return bottom - view
+
+  offset
+
+
+proc openLongList*[T](
+  ui: var Ui;
+  site: Id;
+  selection: var Selection[T];
+  offset: var Vec2;
+  items: openArray[T];
+  rowHeight: float32;
+  class: openArray[Class];
+  style: openArray[Property]
+): LongFrame =
+  result.list = ui.openList(site, selection, offset, class, style)
+  result.count = items.len
+  result.rowHeight = rowHeight
+  selection.virtual = true
+  selection.chosen = @items
+
+  if selection.revealing and viewHeight(result.list) > 0:
+    offset.y = revealedOffset(offset.y, selection.revealIndex, rowHeight, viewHeight(result.list))
+
+  selection.revealing = false
+  result.rows = visibleRows(items.len, rowHeight, offset.y, viewHeight(result.list))
+  result.inner = ui.boxAt(hash("virtual"), "", [], [direction(Direction.column), gap(0), shrink(0)])
+  let before = ui.boxAt(hash("before"), "", [], [height(result.rows.a.float32 * rowHeight), shrink(0)])
+  discard ui.closeBox(before)
+
+
+proc closeLongList*[T](
+  ui: var Ui;
+  selection: var Selection[T];
+  frame: LongFrame;
+  offset: var Vec2
+): Handle {.discardable.} =
+  let hidden = max(frame.count - 1 - frame.rows.b, 0)
+  let after = ui.boxAt(hash("after"), "", [], [height(hidden.float32 * frame.rowHeight), shrink(0)])
+  ui.closeBox(after)
+  ui.closeBox(frame.inner)
+  ui.closeList(selection, frame.list, offset)
 
 
 proc openSelectable*[T](
@@ -447,7 +533,10 @@ proc openSelectable*[T](
   let id = rowId(selection.list, item)
   let selected = selection.isSelected(item)
   let classes = withClass(selectableClass, class)
-  selection.building.add item
+
+  if not selection.virtual:
+    selection.building.add item
+
   result = ui.openBox(id, "", classes, style, false, selected = selected)
   result.report(false, selection.hasActivated and selection.activatedItem == item)
 
@@ -528,3 +617,36 @@ template selectable*[T](
 
 proc selectable*[T](ui: var Ui; selection: var Selection[T]; item: T; label: string): Handle {.discardable.} =
   ui.selectableLabel(selection, item, label, [], [])
+
+
+template longList*[T](
+  ui: var Ui;
+  selection: var Selection[T];
+  offset: var Vec2;
+  items: openArray[T];
+  rowHeight: float32;
+  class: openArray[Class];
+  style: openArray[Property];
+  row: untyped;
+  body: untyped
+): Handle =
+  const site = instantiationInfo(-1, true)
+  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
+  let frame = ui.openLongList(id, selection, offset, items, rowHeight, class, style)
+
+  for row in frame.rows:
+    body
+
+  ui.closeLongList(selection, frame, offset)
+
+
+template longList*[T](
+  ui: var Ui;
+  selection: var Selection[T];
+  offset: var Vec2;
+  items: openArray[T];
+  rowHeight: float32;
+  row: untyped;
+  body: untyped
+): Handle =
+  ui.longList(selection, offset, items, rowHeight, [], [], row, body)

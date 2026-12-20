@@ -47,7 +47,7 @@ type
 
   PropertyKind* {.pure.} = enum
     background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
-    minWidth, maxWidth, minHeight, maxHeight,
+    minWidth, maxWidth, minHeight, maxHeight, minSize,
     padding, margin, border, borderColor, outline, outlineColor, outlineOffset,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable,
@@ -62,7 +62,7 @@ type
       value*: Color
     of PropertyKind.width, PropertyKind.height, PropertyKind.fontSize, PropertyKind.border,
        PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight,
-       PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth,
+       PropertyKind.minSize, PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth,
        PropertyKind.outline, PropertyKind.outlineOffset, PropertyKind.underline:
       length*: float32
     of PropertyKind.radius:
@@ -107,6 +107,7 @@ type
     gradient*: Gradient
     width*, height*: float32
     minWidth*, maxWidth*, minHeight*, maxHeight*: float32
+    minSize*: float32
     radius*: Radii
     textColor*: Color = color(1, 1, 1, 1)
     font*: FontId
@@ -320,6 +321,10 @@ proc minHeight*(length: float32): Property =
 
 proc maxHeight*(length: float32): Property =
   Property(kind: PropertyKind.maxHeight, length: length)
+
+
+proc minSize*(length: float32): Property =
+  Property(kind: PropertyKind.minSize, length: length)
 
 
 proc radius*(all: float32): Property =
@@ -566,6 +571,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.maxWidth: computed.maxWidth = property.length
     of PropertyKind.minHeight: computed.minHeight = property.length
     of PropertyKind.maxHeight: computed.maxHeight = property.length
+    of PropertyKind.minSize: computed.minSize = property.length
     of PropertyKind.radius: computed.radius = property.radii
     of PropertyKind.padding: computed.padding = property.sides
     of PropertyKind.margin: computed.margin = property.sides

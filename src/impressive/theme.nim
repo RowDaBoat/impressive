@@ -268,6 +268,9 @@ let builtinRules = @[
   rule(widgetThumbClass, [
     clickThrough true
   ]),
+  rule(scrollbarClass > widgetThumbClass, [
+    minSize 20
+  ]),
   rule(scrollBoxClass, [
     overflow scroll,
     direction Direction.column,

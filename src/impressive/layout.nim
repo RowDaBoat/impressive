@@ -154,6 +154,11 @@ proc marginTotal(style: ComputedStyle): Vec2 =
   vec2(style.margin.left + style.margin.right, style.margin.top + style.margin.bottom)
 
 
+proc mainExtent(node: Node; direction: Direction): float32 =
+  let length = max(node.measured.main(direction), node.style.minSize)
+  length + node.style.marginTotal.main(direction)
+
+
 proc item(nodes: seq[Node]; child: int; parent: ComputedStyle): Item =
   let direction = parent.direction
   let style = nodes[child].style
@@ -187,6 +192,8 @@ proc item(nodes: seq[Node]; child: int; parent: ComputedStyle): Item =
     result.maxMain = style.maxHeight
     result.minCross = style.minWidth
     result.maxCross = style.maxWidth
+
+  result.minMain = max(result.minMain, style.minSize)
 
 
 proc crossOverflow(style: ComputedStyle): Overflow =
@@ -317,7 +324,7 @@ proc measure(nodes: var seq[Node]; index: int; available: float32; assigned = fa
 
   for child in nodes.flowChildren(index):
     let outer = nodes[child].measured + nodes[child].style.marginTotal
-    mainSum += outer.main(direction)
+    mainSum += nodes[child].mainExtent(direction)
     crossMax = max(crossMax, outer.cross(direction))
     inc count
 

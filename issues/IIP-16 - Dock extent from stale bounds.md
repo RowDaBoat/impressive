@@ -1,5 +1,5 @@
 # IIP-16 - Dock extent from stale bounds
-**Status:** Open
+**Status:** Closed
 
 
 ## Bug
@@ -16,3 +16,7 @@ The root split takes its ratio back, but the split under it adopts an extent fro
 
 ## Fix
 Adopt an extent from the bounds of the frame the layout is laid out in, not the previous one: compute it from the parent's size after the ratio applies, or keep extents unset until a layout has been laid out once with its own ratios.
+
+
+## Resolution
+`adoptExtent` takes the split's expected size, not its previous bounds. `openDockSpace` passes the dock space's size down, and each split hands its children their area from its ratio or extent (`childArea` in `widgets/dock.nim`), so a replaced layout adopts extents from its own ratios. Checked headless: after a splitter drag and a layout reset the leaves return to their startup widths.

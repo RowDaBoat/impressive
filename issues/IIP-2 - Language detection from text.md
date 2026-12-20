@@ -1,5 +1,5 @@
 # IIP-2 - Language detection from text
-**Status:** Open
+**Status:** Closed
 
 
 ## Problem
@@ -25,3 +25,7 @@ Revisit if more apps need it: a library-side hook (`chooser: proc (text, style):
 ## Notes
 - Browsers and engines (Godot, Flutter) select by a language tag or the locale, not by inspecting text.
 - A glyph is cached per source font, so both regional forms of a character can be on screen at once.
+
+
+## Resolution
+Detection stays in the app, as the issue proposed. Impressive selects the regional form from the inherited `language` property only, and apps set it per text (`[language "ja"]`), caching `detectLanguage` per title if profiling shows the need. A library-side hook stays dropped; reopen it if more apps need one.

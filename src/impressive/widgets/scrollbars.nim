@@ -12,21 +12,37 @@ import common {.all.}
 
 privateAccess(Ui)
 privateAccess(Handle)
+privateAccess(Bounds)
 
 
-proc scrollParts(ui: var Ui; offset, content, viewport: float32; orientation: Orientation) =
-  var before = 0'f32
-  var thumb = 1'f32
-  var after = 0'f32
+proc thumbLength(track, minimum, content, viewport: float32): float32 =
+  if content <= viewport:
+    return track
 
-  if content > viewport:
-    before = offset / content
-    thumb = viewport / content
-    after = max(1 - before - thumb, 0)
+  clamp(track * viewport / content, min(minimum, track), track)
 
-  ui.part("before", widgetRestClass, [mainSize(orientation, 0), grow(before)])
-  ui.part("knob", widgetThumbClass, [mainSize(orientation, 0), grow(thumb)])
-  ui.part("after", widgetRestClass, [mainSize(orientation, 0), grow(after)])
+
+proc partNode(ui: var Ui; site: string; class: Class; orientation: Orientation): int =
+  let part = ui.boxAt(hash(site), "", [class], [mainSize(orientation, 0)])
+  ui.closeBox(part)
+  part.node
+
+
+proc scrollParts(ui: var Ui; bar: Handle; offset, content, viewport: float32; orientation: Orientation) =
+  let axis = if orientation == horizontal: 0 else: 1
+  let measured = ui.previousBounds.getOrDefault(bar.id).size[axis]
+  let track = if measured > 0: measured else: 1
+  let before = ui.partNode("before", widgetRestClass, orientation)
+  let knob = ui.partNode("knob", widgetThumbClass, orientation)
+  let after = ui.partNode("after", widgetRestClass, orientation)
+  let minimum = if measured > 0: ui.nodes[knob].style.minSize else: 0
+  let thumb = thumbLength(track, minimum, content, viewport)
+  let range = max(content - viewport, 0)
+  let rest = track - thumb
+  let leading = if range > 0: rest * offset / range else: 0
+  ui.nodes[before].style.grow = leading
+  ui.nodes[knob].style.grow = thumb
+  ui.nodes[after].style.grow = max(rest - leading, 0)
 
 
 proc barWheel(ui: Ui; bar: Handle; orientation: Orientation): float32 =
@@ -70,7 +86,7 @@ proc scrollbarAt*(
 
   result.changed = moved != offset
   offset = moved
-  ui.scrollParts(offset, content, viewport, orientation)
+  ui.scrollParts(result, offset, content, viewport, orientation)
   ui.closeBox(result)
 
 

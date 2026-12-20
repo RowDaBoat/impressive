@@ -1,5 +1,5 @@
 # IIP-4 - Radio outside a core template
-**Status:** Open
+**Status:** Closed
 
 
 ## Bug
@@ -28,3 +28,7 @@ proc markChanged(handle: var Handle; changed: bool) =
 ```
 
 and `result.markChanged(clicked)` in `radioAt`. `privateAccess(Handle)` alone doesn't fix it: the generic body still can't use it.
+
+
+## Resolution
+`radioAt` sets `changed` through the non-generic `markChanged` proc in `widgets/radios.nim`, which holds `privateAccess(Handle)`, so `ui.radio` compiles outside the body of a core template.
