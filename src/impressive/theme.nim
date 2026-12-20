@@ -126,6 +126,11 @@ const
   linkHoverColor = color(0.65, 0.82, 1, 1)
   linkActiveColor = color(0.35, 0.55, 0.9, 1)
   selectedColor = color(0.35, 0.6, 1, 0.35)
+  fillColor = color(0.35, 0.6, 1, 0.35)
+  xAxisColor = color(1, 0, 0, 1)
+  yAxisColor = color(0, 1, 0, 1)
+  zAxisColor = color(0, 0, 1, 1)
+  wAxisColor = color(1, 1, 1, 1)
   outerRingClasses = [
     buttonClass,
     checkboxClass,
@@ -178,7 +183,7 @@ proc focusRules(): seq[Rule] =
   for class in selectionClasses:
     result.add selectionRules(class)
 
-  for class in [textInputClass, textAreaClass]:
+  for class in [textInputClass, textAreaClass, dragInputClass]:
     result.add rule(class, [
       focusable true
     ])
@@ -653,6 +658,132 @@ let builtinRules = @[
   ]),
   rule(separatorClass > widgetLabelClass, [
     clickThrough true
+  ]),
+  rule(dragInputClass, [
+    justify Justify.center,
+    align Align.center,
+    overflow clip
+  ]),
+  rule(dragInputClass and textInputClass, [
+    justify Justify.start
+  ]),
+  rule(vectorInputClass, [
+    direction Direction.row,
+    align Align.center
+  ]),
+  rule(componentClass, [
+    direction Direction.row,
+    align Align.stretch,
+    padding(0, 0, 0, 3),
+    clickThrough true
+  ]),
+  rule(vectorInputClass > componentClass, [
+    width 1,
+    grow 1,
+    shrink 1
+  ]),
+  rule(matrixRowClass > componentClass, [
+    width 1,
+    grow 1,
+    shrink 1
+  ]),
+  rule(componentClass > numberInputClass, [
+    width 1,
+    grow 1,
+    shrink 1
+  ]),
+  rule(componentClass > dragInputClass, [
+    width 1,
+    grow 1,
+    shrink 1
+  ]),
+  rule(componentAccentClass, [
+    overlap true,
+    alignSelf Align.stretch,
+    width 12,
+    radius(6, 0, 0, 6),
+    clickThrough true
+  ]),
+  rule(componentAccentClass and componentXClass, [
+    background xAxisColor
+  ]),
+  rule(componentAccentClass and componentYClass, [
+    background yAxisColor
+  ]),
+  rule(componentAccentClass and componentZClass, [
+    background zAxisColor
+  ]),
+  rule(componentAccentClass and componentWClass, [
+    background wAxisColor
+  ]),
+  rule(fillInputClass > fillBarClass, [
+    overlap true,
+    alignSelf Align.stretch,
+    clickThrough true,
+    background fillColor
+  ]),
+  rule(fillInputClass > widgetLabelClass, [
+    clickThrough true
+  ]),
+  rule(matrixInputClass, [
+    direction Direction.column,
+    align Align.stretch
+  ]),
+  rule(matrixRowClass, [
+    direction Direction.row,
+    align Align.center
+  ]),
+  rule(stepperClass, [
+    direction Direction.row,
+    align Align.stretch
+  ]),
+  rule(stepperClass > numberInputClass, [
+    width 1,
+    grow 1,
+    shrink 1
+  ]),
+  rule(stepperButtonClass, [
+    justify Justify.center,
+    align Align.center
+  ]),
+  rule(chipInputClass, [
+    direction Direction.row,
+    align Align.center
+  ]),
+  rule(chipListClass, [
+    direction Direction.row,
+    align Align.center,
+    grow 1,
+    shrink 1,
+    horizontalOverflow fit,
+    verticalOverflow clip,
+    clickThrough true
+  ]),
+  rule(chipListClass > textInputClass, [
+    width 1,
+    minWidth 40,
+    grow 1,
+    shrink 1
+  ]),
+  rule(chipItemClass, [
+    direction Direction.row,
+    align Align.center,
+    shrink 1,
+    clickThrough true
+  ]),
+  rule(chipLabelClass, [
+    shrink 1,
+    clickThrough true
+  ]),
+  rule(chipCloseClass, [
+    justify Justify.center,
+    align Align.center
+  ]),
+  rule(chipCloseClass > widgetMarkClass, [
+    width 10,
+    height 10,
+    clickThrough true,
+    backgroundImage(closeIcon, slices(0))
   ]),
 ] & focusRules()
 

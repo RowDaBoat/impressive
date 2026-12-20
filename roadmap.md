@@ -34,10 +34,6 @@
 - [x] Interaction states per mouse button: hovered, pressed, held, clicked, mouse down and up, scroll
 - [x] Mouse wheel
 - [x] Right and middle mouse buttons
-- [ ] Keyboard: key down, pressed and released, full key set
-  - Text fields brought key down events for editing, navigation and their shortcuts; key up, the other keys and per-key queries remain.
-- [ ] Modifiers: shift, ctrl, alt, super
-  - Key and mouse button events carry them; queries for the app remain.
 - [x] Shortcuts
   - Text fields handle ctrl+a, c, x, v, z and ctrl+shift+z themselves; shortcuts for the app remain.
 - [x] Character input
@@ -96,11 +92,12 @@
 - [x] Text field undo and redo
 - [x] Text field drag to move the selection
 - [x] Selectable labels: `selectable` style property, with copy
-- [ ] Text field chips
-- [ ] Stepper
-- [ ] Float, Int, Vector, Matrix input
-- [ ] Drag-to-scrub numeric input (scalar, 2, 3, 4 components)
-- [ ] Number field with math expressions
+- [x] Text field chips
+- [x] Stepper
+- [x] Float, Int, Vector, Matrix input
+- [x] Drag-to-scrub numeric input (scalar, 2, 3, 4 components)
+- [x] Number field with math expressions
+- [x] Number field with a fill bar
 
 ## More style
 - [ ] Tinted icons

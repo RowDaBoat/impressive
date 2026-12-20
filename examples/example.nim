@@ -157,6 +157,8 @@ const
   quiet = class("quiet")
   tray = class("tray")
   fruit = class("fruit")
+  fieldRow = class("fieldRow")
+  warm = class("warm")
 
 let
   panelColor = color(0.12, 0.12, 0.15, 0.8)
@@ -1232,6 +1234,174 @@ let theme = newTheme([
   rule(widgetSelectionClass, [
     background color(0.30, 0.60, 1.00, 0.35)
   ]),
+
+  rule(fieldRow, [
+    align Align.center,
+    gap 8
+  ]),
+  rule(fieldRow > numberInputClass, [
+    width 1,
+    grow 1,
+    shrink 1
+  ]),
+  rule(fieldRow > dragInputClass, [
+    width 1,
+    grow 1,
+    shrink 1
+  ]),
+  rule(fieldRow > vectorInputClass, [
+    grow 1,
+    shrink 1
+  ]),
+  rule(fieldRow > stepperClass, [
+    grow 1,
+    shrink 1
+  ]),
+  rule(numberInvalidClass, [
+    borderColor dangerColor,
+    hover [
+      borderColor dangerColor
+    ],
+    focus [
+      borderColor dangerColor
+    ]
+  ]),
+  rule(dragInputClass, [
+    padding(7, 10),
+    radius 6,
+    background trackColor,
+    border 1,
+    borderColor edgeColor,
+    font sans,
+    fontSize 14,
+    textColor white,
+    hover [
+      background edgeColor
+    ],
+    active [
+      borderColor accentColor
+    ],
+    disabled [
+      background panelColor,
+      textColor mutedColor
+    ]
+  ]),
+  rule(dragInputClass and textInputClass, [
+    background trackColor,
+    hover [
+      background trackColor
+    ]
+  ]),
+  rule(vectorInputClass, [
+    gap 4
+  ]),
+  rule(matrixInputClass, [
+    gap 4
+  ]),
+  rule(matrixRowClass, [
+    gap 4
+  ]),
+  rule(stepperClass, [
+    gap 4
+  ]),
+  rule(stepperButtonClass, [
+    width 32,
+    radius 6,
+    background trackColor,
+    border 1,
+    borderColor edgeColor,
+    font sans,
+    fontSize 16,
+    textColor white,
+    hover [
+      background edgeColor
+    ],
+    active [
+      background accentPressed
+    ],
+    disabled [
+      background panelColor,
+      textColor edgeColor
+    ]
+  ]),
+  rule(chipInputClass, [
+    padding(4, 6),
+    radius 6,
+    background trackColor,
+    border 1,
+    borderColor edgeColor,
+    hover [
+      borderColor mutedColor
+    ],
+    focus [
+      borderColor accentColor
+    ],
+    disabled [
+      background panelColor,
+      borderColor edgeColor
+    ]
+  ]),
+  rule(chipListClass, [
+    gap 4
+  ]),
+  rule(chipListClass > textInputClass, [
+    padding(3, 4),
+    border 0,
+    background color(0, 0, 0, 0),
+    disabled [
+      background color(0, 0, 0, 0)
+    ]
+  ]),
+  rule(chipItemClass, [
+    padding(3, 3, 3, 8),
+    gap 4,
+    radius 4,
+    background edgeColor
+  ]),
+  rule(chipLabelClass, [
+    font sans,
+    fontSize 13,
+    textColor white
+  ]),
+  rule(disabled(chipLabelClass), [
+    textColor mutedColor
+  ]),
+  rule(chipCloseClass, [
+    width 16,
+    height 16,
+    radius 3,
+    hover [
+      background mutedColor
+    ]
+  ]),
+  rule(chipCloseClass > widgetMarkClass, [
+    tint mutedColor
+  ]),
+  rule(hover(chipCloseClass) > widgetMarkClass, [
+    tint white
+  ]),
+  rule(fieldRow > fillInputClass, [
+    width 1,
+    grow 1,
+    shrink 1
+  ]),
+  rule(fillInputClass > widgetLabelClass, [
+    font sans,
+    fontSize 14,
+    textColor white
+  ]),
+  rule(disabled(fillInputClass) > widgetLabelClass, [
+    textColor mutedColor
+  ]),
+  rule(fillBarClass, [
+    background color(0.30, 0.60, 1.00, 0.45)
+  ]),
+  rule(warm > fillBarClass, [
+    background color(1.00, 0.55, 0.20, 0.55)
+  ]),
+  rule(fillBarClass and fillNegativeClass, [
+    background color(0.85, 0.30, 0.30, 0.55)
+  ]),
 ])
 
 type
@@ -1304,6 +1474,55 @@ type
   LinesExample = object
     window: WindowState
     graphOpen: bool
+
+  NumbersExample = object
+    window: WindowState
+    fieldsOpen: bool
+    vectorsOpen: bool
+    dragsOpen: bool
+    fillsOpen: bool
+    steppersOpen: bool
+
+  Numbers = object
+    brightness: float32
+    balance: float32
+    exposure: float32
+    pan: int
+    uv: Vec2
+    grid: float32
+    volume: float32
+    progress: int
+    warmth: float32
+    keywords: seq[string]
+    keyword: string
+    lockedFill: float32
+    count: int
+    ratio: float32
+    commits: int
+    seconds: int
+    price: float32
+    angle: float32
+    position: Vec3
+    size: Vec2
+    tint: Vec4
+    transform: Mat4
+    normal: Mat3
+    opacity: float32
+    frames: int
+    offset: Vec2
+    pivot: Vec3
+    rect: Vec4
+    quantity: int
+    temperature: float32
+    tags: seq[string]
+    tag: string
+    recipients: seq[string]
+    recipient: string
+    lockedCount: int
+    lockedOpacity: float32
+    lockedTags: seq[string]
+    lockedTag: string
+    locked: bool
 
   WidgetsExample = object
     window: WindowState
@@ -1437,6 +1656,8 @@ type
     overlaysExample: OverlaysExample
     listsExample: ListsExample
     linesExample: LinesExample
+    numbers: Numbers
+    numbersExample: NumbersExample
     rename: Rename
     overflowChoice: Overflow
     overflowOffset: Vec2
@@ -1842,12 +2063,13 @@ proc impressiveMenu(ui: var Ui; menus: var Menus; docking: var Docking) =
 
 proc examplesMenu(ui: var Ui; layout: var LayoutExample; widgets: var WidgetsExample; text: var TextExample;
     textInput: var TextInputExample; interaction: var InteractionExample; overlays: var OverlaysExample;
-    lists: var ListsExample; lines: var LinesExample) =
+    lists: var ListsExample; lines: var LinesExample; numbers: var NumbersExample) =
   ui.menu("Examples"):
     ui.menuItem(layout.window.open, "Layout")
     ui.menuItem(widgets.window.open, "Widgets")
     ui.menuItem(text.window.open, "Text")
     ui.menuItem(textInput.window.open, "Text input")
+    ui.menuItem(numbers.window.open, "Numbers and chips")
     ui.menuItem(interaction.window.open, "Interaction")
     ui.menuItem(overlays.window.open, "Overlays")
     ui.menuItem(lists.window.open, "Lists")
@@ -1858,7 +2080,7 @@ proc menuDemo(ui: var Ui; state: var State) =
   ui.menuBar(state.menus.state):
     ui.impressiveMenu(state.menus, state.docking)
     ui.examplesMenu(state.layout, state.widgetsExample, state.textExample, state.textInputExample,
-      state.interactionExample, state.overlaysExample, state.listsExample, state.linesExample)
+      state.interactionExample, state.overlaysExample, state.listsExample, state.linesExample, state.numbersExample)
 
 
 proc overlayDemo(ui: var Ui; state: var State) =
@@ -2574,7 +2796,7 @@ proc initialDocking(): Docking =
     activeTabs("Layout", "Layout", "Lines", "Interaction"),
     fixedSplit(vertical, 0.7, 260.7, dockCentral(), activeTabs("Overlays", "Overlays"))
   )
-  let reference = activeTabs("Widgets", "Widgets", "Text", "Text input", "Lists")
+  let reference = activeTabs("Widgets", "Widgets", "Text", "Text input", "Numbers and chips", "Lists")
   Docking(layout: dockLayout(fixedSplit(horizontal, 0.7, 348, examples, reference)))
 
 
@@ -3197,6 +3419,278 @@ proc linesWindow(ui: var Ui; state: var State) =
       ui.nodeGraph(state)
 
 
+template field(ui: var Ui; name: string; body: untyped) =
+  ui.box([fieldRow]):
+    ui.text(name, [label])
+    body
+
+
+proc numberFields(ui: var Ui; numbers: var Numbers) =
+  ui.section("Number fields", fitOverflow):
+    ui.field("count 0..100"):
+      if ui.intInput(numbers.count, 0, 100).changed:
+        inc numbers.commits
+
+    ui.field("ratio"):
+      if ui.floatInput(numbers.ratio, decimals = 3).changed:
+        inc numbers.commits
+
+    ui.text("count " & $numbers.count & ", ratio " & $numbers.ratio & ", commits " & $numbers.commits, [caption])
+    ui.text(
+      "Enter, Tab or clicking away commits, Escape goes back to the last value, values out of range are clamped",
+      [caption], [wrap true]
+    )
+
+
+proc expressionFields(ui: var Ui; numbers: var Numbers) =
+  ui.section("Math expressions", fitOverflow):
+    ui.field("seconds"):
+      ui.intInput(numbers.seconds, 0)
+
+    ui.field("price"):
+      ui.floatInput(numbers.price, 0, decimals = 2)
+
+    ui.field("angle"):
+      ui.floatInput(numbers.angle, decimals = 4)
+
+    ui.text(
+      "try 2*60 + 30, 19.99 * 3 * 1.21, pi/4 or atan2(1, 2); a red border means the text doesn't parse yet",
+      [caption], [wrap true]
+    )
+    ui.text(
+      "+ - * / % ^ and parentheses, pi, tau, e, sqrt, abs, sin, cos, tan, asin, acos, atan, atan2, floor, ceil," &
+        " round, min, max, pow, ln, log, exp, deg, rad",
+      [caption], [wrap true]
+    )
+
+
+proc vectorFields(ui: var Ui; numbers: var Numbers) =
+  ui.section("Vector input", fitOverflow):
+    ui.field("position"):
+      ui.vectorInput(numbers.position)
+
+    ui.field("size"):
+      ui.vectorInput(numbers.size, 0, decimals = 0)
+
+    ui.field("tint 0..1"):
+      ui.vectorInput(numbers.tint, 0, 1, decimals = 2)
+
+    ui.field("uv, no accents"):
+      ui.vectorInput(numbers.uv, decimals = 2, accents = false)
+
+    ui.text(
+      "one field per component, each one takes expressions; a box behind each field marks X Y Z W or R G B A," &
+        " recolored by the componentAccent and componentX, Y, Z or W rules, accents = false turns them off",
+      [caption], [wrap true]
+    )
+
+
+proc matrixFields(ui: var Ui; numbers: var Numbers) =
+  ui.section("Matrix input", fitOverflow):
+    ui.matrixInput(numbers.transform, decimals = 2)
+
+    if ui.button("Identity", [secondary], [alignSelf Align.start]).clicked:
+      numbers.transform = mat4()
+
+    ui.matrixInput(numbers.normal)
+    ui.text("rows on screen, vmath stores columns: a translation sits in the last column", [caption])
+
+
+proc dragFields(ui: var Ui; numbers: var Numbers) =
+  ui.section("Drag to scrub", fitOverflow):
+    ui.field("opacity 0..1"):
+      ui.dragFloat(numbers.opacity, 0.005, 0, 1)
+
+    ui.field("frames 0..240"):
+      ui.dragInt(numbers.frames, 0.25, 0, 240)
+
+    ui.field("offset"):
+      ui.dragVector(numbers.offset)
+
+    ui.field("pivot"):
+      ui.dragVector(numbers.pivot, 0.005, decimals = 3)
+
+    ui.field("rect"):
+      ui.dragVector(numbers.rect, 1, decimals = 0)
+
+    ui.text(
+      "drag sideways to change a value, hold Shift to go slower; click without dragging to type a value or an" &
+        " expression, Tab moves through the fields",
+      [caption], [wrap true]
+    )
+
+
+proc fillFields(ui: var Ui; numbers: var Numbers) =
+  ui.section("Fill bars", fitOverflow):
+    ui.field("volume 0..1"):
+      ui.fillFloat(numbers.volume, 0, 1)
+
+    ui.field("progress %"):
+      ui.fillInt(numbers.progress, 0, 100)
+
+    ui.field("warmth, warm"):
+      ui.fillFloat(numbers.warmth, -1, 1, class = [warm])
+
+    ui.field("balance, centered"):
+      ui.fillFloat(numbers.balance, -1, 1, centered = true)
+
+    ui.field("exposure, colors"):
+      ui.fillFloat(numbers.exposure, -3, 3, 1, centered = true,
+        negativeColor = color(0.25, 0.45, 1.00, 0.55),
+        positiveColor = color(1.00, 0.70, 0.20, 0.55))
+
+    ui.field("pan, centered"):
+      ui.fillInt(numbers.pan, -100, 100, centered = true)
+
+    ui.field("brightness, click"):
+      ui.fillFloat(numbers.brightness, 0, 1, clickToSet = true)
+
+    ui.text(
+      "drag to set the value where the pointer is, hold Shift to go slower, click to type; fillBar rules color" &
+        " the bar, the third field recolors it through its own class",
+      [caption], [wrap true]
+    )
+    ui.text(
+      "centered = true fills from zero towards either side; the fillNegative and fillPositive classes color each" &
+        " side, here a theme rule makes the negative side red, and negativeColor and positiveColor pick them per" &
+        " field, as exposure does; with clickToSet = true a click sets the value where the pointer is and a double" &
+        " click types, as brightness does",
+      [caption], [wrap true]
+    )
+
+
+proc stepperFields(ui: var Ui; numbers: var Numbers) =
+  ui.section("Stepper", fitOverflow):
+    ui.field("quantity 0..20"):
+      ui.stepper(numbers.quantity, 1, 0, 20)
+
+    ui.field("temperature"):
+      ui.stepper(numbers.temperature, 0.5, -10, 40, decimals = 1)
+
+    ui.field("grid, snaps"):
+      ui.stepper(numbers.grid, 0.25, 0, 10, decimals = 2, snap = true)
+
+    ui.text(
+      "hold − or + to repeat, a button at its limit is disabled; up and down step, page up and page down step by" &
+        " ten; with snap = true a typed value rounds to the nearest step, try 1.3 in the grid",
+      [caption], [wrap true]
+    )
+
+
+proc chipFields(ui: var Ui; numbers: var Numbers) =
+  ui.section("Text field chips", fitOverflow):
+    ui.chipInput(numbers.tags, numbers.tag, "Add tags")
+    ui.text("tags: " & numbers.tags.join(", "), [caption])
+    ui.chipInput(numbers.recipients, numbers.recipient, "To", {',', ';', ' '})
+    ui.chipInput(numbers.keywords, numbers.keyword, "Keywords, split by semicolons", {';'}, chipOnBlur = false)
+    ui.text(
+      "Enter or a comma turns the text into a chip, and so does leaving the field with text in it; × removes" &
+        " one, Backspace in an empty field removes the last, pasting a list splits it; the second field splits on" &
+        " commas, spaces and semicolons, the third only on semicolons and keeps its text when it loses focus",
+      [caption], [wrap true]
+    )
+
+
+proc lockedNumbers(ui: var Ui; numbers: var Numbers) =
+  ui.section("Disabled", fitOverflow):
+    ui.checkbox(numbers.locked, "Lock")
+
+    ui.box([stack], [
+      gap 8,
+      disabled numbers.locked
+    ]):
+      ui.field("count"):
+        ui.stepper(numbers.lockedCount, 1, 0, 10)
+
+      ui.field("opacity"):
+        ui.dragFloat(numbers.lockedOpacity, 0.005, 0, 1)
+
+      ui.field("fill"):
+        ui.fillFloat(numbers.lockedFill, 0, 1)
+
+      ui.chipInput(numbers.lockedTags, numbers.lockedTag, "Add tags")
+
+
+proc initialNumbers(): Numbers =
+  Numbers(
+    count: 12,
+    ratio: 0.25,
+    seconds: 90,
+    price: 19.99,
+    angle: 0.7854,
+    position: vec3(1, 2, 3),
+    size: vec2(640, 480),
+    tint: vec4(1, 0.5, 0.2, 1),
+    transform: translate(vec3(4'f32, 0, -2)),
+    normal: mat3(),
+    opacity: 0.8,
+    frames: 24,
+    pivot: vec3(0.5, 0.5, 0),
+    rect: vec4(0, 0, 320, 200),
+    quantity: 1,
+    temperature: 21.5,
+    tags: @["ui", "nim"],
+    recipients: @["ana@example.com"],
+    lockedCount: 3,
+    lockedOpacity: 0.5,
+    lockedTags: @["locked"],
+    uv: vec2(0.5, 0.5),
+    grid: 2.5,
+    volume: 0.7,
+    progress: 35,
+    warmth: 0.25,
+    keywords: @["immediate mode"],
+    lockedFill: 0.4,
+    balance: -0.35,
+    exposure: 1.2,
+    pan: 40,
+    brightness: 0.6
+  )
+
+
+proc initialNumbersExample(): NumbersExample =
+  NumbersExample(
+    window: WindowState(
+      open: true,
+      position: vec2(190, 240),
+      size: vec2(720, 560)
+    ),
+    fieldsOpen: true,
+    vectorsOpen: true,
+    dragsOpen: true,
+    fillsOpen: true,
+    steppersOpen: true
+  )
+
+
+proc numbersWindow(ui: var Ui; state: var State) =
+  ui.window(state.numbersExample.window, "Numbers and chips", [
+    horizontalOverflow fit,
+    verticalOverflow scroll
+  ]):
+    ui.collapsingHeader(state.numbersExample.fieldsOpen, "Number fields", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.numberFields(state.numbers)
+        ui.expressionFields(state.numbers)
+
+    ui.collapsingHeader(state.numbersExample.vectorsOpen, "Vectors and matrices", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.vectorFields(state.numbers)
+        ui.matrixFields(state.numbers)
+
+    ui.collapsingHeader(state.numbersExample.dragsOpen, "Drag to scrub", [foldout]):
+      ui.dragFields(state.numbers)
+
+    ui.collapsingHeader(state.numbersExample.fillsOpen, "Fill bars", [foldout]):
+      ui.fillFields(state.numbers)
+
+    ui.collapsingHeader(state.numbersExample.steppersOpen, "Steppers and chips", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.stepperFields(state.numbers)
+        ui.chipFields(state.numbers)
+        ui.lockedNumbers(state.numbers)
+
+
 proc resetLayout(state: var State) =
   state.docking.layout.root = initialDocking().layout.root
   state.layout.window = initialLayoutExample().window
@@ -3207,6 +3701,7 @@ proc resetLayout(state: var State) =
   state.overlaysExample.window = initialOverlaysExample().window
   state.listsExample.window = initialListsExample().window
   state.linesExample.window = initialLinesExample().window
+  state.numbersExample.window = initialNumbersExample().window
 
 
 proc showcase(ui: var Ui; state: var State) =
@@ -3234,6 +3729,7 @@ proc showcase(ui: var Ui; state: var State) =
         ui.overlaysWindow(state)
         ui.listsWindow(state)
         ui.linesWindow(state)
+        ui.numbersWindow(state)
 
     ui.renameDialog(state.rename)
 
@@ -3319,6 +3815,8 @@ var state = State(
   overlaysExample: initialOverlaysExample(),
   listsExample: initialListsExample(),
   linesExample: initialLinesExample(),
+  numbers: initialNumbers(),
+  numbersExample: initialNumbersExample(),
   rename: Rename(name: "Untitled", dialog: WindowState(open: false)),
   selections: Selections(
     nodes: Selection[string](multiple: true),

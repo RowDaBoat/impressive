@@ -340,6 +340,12 @@ type
     size*: Vec2
     content*: Vec2
 
+  Scrub = object
+    id: Id
+    last: float32
+    amount: float64
+    moved: bool
+
   Bounds = object
     parent: Id
     position: Vec2
@@ -440,6 +446,10 @@ type
     focusReturns: seq[FocusReturn]
     typingIds: HashSet[Id]
     textEdit: TextEdit
+    drafts: Table[Id, string]
+    chipFocus: HashSet[Id]
+    scrub: Scrub
+    repeatAt: float64
     floatLatch: bool
     clipboard: Clipboard
     clipboardFallback: string

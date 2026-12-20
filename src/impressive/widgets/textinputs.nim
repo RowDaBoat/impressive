@@ -52,15 +52,14 @@ proc editLine(ui: var Ui; field, line: Handle; geometry: Geometry; textStyle: Co
   ui.textEdit.scroll
 
 
-proc textInputAt*(
+proc textInputWithId(
   ui: var Ui;
-  site: Id;
+  id: Id;
   value: var string;
   placeholder: string;
   class: openArray[Class];
   style: openArray[Property]
 ): Handle {.discardable.} =
-  let id = ui.scopedId(site)
   let classes = withClass(textInputClass, class)
   let original = value
   ui.claimFocus(id, ui.peekStyle(id, classes, style).disabled)
@@ -103,6 +102,17 @@ proc textInputAt*(
   result.changed = value != original
   result.submitted = typing.submitted
   ui.report(result, links)
+
+
+proc textInputAt*(
+  ui: var Ui;
+  site: Id;
+  value: var string;
+  placeholder: string;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
+  ui.textInputWithId(ui.scopedId(site), value, placeholder, class, style)
 
 
 template textInput*(

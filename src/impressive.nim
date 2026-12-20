@@ -23,6 +23,10 @@ import impressive/widgets/menus
 import impressive/widgets/separators
 import impressive/widgets/selections
 import impressive/widgets/draganddrop
+import impressive/widgets/numberfields
+import impressive/widgets/dragnumbers
+import impressive/widgets/steppers
+import impressive/widgets/chips
 
 export core
 export labels
@@ -49,3 +53,7 @@ export menus
 export separators
 export selections
 export draganddrop
+export numberfields
+export dragnumbers
+export steppers
+export chips

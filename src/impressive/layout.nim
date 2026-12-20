@@ -61,6 +61,10 @@ type
     minMain, maxMain: float32
     minCross, maxCross: float32
 
+  Span = object
+    high: Vec2
+    snappedHigh: Vec2
+
 const noNode = -1
 
 
@@ -494,16 +498,36 @@ proc snapped*(point: Vec2; scale: float32): Vec2 =
   vec2(point.x.snapped(scale), point.y.snapped(scale))
 
 
+proc snappedEdge(edge, parentHigh, parentSnappedHigh, shift, scale: float32): float32 =
+  let gap = parentHigh - edge
+
+  if abs(gap) < 1 / scale:
+    return parentSnappedHigh - gap.snapped(scale)
+
+  (edge + shift).snapped(scale)
+
+
+proc snappedHigh(high: Vec2; parent: Span; shift: Vec2; scale: float32): Vec2 =
+  vec2(
+    snappedEdge(high.x, parent.high.x, parent.snappedHigh.x, shift.x, scale),
+    snappedEdge(high.y, parent.high.y, parent.snappedHigh.y, shift.y, scale)
+  )
+
+
 proc snapToPixels*(nodes: var seq[Node]; scale: float32) =
   var shifts = newSeq[Vec2](nodes.len)
+  var spans = newSeq[Span](nodes.len)
 
   for index, node in nodes.mpairs:
     let inherited = index > 0 and node.kind != floatingNode
     let shift = if inherited: shifts[node.parent] else: vec2(0, 0)
     let position = node.position + shift
+    let original = node.position + node.size
     let low = position.snapped(scale)
-    let high = (position + node.size).snapped(scale)
+    let anchored = if inherited: original.snappedHigh(spans[node.parent], shift, scale) else: original.snapped(scale)
+    let high = max(anchored, low)
     let contentHigh = (position + node.content).snapped(scale)
+    spans[index] = Span(high: original, snappedHigh: high)
     shifts[index] = low - node.position
     node.textPosition += shifts[index]
     node.content = contentHigh - low
