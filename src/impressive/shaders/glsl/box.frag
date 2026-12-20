@@ -33,7 +33,7 @@ void main() {
   }
 
   vec2 outside = vLocal - clamp(vLocal, vec2(0.5), max(vSize - 0.5, vec2(0.5)));
-  vec2 inside = vUv - outside * vec2(dFdx(vUv.x), dFdy(vUv.y));
+  vec2 inside = vBorder < 0.0 ? vUv : vUv - outside * vec2(dFdx(vUv.x), dFdy(vUv.y));
   vec2 halfTexel = 0.5 / vec2(textureSize(atlas, 0));
   vec2 uv = vTile.z > 0.0 ? vTile.xy + clamp(fract(inside) * vTile.zw, halfTexel, vTile.zw - halfTexel) : inside;
   vec4 texel = texture(atlas, uv);

@@ -421,6 +421,7 @@ proc openWindow*(
   style: openArray[Property]
 ): WindowFrame =
   ui.recordWindow(state, title)
+  ui.presentInDock(title)
 
   if not state.open:
     return

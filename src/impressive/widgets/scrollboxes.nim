@@ -19,7 +19,6 @@ privateAccess(ScrollFrame)
 privateAccess(Bounds)
 
 const
-  scrollStep = 40'f32
   revealMargin = 4'f32
 
 
@@ -51,7 +50,7 @@ proc wheel(ui: Ui; root: Handle; viewport: Id): Vec2 =
   if ui.nodes[root.node].style.disabled:
     return vec2(0, 0)
 
-  let delta = ui.mouse.scroll * scrollStep
+  let delta = ui.mouse.scrollPixels
   let horizontal = if ui.horizontalScrollTarget == viewport: delta.x else: 0
   let vertical = if ui.verticalScrollTarget == viewport: delta.y else: 0
   vec2(horizontal, vertical)
@@ -105,6 +104,7 @@ proc openScrollFrame(
   result.body = ui.boxAt(hash("body"), "", [widgetBodyClass], [])
   result.viewport = ui.boxAt(hash("viewport"), "", [widgetViewportClass], rootStyle.overflowStyle)
   ui.nodes[result.viewport.node].scrollable = true
+  ui.nodes[result.root.node].scrollPort = result.viewport.id
 
 
 proc openScrollBox*(

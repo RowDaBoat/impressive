@@ -44,6 +44,7 @@ type
     position*, size*: Vec2
     scroll*: Vec2
     scrollable*: bool
+    scrollPort*: Hash
     content*: Vec2
 
   Item = object

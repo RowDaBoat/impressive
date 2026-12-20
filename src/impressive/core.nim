@@ -54,6 +54,7 @@ type
       button*: MouseButton
     of mouseScroll:
       delta*: Vec2
+      pixels*: Vec2
     of keyDown:
       key*: Key
     of character:
@@ -71,6 +72,7 @@ type
   Mouse = object
     position: Vec2
     scroll: Vec2
+    scrollPixels: Vec2
     shift: bool
     modifiers: set[Modifier]
     buttons: array[MouseButton, ButtonState]
@@ -295,7 +297,9 @@ type
     pieces: seq[CurvePiece]
     reach: float32
     content: Vec2
+    scroll: Vec2
     scrollable: bool
+    scrollPort: Id
     horizontalScroll: bool
     verticalScroll: bool
     floating: bool
@@ -327,6 +331,7 @@ type
     previousBounds: Table[Id, Bounds]
     horizontalScrollTarget: Id
     verticalScrollTarget: Id
+    scrollGestureTime: float64
     grabOffset: float32
     windowGrab: Vec2
     resizeEdges: set[WindowEdge]
@@ -339,6 +344,7 @@ type
     currentTopOrder: int
     tabFrames: seq[TabsFrame]
     dockFrames: seq[DockFrame]
+    dockPresent: Table[Id, HashSet[string]]
     windowRecords: Table[string, WindowState]
     pendingWindows: Table[string, WindowState]
     persistedWindows: Table[string, WindowState]
@@ -389,6 +395,9 @@ const
   lineSlop = 4'f32
   multiClickInterval = 0.5
   multiClickSlop = 4'f32
+  lineScroll = 40'f32
+  scrollGestureGap = 0.15
+  scrollEdgeSlop = 0.5'f32
 
 let emptyShape = TextShape()
 
@@ -401,7 +410,13 @@ proc newImpressive*(atlas: Atlas; theme: Theme = nil): Ui =
   for icon in builtinIcons:
     atlas.add(icon)
 
-  Ui(atlas: atlas, theme: theme, mouse: Mouse(position: vec2(-Inf, -Inf)), drawList: DrawList())
+  Ui(
+    atlas: atlas,
+    theme: theme,
+    mouse: Mouse(position: vec2(-Inf, -Inf)),
+    scrollGestureTime: -Inf,
+    drawList: DrawList()
+  )
 
 
 proc `theme=`*(ui: var Ui; theme: Theme) =
@@ -1466,28 +1481,75 @@ proc chain(ui: Ui; id: Id): HashSet[Id] =
     current = ui.previousBounds[current].parent
 
 
-proc scrolls(bounds: Bounds; horizontal: bool): bool =
-  if horizontal:
+proc scrolls(bounds: Bounds; axis: int): bool =
+  if axis == 0:
     return bounds.horizontalScroll
 
   bounds.verticalScroll
 
 
-proc scrollTargetOf(ui: Ui; id: Id; horizontal: bool): Id =
+proc canScroll(bounds: Bounds; axis: int; change: float32): bool =
+  let range = max(bounds.content[axis] - bounds.size[axis], 0)
+
+  if not bounds.scrolls(axis) or range <= scrollEdgeSlop:
+    return false
+
+  if change < 0:
+    return bounds.scroll[axis] > scrollEdgeSlop
+
+  if change > 0:
+    return bounds.scroll[axis] < range - scrollEdgeSlop
+
+  true
+
+
+proc canScroll(ui: Ui; id: Id; axis: int; change: float32): bool =
+  id in ui.previousBounds and ui.previousBounds[id].canScroll(axis, change)
+
+
+proc scrollTargetOf(ui: Ui; id: Id; axis: int; change: float32): Id =
   var current = id
 
   while current != 0 and current in ui.previousBounds:
-    if ui.previousBounds[current].scrolls(horizontal):
+    let bounds = ui.previousBounds[current]
+
+    if bounds.canScroll(axis, change):
       return current
 
-    current = ui.previousBounds[current].parent
+    if ui.canScroll(bounds.scrollPort, axis, change):
+      return bounds.scrollPort
+
+    current = bounds.parent
+
+
+proc startScrollGesture(ui: var Ui) =
+  let change = -ui.mouse.scrollPixels
+  let strong = if abs(change.y) >= abs(change.x): 1 else: 0
+  let weak = 1 - strong
+  var targets: array[2, Id]
+  targets[strong] = ui.scrollTargetOf(ui.hoverId, strong, change[strong])
+
+  if targets[strong] != 0 and ui.canScroll(targets[strong], weak, change[weak]):
+    targets[weak] = targets[strong]
+
+  ui.horizontalScrollTarget = targets[0]
+  ui.verticalScrollTarget = targets[1]
+
+
+proc routeScroll(ui: var Ui) =
+  if ui.mouse.scrollPixels == vec2(0, 0):
+    return
+
+  if ui.time - ui.scrollGestureTime > scrollGestureGap:
+    ui.startScrollGesture()
+
+  ui.scrollGestureTime = ui.time
 
 
 proc hitTest(ui: var Ui) =
   ui.hoverId = ui.topmost(ui.mouse.position)
   ui.hoverChain = ui.chain(ui.hoverId)
-  ui.horizontalScrollTarget = ui.scrollTargetOf(ui.hoverId, true)
-  ui.verticalScrollTarget = ui.scrollTargetOf(ui.hoverId, false)
+  ui.routeScroll()
 
   for button, state in ui.mouse.buttons:
     ui.pressIds[button] = 0
@@ -1694,6 +1756,7 @@ proc navigateFocus(ui: var Ui) =
 
 proc beginInput(mouse: var Mouse) =
   mouse.scroll = vec2(0, 0)
+  mouse.scrollPixels = vec2(0, 0)
 
   for state in mouse.buttons.mitems:
     state.pressed = false
@@ -1705,6 +1768,13 @@ proc countClick(state: var ButtonState; position: Vec2; time: float64) =
   let near = (position - state.pressPosition).length <= multiClickSlop
   state.clicks = if quick and near: state.clicks + 1 else: 1
   state.pressTime = time
+
+
+proc pixelDelta(event: Event): Vec2 =
+  if event.pixels != vec2(0, 0):
+    return event.pixels
+
+  event.delta * lineScroll
 
 
 proc apply(mouse: var Mouse; event: Event) =
@@ -1726,6 +1796,7 @@ proc apply(mouse: var Mouse; event: Event) =
     mouse.buttons[event.button].released = true
   of mouseScroll:
     mouse.scroll += event.delta
+    mouse.scrollPixels += event.pixelDelta
   of keyDown, character:
     discard
 
@@ -1808,7 +1879,9 @@ proc recordBounds(ui: var Ui) =
       textPosition: node.textPosition,
       clip: clip,
       content: node.content,
+      scroll: node.scroll,
       scrollable: node.scrollable,
+      scrollPort: node.scrollPort,
       horizontalScroll: node.scrollable and node.style.horizontalOverflow.scrolls,
       verticalScroll: node.scrollable and node.style.verticalOverflow.scrolls,
       floating: node.kind == overlayNode,

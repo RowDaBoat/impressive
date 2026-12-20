@@ -9,6 +9,7 @@ import ../../impressive
 const
   resizeDiagonalShape = 0x00036007
   resizeAntiDiagonalShape = 0x00036008
+  glfwPreciseScale = 10'f32
   keyCodes = [
     (KEY_BACKSPACE, backspaceKey),
     (KEY_DELETE, deleteKey),
@@ -108,8 +109,40 @@ proc onCharacter(window: Window; codepoint: cuint) {.cdecl.} =
   window.queue Event(kind: character, rune: Rune(codepoint.int32))
 
 
+when defined(macosx):
+  type
+    ObjcSend = proc (receiver, selector: pointer): pointer {.cdecl.}
+    ObjcSendBool = proc (receiver, selector: pointer): bool {.cdecl.}
+
+  var objcSend {.importc: "objc_msgSend", header: "<objc/message.h>".}: pointer
+
+  proc objcClass(name: cstring): pointer {.importc: "objc_getClass", header: "<objc/runtime.h>".}
+  proc selector(name: cstring): pointer {.importc: "sel_registerName", header: "<objc/runtime.h>".}
+
+
+  proc preciseScroll(): bool =
+    let application = cast[ObjcSend](objcSend)(objcClass("NSApplication"), selector("sharedApplication"))
+    let event = cast[ObjcSend](objcSend)(application, selector("currentEvent"))
+
+    if event == nil:
+      return false
+
+    cast[ObjcSendBool](objcSend)(event, selector("hasPreciseScrollingDeltas"))
+else:
+  proc preciseScroll(): bool =
+    false
+
+
+proc scrollPixels(delta: Vec2): Vec2 =
+  if preciseScroll():
+    return delta * glfwPreciseScale
+
+  vec2(0, 0)
+
+
 proc onScroll(window: Window; x, y: cdouble) {.cdecl.} =
-  window.queue Event(kind: mouseScroll, delta: vec2(x.float32, y.float32), modifiers: window.heldModifiers)
+  let delta = vec2(x.float32, y.float32)
+  window.queue Event(kind: mouseScroll, delta: delta, pixels: delta.scrollPixels, modifiers: window.heldModifiers)
 
 
 proc listen(window: Window) =

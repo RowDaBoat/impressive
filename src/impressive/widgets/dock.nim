@@ -1,4 +1,5 @@
 import std/hashes
+import std/sets
 import std/tables
 import std/importutils
 import vmath
@@ -330,6 +331,22 @@ proc openDockSpace*(ui: var Ui; site: Id; layout: var DockLayout; class: openArr
 
   ui.openNode(frame, layout.root, @[], sizing(@[], 1, horizontal), ui.dockMetrics)
   ui.dockFrames.add frame
+
+
+proc presentInDock(ui: var Ui; key: string) =
+  if ui.dockFrames.len == 0:
+    return
+
+  ui.dockPresent.mgetOrPut(ui.dockFrames[^1].id, initHashSet[string]()).incl key
+
+
+proc dockedKeys(node: DockNode; keys: var seq[string]) =
+  if node.kind == dockTabsKind:
+    keys.add node.tabs
+    return
+
+  for child in node.children:
+    child.dockedKeys(keys)
 
 
 proc dockedLeaf(ui: Ui; key: string): int =
@@ -732,6 +749,16 @@ proc prune(node: var DockNode) =
     node = kept
 
 
+proc dropAbsent(ui: Ui; frame: DockFrame; layout: var DockLayout) =
+  let present = ui.dockPresent.getOrDefault(frame.id)
+  var keys: seq[string]
+  layout.root.dockedKeys(keys)
+
+  for key in keys:
+    if key notin present:
+      layout.root.remove(key)
+
+
 proc closeDockSpace*(ui: var Ui; layout: var DockLayout): Handle {.discardable.} =
   var frame = ui.dockFrames.pop()
 
@@ -749,6 +776,7 @@ proc closeDockSpace*(ui: var Ui; layout: var DockLayout): Handle {.discardable.}
   for key in frame.undocked:
     layout.root.remove(key)
 
+  ui.dropAbsent(frame, layout)
   layout.root.prune()
   ui.closeBox(frame.root)
 

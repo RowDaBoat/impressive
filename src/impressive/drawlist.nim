@@ -189,21 +189,23 @@ proc addGlyph*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color;
   let indexOffset = drawList.indices.len.uint32
   let rgba = color.rgba
   let far = position + size
-  drawList.vertices.add Vertex(position: position, uv: uv0, color: rgba, size: size)
+  drawList.vertices.add Vertex(position: position, uv: uv0, color: rgba, size: size, border: -1)
   drawList.vertices.add Vertex(
     position: vec2(far.x, position.y),
     uv: vec2(uv1.x, uv0.y),
     color: rgba,
     local: vec2(size.x, 0),
-    size: size
+    size: size,
+    border: -1
   )
-  drawList.vertices.add Vertex(position: far, uv: uv1, color: rgba, local: size, size: size)
+  drawList.vertices.add Vertex(position: far, uv: uv1, color: rgba, local: size, size: size, border: -1)
   drawList.vertices.add Vertex(
     position: vec2(position.x, far.y),
     uv: vec2(uv0.x, uv1.y),
     color: rgba,
     local: vec2(0, size.y),
-    size: size
+    size: size,
+    border: -1
   )
   drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
   drawList.addCommand(indexOffset, 6, texture)

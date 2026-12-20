@@ -1007,10 +1007,7 @@ let theme = newTheme([
   rule(menuBarClass, [
     gap 2,
     padding 2,
-    radius 6,
-    background panelColor,
-    border 1,
-    borderColor edgeColor
+    background panelColor
   ]),
   rule(menuTitleClass, [
     padding(4, 10),
@@ -1207,28 +1204,52 @@ let theme = newTheme([
 ])
 
 type
-  Tab = enum
-    textTab = "Text"
-    linesTab = "Lines"
-    overlaysTab = "Overlays"
-    disabledTab = "Disabled"
-    unicodeTab = "Unicode"
-    interactionTab = "Interaction"
-    textInputTab = "Text input"
-    scrollingTab = "Scrolling"
-    windowsTab = "Windows"
-    dockingTab = "Docking"
-    dynamicTextTab = "Dynamic text"
-    focusTab = "Focus"
-    linksTab = "Links"
-    selectionTab = "Selection"
-
   LayoutExample = object
     window: WindowState
     boxesOpen: bool
     slicesOpen: bool
     justifyOpen: bool
     growOpen: bool
+
+  TextExample = object
+    window: WindowState
+    fontsOpen: bool
+    unicodeOpen: bool
+    dynamicOpen: bool
+    linksOpen: bool
+
+  TextInputExample = object
+    window: WindowState
+    inputsOpen: bool
+    areasOpen: bool
+    selectableOpen: bool
+    linksOpen: bool
+
+  InteractionExample = object
+    window: WindowState
+    mouseOpen: bool
+    dragOpen: bool
+    menuOpen: bool
+
+  OverlaysExample = object
+    window: WindowState
+    overlaysOpen: bool
+    modalOpen: bool
+
+  Rename = object
+    name: string
+    title: string
+    dialog: WindowState
+    opening: bool
+
+  ListsExample = object
+    window: WindowState
+    outlinerOpen: bool
+    playlistOpen: bool
+
+  LinesExample = object
+    window: WindowState
+    graphOpen: bool
 
   WidgetsExample = object
     window: WindowState
@@ -1238,6 +1259,7 @@ type
     colorsOpen: bool
     headersOpen: bool
     imagesOpen: bool
+    disabledOpen: bool
 
   Choice = object
     selected: int
@@ -1288,9 +1310,6 @@ type
     looping: bool
     toggles: int
     seek: float32
-    listOffset: Vec2
-    modeOffsets: array[3, Vec2]
-    standalone: float32
     quality: Quality
     qualityList: DropdownState
     qualityChanges: int
@@ -1319,29 +1338,6 @@ type
     changes: int
     locked: bool
 
-  Plan = enum
-    freePlan = "Free"
-    proPlan = "Pro"
-    teamPlan = "Team"
-
-  Alignment = enum
-    leftAlignment = "Left"
-    centerAlignment = "Center"
-    rightAlignment = "Right"
-
-  Focus = object
-    name: string
-    email: string
-    subscribe: bool
-    plan: Plan
-    planList: DropdownState
-    volume: float32
-    alignment: Alignment
-    presses: int
-    dialog: WindowState
-    opening: bool
-    title: string
-
   Selections = object
     nodes: Selection[string]
     nodesScroll: Vec2
@@ -1360,16 +1356,6 @@ type
     message: string
     messageOffset: Vec2
 
-  Windows = object
-    inspector: WindowState
-    log: WindowState
-    notes: WindowState
-    confirm: WindowState
-    confirmChoice: Choice
-    zoom: float32
-    snap: bool
-    choice: Choice
-
   DynamicText = object
     frame: int
     last: MonoTime
@@ -1377,19 +1363,14 @@ type
 
   Docking = object
     layout: DockLayout
-    scene: WindowState
-    console: WindowState
-    outliner: WindowState
-    inspector: WindowState
-    exposure: float32
-    wireframe: bool
 
   State = object
     clicks: int
+    wireClicks: int
+    lastWire: string
     volume: float32
     volumeOpen: bool
     resets: int
-    tabs: TabsState
     top: Choice
     bottom: Choice
     locked: bool
@@ -1398,14 +1379,19 @@ type
     interaction: Interaction
     widgets: Widgets
     textInputs: TextInputs
-    windows: Windows
     docking: Docking
     dynamicText: DynamicText
-    focus: Focus
     links: Links
     selections: Selections
     layout: LayoutExample
     widgetsExample: WidgetsExample
+    textExample: TextExample
+    textInputExample: TextInputExample
+    interactionExample: InteractionExample
+    overlaysExample: OverlaysExample
+    listsExample: ListsExample
+    linesExample: LinesExample
+    rename: Rename
     overflowChoice: Overflow
     overflowOffset: Vec2
 
@@ -1413,6 +1399,7 @@ const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
 
 var sectionOffsets: Table[string, Vec2]
+var sectionCounts: CountTable[string]
 
 
 let sectionOverflow = [
@@ -1420,13 +1407,26 @@ let sectionOverflow = [
   verticalOverflow clip
 ]
 
+let fitOverflow = [
+  horizontalOverflow fit,
+  verticalOverflow clip
+]
 
-template section(ui: var Ui; name: string; body: untyped) =
+
+template section(ui: var Ui; name: string; overflow: openArray[Property]; body: untyped) =
   ui.box([card]):
     ui.text(name, [cardTitle])
 
-    ui.scrollBox(sectionOffsets.mgetOrPut(name, vec2(0, 0)), [sectionScroll], sectionOverflow):
+    sectionCounts.inc name
+    let key = name & " " & $sectionCounts[name]
+
+    ui.scrollBox(sectionOffsets.mgetOrPut(key, vec2(0, 0)), [sectionScroll], overflow):
       body
+
+
+template section(ui: var Ui; name: string; body: untyped) =
+  ui.section(name, sectionOverflow):
+    body
 
 
 proc fonts(ui: var Ui) =
@@ -1624,32 +1624,37 @@ const lorem =
 
 proc textDemo(ui: var Ui) =
   ui.section("Text"):
-    ui.box([group], [
-      gap 12,
-      align Align.start
-    ]):
-      ui.box([stack]):
-        ui.text("wrap", [label])
-        ui.box([narrow]):
-          ui.text(lorem, [paragraph], [wrap true])
+    ui.box([stack], [gap 12]):
+      ui.box([group], [
+        gap 12,
+        align Align.start
+      ]):
+        ui.box([stack]):
+          ui.text("wrap", [label])
+          ui.box([narrow]):
+            ui.text(lorem, [paragraph], [wrap true])
 
-      ui.box([stack]):
-        ui.text("maxLines 2", [label])
-        ui.box([narrow]):
-          ui.text(lorem, [paragraph], [
-            wrap true,
-            maxLines 2
-          ])
+        ui.box([stack]):
+          ui.text("maxLines 2", [label])
+          ui.box([narrow]):
+            ui.text(lorem, [paragraph], [
+              wrap true,
+              maxLines 2
+            ])
 
-      ui.box([stack]):
-        ui.text("single line", [label])
-        ui.box([narrow]):
-          ui.text(lorem, [paragraph])
+      ui.box([group], [
+        gap 12,
+        align Align.start
+      ]):
+        ui.box([stack]):
+          ui.text("single line", [label])
+          ui.box([narrow]):
+            ui.text(lorem, [paragraph])
 
-      ui.box([stack]):
-        ui.text("long word", [label])
-        ui.box([narrow]):
-          ui.text("Supercalifragilisticexpialidocious_and_then_some_more", [paragraph], [wrap true])
+        ui.box([stack]):
+          ui.text("long word", [label])
+          ui.box([narrow]):
+            ui.text("Supercalifragilisticexpialidocious_and_then_some_more", [paragraph], [wrap true])
 
       ui.box([stack]):
         ui.text("shrinking row", [label])
@@ -1668,15 +1673,6 @@ proc textDemo(ui: var Ui) =
             wrap true,
             shrink 1
           ])
-
-
-proc typography(ui: var Ui) =
-  ui.box([stack], [
-    grow 1,
-    gap 16
-  ]):
-    ui.fonts()
-    ui.textDemo()
 
 
 proc sliceDemo(ui: var Ui) =
@@ -1739,35 +1735,49 @@ proc buttons(ui: var Ui; state: var State) =
       ui.text("resets: " & $state.resets, [caption])
 
 
-proc lineDemo(ui: var Ui; state: var State) =
-  ui.section("Lines"):
-    ui.box([canvas]):
-      let source = ui.box("Source", [node]): discard
-      let target = ui.box("Target", [node], [alignSelf Align.finish]): discard
+proc connect(ui: var Ui; source, target: Handle; class: Class): Handle {.discardable.} =
+  ui.line([
+    knot(right(source), after = right(source, vec2(60, 0))),
+    knot(left(target), before = left(target, vec2(-60, 0)))
+  ], [class])
 
-      ui.line([knot(right(source)), knot(left(target))], [dotted])
 
-      let link = ui.line([
-        knot(right(source), after = right(source, vec2(80, 0))),
-        knot(left(target), before = left(target, vec2(-80, 0)))
-      ], [wire])
+proc clickedWire(state: var State; wire: Handle; name: string) =
+  if wire.clicked:
+    inc state.wireClicks
+    state.lastWire = name
 
-      if link.clicked:
-        inc state.clicks
+
+proc nodeGraph(ui: var Ui; state: var State) =
+  ui.section("Node graph"):
+    ui.box([canvas], [
+      justify Justify.spaceBetween,
+      gap 0
+    ]):
+      var texture, noise, mix, blur, output: Handle
+
+      ui.box([stack], [gap 48]):
+        texture = ui.box("Texture", [node]): discard
+        noise = ui.box("Noise", [node]): discard
+
+      ui.box([stack], [gap 48]):
+        mix = ui.box("Mix", [node]): discard
+        blur = ui.box("Blur", [node]): discard
+
+      output = ui.box("Output", [node]): discard
+
+      state.clickedWire(ui.connect(texture, mix, wire), "Texture to Mix")
+      state.clickedWire(ui.connect(noise, mix, wire), "Noise to Mix")
+      state.clickedWire(ui.connect(mix, output, wire), "Mix to Output")
+      ui.connect(noise, blur, dashed)
+      ui.connect(blur, output, pill)
 
       ui.line([
-        knot(anchor(source, vec2(0.5, 0))),
-        knot(anchor(source, vec2(0.5, 0), vec2(0, -40))),
-        knot(anchor(target, vec2(0.5, 0), vec2(0, -40))),
-        knot(anchor(target, vec2(0.5, 0)))
-      ], [dashed])
+        knot(bottom(output), after = bottom(output, vec2(0, 120))),
+        knot(bottom(noise), before = bottom(noise, vec2(0, 120)))
+      ], [dotted])
 
-      ui.line([
-        knot(bottom(source), after = bottom(source, vec2(0, 120))),
-        knot(bottom(target), before = bottom(target, vec2(0, 60)))
-      ], [pill])
-
-    ui.text("wire clicked " & $state.clicks & " times", [label], [width 240])
+    ui.text("wires clicked " & $state.wireClicks & " times, last " & state.lastWire, [caption])
 
 
 proc fruitPicker(ui: var Ui; choice: var Choice) =
@@ -1807,27 +1817,33 @@ proc viewMenu(ui: var Ui; menus: var Menus) =
       discard
 
 
-proc examplesMenu(ui: var Ui; layout: var LayoutExample; widgets: var WidgetsExample) =
+proc examplesMenu(ui: var Ui; layout: var LayoutExample; widgets: var WidgetsExample; text: var TextExample;
+    textInput: var TextInputExample; interaction: var InteractionExample; overlays: var OverlaysExample;
+    lists: var ListsExample; lines: var LinesExample) =
   ui.menu("Examples"):
     ui.menuItem(layout.window.open, "Layout")
     ui.menuItem(widgets.window.open, "Widgets")
+    ui.menuItem(text.window.open, "Text")
+    ui.menuItem(textInput.window.open, "Text input")
+    ui.menuItem(interaction.window.open, "Interaction")
+    ui.menuItem(overlays.window.open, "Overlays")
+    ui.menuItem(lists.window.open, "Lists")
+    ui.menuItem(lines.window.open, "Lines")
 
 
-proc menuDemo(ui: var Ui; menus: var Menus; layout: var LayoutExample; widgets: var WidgetsExample) =
-  ui.box([group], [align Align.center]):
-    ui.menuBar(menus.state):
-      ui.fileMenu(menus)
-      ui.menu("Edit"):
-        if ui.menuItem("Undo", "Ctrl+Z").clicked:
-          menus.last = "Undo"
+proc menuDemo(ui: var Ui; menus: var Menus; layout: var LayoutExample; widgets: var WidgetsExample;
+    text: var TextExample; textInput: var TextInputExample; interaction: var InteractionExample;
+    overlays: var OverlaysExample; lists: var ListsExample; lines: var LinesExample) =
+  ui.menuBar(menus.state):
+    ui.fileMenu(menus)
+    ui.menu("Edit"):
+      if ui.menuItem("Undo", "Ctrl+Z").clicked:
+        menus.last = "Undo"
 
-        ui.menuItem("Redo", "Ctrl+Shift+Z", enabled = false)
+      ui.menuItem("Redo", "Ctrl+Shift+Z", enabled = false)
 
-      ui.viewMenu(menus)
-      ui.examplesMenu(layout, widgets)
-
-    let summary = "last: " & menus.last & ", grid " & $menus.grid & ", " & $menus.shading
-    ui.text(summary, [caption])
+    ui.viewMenu(menus)
+    ui.examplesMenu(layout, widgets, text, textInput, interaction, overlays, lists, lines)
 
 
 proc overlayDemo(ui: var Ui; state: var State) =
@@ -1844,17 +1860,18 @@ proc overlayDemo(ui: var Ui; state: var State) =
         ui.text("overlays draw above everything", [caption], [textColor white])
         ui.text("tooltips are overlays shown after a hover delay", [caption])
 
-    ui.box([group], [align Align.center]):
-      if ui.button("Clicked " & $state.clicks & " times", [primary]).clicked:
-        inc state.clicks
+    ui.box([stack]):
+      ui.box([group], [align Align.center]):
+        if ui.button("Clicked " & $state.clicks & " times", [primary]).clicked:
+          inc state.clicks
 
-      let volume = ui.button("Volume " & $int(state.volume * 100) & "%", [primary])
+        let volume = ui.button("Volume " & $int(state.volume * 100) & "%", [primary])
 
-      if volume.clicked:
-        state.volumeOpen = not state.volumeOpen
+        if volume.clicked:
+          state.volumeOpen = not state.volumeOpen
 
-      ui.popup(state.volumeOpen, below(volume, vec2(0, 4)), [volumePopup]):
-        ui.slider(state.volume, 0, 1, orientation = vertical, style = [height 120])
+        ui.popup(state.volumeOpen, below(volume, vec2(0, 4)), [volumePopup]):
+          ui.slider(state.volume, 0, 1, orientation = vertical, style = [height 120])
 
       ui.text("popups stay open until a press outside or Escape", [caption])
 
@@ -1867,46 +1884,62 @@ proc overlayDemo(ui: var Ui; state: var State) =
       ui.text("flips above near the window edge", [caption])
 
 
-proc lockLabel(state: State): string =
-  if state.locked:
-    return "Enable"
+proc renameModal(ui: var Ui; rename: var Rename) =
+  ui.section("Modal"):
+    ui.box([group], [
+      gap 12,
+      align Align.center
+    ]):
+      if ui.button("Rename", [primary]).clicked:
+        rename.title = rename.name
+        rename.dialog.open = true
+        rename.opening = true
 
-  "Disable"
+      ui.text("name: " & rename.name, [caption])
 
 
-proc disabledDemo(ui: var Ui; state: var State) =
+proc renameDialog(ui: var Ui; rename: var Rename) =
+  rename.dialog.size = vec2(400, 160)
+
+  ui.window(rename.dialog, "Rename", [
+    modal true,
+    overflow clip
+  ]):
+    if rename.opening:
+      ui.focusNext()
+      rename.opening = false
+
+    ui.textInput(rename.title, "Title")
+    ui.text("Tab stays inside the dialog, Escape closes it and focus goes back", [caption])
+
+    ui.box([], [
+      gap 8,
+      justify Justify.finish
+    ]):
+      if ui.button("Cancel", [secondary]).clicked:
+        rename.dialog.open = false
+
+      if ui.button("Rename", [primary]).clicked:
+        rename.name = rename.title
+        rename.dialog.open = false
+
+
+proc disabledWidgets(ui: var Ui; state: var State) =
   ui.section("Disabled"):
-    if ui.button(state.lockLabel, [primary]).clicked:
-      state.locked = not state.locked
+    ui.checkbox(state.locked, "Disable")
 
     ui.box([group], [
+      gap 12,
       align Align.center,
       disabled state.locked
     ]):
       if ui.button("Clicked " & $state.clicks & " times", [primary]).clicked:
         inc state.clicks
 
-      if ui.button("Reset", [danger], [disabled state.clicks == 0]).clicked:
-        state.clicks = 0
+      ui.checkbox(state.widgets.muted, "Muted")
 
       ui.keyed("locked"):
         ui.fruitPicker(state.lockedChoice)
-
-    ui.box([canvas], [
-      height 160,
-      padding 16,
-      disabled state.locked
-    ]):
-      let source = ui.box("Source", [node]): discard
-      let target = ui.box("Target", [node]): discard
-
-      let link = ui.line([
-        knot(right(source), after = right(source, vec2(60, 0))),
-        knot(left(target), before = left(target, vec2(-60, 0)))
-      ], [wire])
-
-      if link.clicked:
-        inc state.clicks
 
 
 proc specimen(ui: var Ui; name, text: string; style: openArray[Property] = []) =
@@ -1971,26 +2004,6 @@ proc mixedText(ui: var Ui) =
           maxLines 3,
           language "zh"
         ])
-
-
-proc unicodeDemo(ui: var Ui) =
-  ui.box([], [
-    gap 16,
-    align Align.start
-  ]):
-    ui.box([stack], [
-      gap 16,
-      grow 1
-    ]):
-      ui.scripts()
-      ui.hanForms()
-
-    ui.box([stack], [
-      gap 16,
-      grow 1
-    ]):
-      ui.emoji()
-      ui.mixedText()
 
 
 proc buttonsWhere(handle: Handle; check: proc (handle: Handle; button: MouseButton): bool {.nimcall.}): string =
@@ -2102,27 +2115,6 @@ proc contextMenuDemo(ui: var Ui; interaction: var Interaction) =
 
       ui.menuItem(interaction.pinned, "Pinned")
       ui.menuItem("Delete", enabled = false)
-
-
-proc interactionDemo(ui: var Ui; state: var State) =
-  ui.box([], [
-    gap 16,
-    align Align.start
-  ]):
-    ui.box([stack], [
-      gap 16,
-      grow 1
-    ]):
-      ui.mouseButtonsDemo(state.interaction)
-      ui.clickThroughDemo(state.interaction)
-
-    ui.box([stack], [
-      gap 16,
-      grow 1
-    ]):
-      ui.dropDemo(state.interaction)
-      ui.scrollDemo(state.interaction)
-      ui.contextMenuDemo(state.interaction)
 
 
 proc playLabel(widgets: Widgets): string =
@@ -2333,65 +2325,6 @@ proc toggles(ui: var Ui; widgets: var Widgets) =
       ui.qualityRadios(widgets)
 
 
-proc listRows(ui: var Ui; count: int) =
-  for index in 1 .. count:
-    ui.text("row " & $index & " of " & $count, [caption])
-
-
-proc wideRows(ui: var Ui) =
-  for index in 1 .. 12:
-    ui.text("a long line that is wider than the box, number " & $index, [caption])
-
-
-proc scrollList(ui: var Ui; widgets: var Widgets) =
-  ui.box([stack], [gap 8]):
-    ui.scrollBox(widgets.listOffset):
-      ui.listRows(20)
-
-    if ui.button("Back to top", [option]).clicked:
-      widgets.listOffset = vec2(0, 0)
-
-    ui.text("scroll, offset " & $int(widgets.listOffset.y), [caption])
-
-
-proc scrollModes(ui: var Ui; widgets: var Widgets) =
-  ui.box([stack], [gap 8]):
-    ui.scrollBox(widgets.modeOffsets[0], [], [overflow scrollAlways]):
-      ui.listRows(3)
-
-    ui.text("scrollAlways, content fits", [caption])
-
-  ui.box([stack], [gap 8]):
-    ui.scrollBox(widgets.modeOffsets[1], [], [overflow scrollHidden]):
-      ui.wideRows()
-
-    ui.text("scrollHidden, wheel only", [caption])
-
-  ui.box([stack], [gap 8]):
-    ui.scrollBox(widgets.modeOffsets[2]):
-      ui.wideRows()
-
-    ui.text("scroll, both axes", [caption])
-
-
-proc standaloneScrollbar(ui: var Ui; widgets: var Widgets) =
-  ui.box([stack], [gap 8]):
-    ui.scrollbar(widgets.standalone, 1000, 250, orientation = horizontal, style = [width 220])
-    ui.text("scrollbar(offset, 1000, 250): " & $int(widgets.standalone), [caption])
-
-
-proc scrolling(ui: var Ui; widgets: var Widgets) =
-  ui.section("Scroll boxes"):
-    ui.box([group], [
-      gap 24,
-      align Align.start
-    ]):
-      ui.scrollList(widgets)
-      ui.scrollModes(widgets)
-
-    ui.standaloneScrollbar(widgets)
-
-
 proc colors(ui: var Ui; widgets: var Widgets) =
   ui.section("Color picker"):
     ui.box([group], [
@@ -2478,7 +2411,7 @@ proc commandInput(ui: var Ui; inputs: var TextInputs) =
 
 
 proc longInputs(ui: var Ui; inputs: var TextInputs) =
-  ui.section("Scrolling and Unicode"):
+  ui.section("Scrolling and Unicode", fitOverflow):
     ui.textInput(inputs.sentence)
     ui.textInput(inputs.scripts)
     ui.text(
@@ -2493,7 +2426,7 @@ proc longInputs(ui: var Ui; inputs: var TextInputs) =
 
 
 proc textAreas(ui: var Ui; inputs: var TextInputs) =
-  ui.section("Text area"):
+  ui.section("Text area", fitOverflow):
     ui.textArea(inputs.notes, inputs.notesOffset, "Notes")
     ui.text(
       "wraps lines; enter starts a new line, up, down, page up and page down move between lines",
@@ -2507,7 +2440,7 @@ proc textAreas(ui: var Ui; inputs: var TextInputs) =
 
 
 proc codeEditor(ui: var Ui; inputs: var TextInputs) =
-  ui.section("Monospaced"):
+  ui.section("Monospaced", fitOverflow):
     ui.textArea(inputs.code, inputs.codeOffset, style = [
       font mono,
       wrap false,
@@ -2517,7 +2450,7 @@ proc codeEditor(ui: var Ui; inputs: var TextInputs) =
 
 
 proc selectableTexts(ui: var Ui) =
-  ui.section("Selectable text"):
+  ui.section("Selectable text", fitOverflow):
     ui.text("Status: connected", [selectable true])
     ui.text("Session id: 7f3a-91c2-e0b4", [selectable true])
     ui.text(
@@ -2531,37 +2464,13 @@ proc selectableTexts(ui: var Ui) =
 
 
 proc lockedInput(ui: var Ui; inputs: var TextInputs) =
-  ui.section("Disabled"):
+  ui.section("Disabled", fitOverflow):
     ui.checkbox(inputs.locked, "Lock")
     ui.textInput(inputs.city, "City", style = [disabled inputs.locked])
     ui.textArea(inputs.notes, inputs.lockedOffset, "Notes", style = [
       disabled inputs.locked,
       height 60
     ])
-
-
-proc textInputDemo(ui: var Ui; inputs: var TextInputs) =
-  ui.box([], [
-    gap 16,
-    align Align.start
-  ]):
-    ui.box([stack], [
-      gap 16,
-      width 320
-    ]):
-      ui.basicInputs(inputs)
-      ui.commandInput(inputs)
-
-    ui.box([stack], [
-      gap 16,
-      grow 1,
-      shrink 1
-    ]):
-      ui.longInputs(inputs)
-      ui.textAreas(inputs)
-      ui.codeEditor(inputs)
-      ui.selectableTexts()
-      ui.lockedInput(inputs)
 
 
 proc initialTextInputs(): TextInputs =
@@ -2633,144 +2542,16 @@ when isMainModule:
     echo name.alignLeft(12), count
 """,
     log: "[12:00:01] compiling example.nim with the opengl and nglfw features enabled\n[12:00:04] linking\n[12:00:05]" &
-      " done, run ./example to open the showcase window, then pick the Text input tab to try the text area and its" &
+      " done, run ./example to open the showcase window, then open Examples, Text input to try the text area and its" &
       " keyboard shortcuts"
   )
-
-
-proc initialWindows(): Windows =
-  Windows(
-    inspector: WindowState(position: vec2(90, 330), size: vec2(260, 220)),
-    log: WindowState(position: vec2(800, 290), size: vec2(300, 260)),
-    confirm: WindowState(open: false),
-    zoom: 1
-  )
-
-
-proc windowToggles(ui: var Ui; windows: var Windows) =
-  ui.box([group], [
-    gap 16,
-    align Align.center
-  ]):
-    ui.checkbox(windows.inspector.open, "Inspector")
-    ui.checkbox(windows.log.open, "Log")
-    ui.checkbox(windows.notes.open, "Notes")
-
-    if ui.button("Reset layout", [primary]).clicked:
-      windows.confirm.open = true
-
-
-proc confirmModal(ui: var Ui; windows: var Windows) =
-  ui.window(windows.confirm, "Reset layout?", [modal true]):
-    ui.text("Every window goes back to where it started.", [caption])
-    ui.fruitPicker(windows.confirmChoice)
-
-    ui.box([], [
-      gap 8,
-      justify Justify.finish
-    ]):
-      if ui.button("Cancel", [secondary]).clicked:
-        windows.confirm.open = false
-
-      if ui.button("Reset", [danger]).clicked:
-        windows = initialWindows()
-
-
-proc inspectorWindow(ui: var Ui; windows: var Windows) =
-  ui.window(windows.inspector, "Inspector"):
-    ui.text("zoom " & formatFloat(windows.zoom, ffDecimal, 2), [label])
-    ui.slider(windows.zoom, 0.5, 4)
-    ui.checkbox(windows.snap, "Snap to grid")
-
-    ui.keyed("fruit"):
-      ui.fruitPicker(windows.choice)
-
-
-proc logWindow(ui: var Ui; windows: var Windows) =
-  ui.window(windows.log, "Log", [minWidth 220]):
-    for index in 0 ..< 40:
-      ui.keyed(index):
-        ui.text("frame " & $index & " rendered", [caption])
-
-
-proc notesWindow(ui: var Ui; windows: var Windows) =
-  ui.window(windows.notes, "Notes", [
-    width 240,
-    overflow clip,
-    resizable false
-  ]):
-    let message = "Sized from its content and centered on the first frame. It doesn't scroll or resize."
-    ui.text(message, [caption], [wrap true])
-
-
-proc windowsDemo(ui: var Ui; windows: var Windows) =
-  ui.section("Windows"):
-    ui.windowToggles(windows)
-    ui.text("drag titles to move, edges to resize, press a window to bring it to front", [caption])
-
-  ui.inspectorWindow(windows)
-  ui.logWindow(windows)
-  ui.notesWindow(windows)
-  ui.confirmModal(windows)
 
 
 const layoutPath = "layout.json"
 
 
 proc initialDocking(): Docking =
-  Docking(
-    layout: dockLayout(dockSplit(horizontal, 0.7,
-      dockSplit(vertical, 0.65, dockCentral("Scene"), dockTabs("Console")),
-      dockTabs("Outliner", "Inspector")
-    )),
-    exposure: 1
-  )
-
-
-proc dockingToggles(ui: var Ui; docking: var Docking) =
-  ui.box([group], [
-    gap 16,
-    align Align.center
-  ]):
-    ui.checkbox(docking.scene.open, "Scene")
-    ui.checkbox(docking.console.open, "Console")
-    ui.checkbox(docking.outliner.open, "Outliner")
-    ui.checkbox(docking.inspector.open, "Inspector")
-
-    if ui.button("Reset layout", [primary]).clicked:
-      docking = initialDocking()
-
-
-proc dockedWindows(ui: var Ui; docking: var Docking) =
-  ui.window(docking.scene, "Scene"):
-    ui.text("exposure " & formatFloat(docking.exposure, ffDecimal, 2), [label])
-    ui.slider(docking.exposure, 0, 4)
-    ui.checkbox(docking.wireframe, "Wireframe")
-
-  ui.window(docking.console, "Console"):
-    for index in 0 ..< 30:
-      ui.keyed(index):
-        ui.text("line " & $index & " compiled", [caption])
-
-  ui.window(docking.outliner, "Outliner"):
-    for name in ["Camera", "Light", "Terrain", "Player", "Water"]:
-      ui.keyed(name):
-        ui.text(name, [label])
-
-  ui.window(docking.inspector, "Inspector"):
-    ui.text("drag this tab out to float it", [caption])
-
-
-proc dockingDemo(ui: var Ui; docking: var Docking) =
-  ui.box([card], [alignSelf Align.stretch]):
-    ui.text("Docking", [cardTitle])
-    ui.dockingToggles(docking)
-    let message = "drag a tab onto a half, an edge or a tab bar to move it, shift-drag a tab to float it, shift-drag" &
-      " a title to dock it"
-    ui.text(message, [caption])
-
-    ui.dockSpace(docking.layout):
-      ui.dockedWindows(docking)
+  Docking(layout: dockLayout(dockCentral()))
 
 
 const tickerMessage = "Every frame this paragraph changes, so its shape misses the cache and is shaped again. "
@@ -2778,33 +2559,46 @@ const tickerMessage = "Every frame this paragraph changes, so its shape misses t
 
 proc counters(ui: var Ui; frame: int) =
   ui.section("Counters"):
-    ui.box([group], [
-      gap 12
-    ]):
-      for index in 1 .. 8:
-        ui.keyed(index):
-          ui.text($(frame * index mod 100000), [label], [
-            width 64
-          ])
+    ui.box([stack], [gap 12]):
+      for line in 0 .. 1:
+        ui.keyed(line):
+          ui.box([group], [
+            gap 12
+          ]):
+            for index in line * 4 + 1 .. line * 4 + 4:
+              ui.keyed(index):
+                ui.text($(frame * index mod 100000), [label], [
+                  width 64
+                ])
 
 
 proc ticker(ui: var Ui; frame: int) =
   let start = frame mod tickerMessage.len
   let message = tickerMessage[start .. ^1] & tickerMessage[0 ..< start] & tickerMessage
 
-  ui.section("Ticker"):
-    ui.text(message, [paragraph], [
-      wrap true
-    ])
+  ui.section("Ticker", [overflow clip]):
+    ui.box([], [
+      width boxesWidth,
+      height 48,
+      overflow clip
+    ]):
+      ui.text(message, [paragraph], [
+        wrap true
+      ])
 
 
 proc animatedSize(ui: var Ui; frame: int) =
   let size = 12 + float32(frame mod 40) / 2
 
-  ui.section("Animated size"):
-    ui.text("size " & formatFloat(size, ffDecimal, 1), [], [
-      fontSize size
-    ])
+  ui.section("Animated size", [overflow clip]):
+    ui.box([], [
+      width 140,
+      height 40,
+      overflow clip
+    ]):
+      ui.text("size " & formatFloat(size, ffDecimal, 1), [], [
+        fontSize size
+      ])
 
 
 proc mixedScripts(ui: var Ui; frame: int) =
@@ -2833,103 +2627,6 @@ proc frameRate(ui: var Ui; frameTime: float) =
       font mono,
       fontSize 24
     ])
-
-
-proc dynamicTextDemo(ui: var Ui; state: var DynamicText) =
-  state.tick()
-
-  ui.box([stack], [
-    grow 1,
-    gap 16
-  ]):
-    ui.frameRate(state.frameTime)
-    ui.counters(state.frame)
-    ui.ticker(state.frame)
-    ui.animatedSize(state.frame)
-    ui.mixedScripts(state.frame)
-
-
-proc planRadios(ui: var Ui; focus: var Focus) =
-  ui.radioGroup("plan"):
-    ui.box([group], [
-      gap 16
-    ]):
-      for plan in Plan:
-        ui.keyed(plan):
-          ui.radio(focus.plan, plan, $plan)
-
-
-proc focusButtons(ui: var Ui; focus: var Focus; name: Handle) =
-  ui.box([group], [
-    gap 8
-  ]):
-    if ui.button("Focus name", [secondary]).clicked:
-      ui.focus(name)
-
-    if ui.button("Rename", [primary]).clicked:
-      focus.dialog.open = true
-      focus.opening = true
-
-    if ui.button("Press me").clicked:
-      inc focus.presses
-
-
-proc tabOrder(ui: var Ui; focus: var Focus) =
-  ui.section("Tab order"):
-    let name = ui.textInput(focus.name, "Name")
-    ui.textInput(focus.email, "Email")
-    ui.checkbox(focus.subscribe, "Subscribe")
-    ui.planRadios(focus)
-    ui.dropdown(focus.plan, focus.planList)
-    ui.slider(focus.volume, 0, 1, 0.05)
-    ui.focusButtons(focus, name)
-    ui.text("pressed " & $focus.presses & ", name focused " & $name.focused, [caption])
-    ui.text("Tab and Shift+Tab move, Enter or Space press, arrows move inside radios, tabs and lists", [caption])
-
-
-proc toolbar(ui: var Ui; focus: var Focus) =
-  ui.section("Focus group"):
-    ui.focusGroup("toolbar", {horizontal}, false):
-      ui.box([group], [
-        gap 8
-      ]):
-        for alignment in Alignment:
-          ui.keyed(alignment):
-            if ui.button($alignment, [secondary]).clicked:
-              focus.alignment = alignment
-
-    ui.text("one Tab stop, left and right arrows move, aligned " & $focus.alignment, [caption])
-
-
-proc renameDialog(ui: var Ui; focus: var Focus) =
-  ui.window(focus.dialog, "Rename", [modal true]):
-    if focus.opening:
-      ui.focusNext()
-      focus.opening = false
-
-    ui.textInput(focus.title, "Title")
-    ui.text("Tab stays inside the dialog, Escape closes it and focus goes back", [caption])
-
-    ui.box([], [
-      gap 8,
-      justify Justify.finish
-    ]):
-      if ui.button("Cancel", [secondary]).clicked:
-        focus.dialog.open = false
-
-      if ui.button("Rename", [primary]).clicked:
-        focus.name = focus.title
-        focus.dialog.open = false
-
-
-proc focusDemo(ui: var Ui; focus: var Focus) =
-  ui.box([stack], [
-    gap 16
-  ]):
-    ui.tabOrder(focus)
-    ui.toolbar(focus)
-
-  ui.renameDialog(focus)
 
 
 const
@@ -3005,7 +2702,7 @@ proc linkWidgets(ui: var Ui; links: var Links) =
 
 
 proc linkedInputs(ui: var Ui; links: var Links) =
-  ui.section("Links in inputs"):
+  ui.section("Links in inputs", fitOverflow):
     links.follow(ui.textInput(links.website, "Website", style = [autoLink true]).clickedLink)
     let area = ui.textArea(links.message, links.messageOffset, "Message", style = [
       autoLink true,
@@ -3013,16 +2710,6 @@ proc linkedInputs(ui: var Ui; links: var Links) =
     ])
     links.follow(area.clickedLink)
     ui.text(shortcutName & "+click opens a link, a plain click places the caret", [caption])
-
-
-proc linksDemo(ui: var Ui; links: var Links) =
-  ui.box([stack], [
-    gap 16,
-    width 560
-  ]):
-    ui.linkedText(links)
-    ui.linkWidgets(links)
-    ui.linkedInputs(links)
 
 
 const
@@ -3046,6 +2733,12 @@ proc sceneRow(ui: var Ui; selections: var Selections; index: int) =
     selections.opened = name
 
 
+let listCaption = [
+  width 320,
+  wrap true
+]
+
+
 proc outliner(ui: var Ui; selections: var Selections) =
   ui.section("Outliner"):
     ui.checkbox(selections.nodes.multiple, "Multiple selection")
@@ -3054,14 +2747,11 @@ proc outliner(ui: var Ui; selections: var Selections) =
       for index in 0 ..< sceneNodes.len:
         ui.sceneRow(selections, index)
 
-    ui.text("selected: " & selections.nodes.selection.join(", "), [caption], [
-      width 320,
-      wrap true
-    ])
-    ui.text("opened: " & selections.opened, [caption])
-    ui.text(shortcutName & "+click toggles, Shift+click adds a range, drag selects rows", [caption])
+    ui.text("selected: " & selections.nodes.selection.join(", "), [caption], listCaption)
+    ui.text("opened: " & selections.opened, [caption], listCaption)
+    ui.text(shortcutName & "+click toggles, Shift+click adds a range, drag selects rows", [caption], listCaption)
     ui.text("arrows move, Shift+arrows extend, " & shortcutName & "+A selects all, Enter or double click opens",
-      [caption])
+      [caption], listCaption)
 
 
 proc playlist(ui: var Ui; selections: var Selections) =
@@ -3075,38 +2765,7 @@ proc playlist(ui: var Ui; selections: var Selections) =
       selections.playing = -1
 
     let playing = if selections.playing >= 0: tracks[selections.playing] else: "nothing"
-    ui.text("single selection, double click plays: " & playing, [caption])
-
-
-proc selectionDemo(ui: var Ui; selections: var Selections) =
-  ui.box([], [
-    gap 16
-  ]):
-    ui.outliner(selections)
-    ui.playlist(selections)
-
-
-proc tabContent(ui: var Ui; demo: Tab; state: var State) =
-  case demo
-  of textTab: ui.typography()
-  of linesTab: ui.lineDemo(state)
-  of overlaysTab: ui.overlayDemo(state)
-  of disabledTab: ui.disabledDemo(state)
-  of unicodeTab: ui.unicodeDemo()
-  of interactionTab: ui.interactionDemo(state)
-  of textInputTab: ui.textInputDemo(state.textInputs)
-  of scrollingTab: ui.scrolling(state.widgets)
-  of windowsTab: ui.windowsDemo(state.windows)
-  of dockingTab: ui.dockingDemo(state.docking)
-  of dynamicTextTab: ui.dynamicTextDemo(state.dynamicText)
-  of focusTab: ui.focusDemo(state.focus)
-  of linksTab: ui.linksDemo(state.links)
-  of selectionTab: ui.selectionDemo(state.selections)
-
-
-proc contentStyle(demo: Tab): seq[Property] =
-  if demo == dockingTab:
-    return @[grow 1]
+    ui.text("single selection, double click plays: " & playing, [caption], listCaption)
 
 
 proc initialLayoutExample(): LayoutExample =
@@ -3153,7 +2812,8 @@ proc initialWidgetsExample(): WidgetsExample =
     togglesOpen: true,
     colorsOpen: true,
     headersOpen: true,
-    imagesOpen: true
+    imagesOpen: true,
+    disabledOpen: true
   )
 
 
@@ -3188,23 +2848,218 @@ proc widgetsWindow(ui: var Ui; state: var State) =
         ui.images(state.widgets)
         ui.liveTexture()
 
+    ui.collapsingHeader(state.widgetsExample.disabledOpen, "Disabled", [foldout]):
+      ui.disabledWidgets(state)
+
+
+proc initialTextExample(): TextExample =
+  TextExample(
+    window: WindowState(
+      open: false,
+      position: vec2(120, 180),
+      size: vec2(720, 560)
+    ),
+    fontsOpen: true,
+    unicodeOpen: true,
+    dynamicOpen: true,
+    linksOpen: true
+  )
+
+
+proc textWindow(ui: var Ui; state: var State) =
+  ui.window(state.textExample.window, "Text", [
+    horizontalOverflow fit,
+    verticalOverflow scroll
+  ]):
+    ui.collapsingHeader(state.textExample.fontsOpen, "Fonts and text", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.fonts()
+        ui.textDemo()
+
+    ui.collapsingHeader(state.textExample.unicodeOpen, "Unicode", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.scripts()
+        ui.hanForms()
+        ui.emoji()
+        ui.mixedText()
+
+    ui.collapsingHeader(state.textExample.dynamicOpen, "Dynamic text", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.frameRate(state.dynamicText.frameTime)
+        ui.counters(state.dynamicText.frame)
+        ui.ticker(state.dynamicText.frame)
+        ui.animatedSize(state.dynamicText.frame)
+        ui.mixedScripts(state.dynamicText.frame)
+
+    ui.collapsingHeader(state.textExample.linksOpen, "Links", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.linkedText(state.links)
+        ui.linkWidgets(state.links)
+
+
+proc initialTextInputExample(): TextInputExample =
+  TextInputExample(
+    window: WindowState(
+      open: false,
+      position: vec2(150, 210),
+      size: vec2(720, 560)
+    ),
+    inputsOpen: true,
+    areasOpen: true,
+    selectableOpen: true,
+    linksOpen: true
+  )
+
+
+proc textInputWindow(ui: var Ui; state: var State) =
+  ui.window(state.textInputExample.window, "Text input", [
+    horizontalOverflow fit,
+    verticalOverflow scroll
+  ]):
+    ui.collapsingHeader(state.textInputExample.inputsOpen, "Text inputs", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.basicInputs(state.textInputs)
+        ui.commandInput(state.textInputs)
+        ui.longInputs(state.textInputs)
+
+    ui.collapsingHeader(state.textInputExample.areasOpen, "Text areas", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.textAreas(state.textInputs)
+        ui.codeEditor(state.textInputs)
+
+    ui.collapsingHeader(state.textInputExample.selectableOpen, "Selectable and disabled", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.selectableTexts()
+        ui.lockedInput(state.textInputs)
+
+    ui.collapsingHeader(state.textInputExample.linksOpen, "Links in inputs", [foldout]):
+      ui.linkedInputs(state.links)
+
+
+proc initialInteractionExample(): InteractionExample =
+  InteractionExample(
+    window: WindowState(
+      open: false,
+      position: vec2(180, 240),
+      size: vec2(720, 560)
+    ),
+    mouseOpen: true,
+    dragOpen: true,
+    menuOpen: true
+  )
+
+
+proc interactionWindow(ui: var Ui; state: var State) =
+  ui.window(state.interactionExample.window, "Interaction", [
+    horizontalOverflow fit,
+    verticalOverflow scroll
+  ]):
+    ui.collapsingHeader(state.interactionExample.mouseOpen, "Mouse buttons and click-through", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.mouseButtonsDemo(state.interaction)
+        ui.clickThroughDemo(state.interaction)
+
+    ui.collapsingHeader(state.interactionExample.dragOpen, "Drag and drop, and scroll", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.dropDemo(state.interaction)
+        ui.scrollDemo(state.interaction)
+
+    ui.collapsingHeader(state.interactionExample.menuOpen, "Context menu", [foldout]):
+      ui.contextMenuDemo(state.interaction)
+
+
+proc initialOverlaysExample(): OverlaysExample =
+  OverlaysExample(
+    window: WindowState(
+      open: false,
+      position: vec2(210, 270),
+      size: vec2(720, 560)
+    ),
+    overlaysOpen: true,
+    modalOpen: true
+  )
+
+
+proc overlaysWindow(ui: var Ui; state: var State) =
+  ui.window(state.overlaysExample.window, "Overlays", [
+    horizontalOverflow fit,
+    verticalOverflow scroll
+  ]):
+    ui.collapsingHeader(state.overlaysExample.overlaysOpen, "Dropdowns, tooltips and popups", [foldout]):
+      ui.overlayDemo(state)
+
+    ui.collapsingHeader(state.overlaysExample.modalOpen, "Modal", [foldout]):
+      ui.renameModal(state.rename)
+
+
+proc initialListsExample(): ListsExample =
+  ListsExample(
+    window: WindowState(
+      open: false,
+      position: vec2(240, 300),
+      size: vec2(720, 560)
+    ),
+    outlinerOpen: true,
+    playlistOpen: true
+  )
+
+
+proc listsWindow(ui: var Ui; state: var State) =
+  ui.window(state.listsExample.window, "Lists", [
+    horizontalOverflow fit,
+    verticalOverflow scroll
+  ]):
+    ui.collapsingHeader(state.listsExample.outlinerOpen, "Outliner", [foldout]):
+      ui.outliner(state.selections)
+
+    ui.collapsingHeader(state.listsExample.playlistOpen, "Playlist", [foldout]):
+      ui.playlist(state.selections)
+
+
+proc initialLinesExample(): LinesExample =
+  LinesExample(
+    window: WindowState(
+      open: false,
+      position: vec2(270, 330),
+      size: vec2(720, 560)
+    ),
+    graphOpen: true
+  )
+
+
+proc linesWindow(ui: var Ui; state: var State) =
+  ui.window(state.linesExample.window, "Lines", [
+    horizontalOverflow fit,
+    verticalOverflow scroll
+  ]):
+    ui.collapsingHeader(state.linesExample.graphOpen, "Node graph", [foldout]):
+      ui.nodeGraph(state)
+
 
 proc showcase(ui: var Ui; state: var State) =
+  state.dynamicText.tick()
+  sectionCounts.clear()
+
   ui.box([app]):
-    ui.menuDemo(state.menus, state.layout, state.widgetsExample)
+    ui.menuDemo(state.menus, state.layout, state.widgetsExample, state.textExample, state.textInputExample,
+      state.interactionExample, state.overlaysExample, state.listsExample, state.linesExample)
 
     ui.box([page]):
       ui.box([group, header]):
-        ui.text("Impressive", [title])
-        ui.text("everything here is a box, styled by rules", [subtitle])
+        ui.text("👑 Impressive", [title])
+        ui.text("Renderer and window agnostic styled UI library for Nim.", [subtitle])
 
-      ui.tabs(state.tabs, [], [reorderable true]):
-        for demo in Tab:
-          ui.tab($demo, [group], demo.contentStyle):
-            ui.tabContent(demo, state)
+      ui.dockSpace(state.docking.layout, [grow 1]):
+        ui.layoutWindow(state)
+        ui.widgetsWindow(state)
+        ui.textWindow(state)
+        ui.textInputWindow(state)
+        ui.interactionWindow(state)
+        ui.overlaysWindow(state)
+        ui.listsWindow(state)
+        ui.linesWindow(state)
 
-    ui.layoutWindow(state)
-    ui.widgetsWindow(state)
+    ui.renameDialog(state.rename)
 
 if not init():
   quit "Failed to initialize GLFW"
@@ -3277,11 +3132,16 @@ var state = State(
     tint: color(1, 0.5, 0.2, 0.8)
   ),
   textInputs: initialTextInputs(),
-  windows: initialWindows(),
   docking: initialDocking(),
-  focus: Focus(volume: 0.5, dialog: WindowState(open: false)),
   layout: initialLayoutExample(),
   widgetsExample: initialWidgetsExample(),
+  textExample: initialTextExample(),
+  textInputExample: initialTextInputExample(),
+  interactionExample: initialInteractionExample(),
+  overlaysExample: initialOverlaysExample(),
+  listsExample: initialListsExample(),
+  linesExample: initialLinesExample(),
+  rename: Rename(name: "Untitled", dialog: WindowState(open: false)),
   selections: Selections(
     nodes: Selection[string](multiple: true),
     locked: newSeq[bool](sceneNodes.len),
