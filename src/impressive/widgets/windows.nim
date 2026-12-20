@@ -320,10 +320,11 @@ proc pin(ui: var Ui; frame: Handle; state: WindowState; style: ComputedStyle) =
 
 
 proc openWindowBody(ui: var Ui; frame: var WindowFrame; state: var WindowState) =
-  frame.scrolls = ui.nodes[frame.window.node].style.scrolls
+  let style = ui.nodes[frame.window.node].style
+  frame.scrolls = style.scrollsAny
 
   if frame.scrolls:
-    frame.scrollBody = ui.openScrollBox(hash("body"), state.scroll, [windowBodyClass], [], automatic, automatic)
+    frame.scrollBody = ui.openScrollBox(hash("body"), state.scroll, [windowBodyClass], style.overflowStyle)
     return
 
   frame.plainBody = ui.boxAt(hash("body"), "", [windowBodyClass], [])

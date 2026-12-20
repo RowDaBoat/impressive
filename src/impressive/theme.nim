@@ -218,6 +218,9 @@ let builtinRules = @[
   rule(widgetRestClass, [
     clickThrough true
   ]),
+  rule(widgetTrackClass, [
+    clickThrough true
+  ]),
   rule(progressClass, [
     align Align.stretch
   ]),
@@ -258,6 +261,7 @@ let builtinRules = @[
     clickThrough true
   ]),
   rule(scrollBoxClass, [
+    overflow scroll,
     direction Direction.column,
     align Align.stretch
   ]),
@@ -269,7 +273,7 @@ let builtinRules = @[
   ]),
   rule(widgetBodyClass > widgetViewportClass, [
     direction Direction.column,
-    overflow Overflow.hidden,
+    overflow clip,
     grow 1,
     shrink 1
   ]),
@@ -286,7 +290,7 @@ let builtinRules = @[
   rule(windowClass, [
     direction Direction.column,
     align Align.stretch,
-    overflow Overflow.hidden,
+    overflow scroll,
     minWidth 120,
     minHeight 64
   ]),
@@ -320,6 +324,7 @@ let builtinRules = @[
     shrink 1
   ]),
   rule(tabsClass, [
+    overflow scroll,
     direction Direction.column,
     align Align.stretch
   ]),
@@ -329,7 +334,7 @@ let builtinRules = @[
   rule(tabsClass > tabStripClass, [
     direction Direction.row,
     align Align.stretch,
-    overflow Overflow.hidden
+    overflow clip
   ]),
   rule((tabsClass and widgetVerticalClass) > tabStripClass, [
     direction Direction.column
@@ -400,7 +405,7 @@ let builtinRules = @[
   ]),
   rule(textInputClass, [
     align Align.center,
-    overflow Overflow.hidden
+    overflow clip
   ]),
   rule(textAreaClass, [
     wrap true

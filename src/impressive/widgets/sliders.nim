@@ -12,21 +12,51 @@ import common {.all.}
 
 privateAccess(Ui)
 privateAccess(Handle)
+privateAccess(Bounds)
 
 
-proc sliderParts(ui: var Ui; amount: float32; orientation: Orientation) =
-  let fill = [mainSize(orientation, 0), grow(amount)]
-  let rest = [mainSize(orientation, 0), grow(1 - amount)]
+proc knobHalf(ui: Ui; id: Id; orientation: Orientation): float32 =
+  let knob = ui.previousBounds.getOrDefault(hash((id, hash("knob"))))
+  let axis = if orientation == horizontal: 0 else: 1
+  knob.size[axis] / 2
+
+
+proc trackParts(ui: var Ui; amount, half: float32; orientation: Orientation) =
+  let fill = [mainSize(orientation, half), grow(amount)]
+  let rest = [mainSize(orientation, half), grow(1 - amount)]
 
   if orientation == horizontal:
     ui.part("fill", widgetFillClass, fill)
-    ui.part("knob", widgetKnobClass, [])
-    ui.part("rest", widgetRestClass, rest)
+    ui.space("rest", rest)
     return
 
-  ui.part("rest", widgetRestClass, rest)
-  ui.part("knob", widgetKnobClass, [])
+  ui.space("rest", rest)
   ui.part("fill", widgetFillClass, fill)
+
+
+proc sliderTrack(ui: var Ui; amount, half: float32; orientation: Orientation) =
+  let direction = orientedDirection(orientation)
+  let holder = ui.boxAt(hash("holder"), "", [], [overlap true, align Align.center, direction, clickThrough true])
+  let track = ui.boxAt(hash("track"), "", [widgetTrackClass], [mainSize(orientation, 0), grow 1, direction])
+  ui.trackParts(amount, half, orientation)
+  ui.closeBox(track)
+  ui.closeBox(holder)
+
+
+proc sliderParts(ui: var Ui; id: Id; amount: float32; orientation: Orientation) =
+  let lead = [mainSize(orientation, 0), grow(amount)]
+  let trail = [mainSize(orientation, 0), grow(1 - amount)]
+  ui.sliderTrack(amount, ui.knobHalf(id, orientation), orientation)
+
+  if orientation == horizontal:
+    ui.space("lead", lead)
+    ui.part("knob", widgetKnobClass, [])
+    ui.space("trail", trail)
+    return
+
+  ui.space("trail", trail)
+  ui.part("knob", widgetKnobClass, [])
+  ui.space("lead", lead)
 
 
 proc steppedValue(key: Key; value, min, max, step: float32): float32 =
@@ -88,7 +118,7 @@ proc sliderAt*(
     value = dragged
 
   ui.stepSlider(result, value, min, max, step)
-  ui.sliderParts(fraction(value, min, max), orientation)
+  ui.sliderParts(result.id, fraction(value, min, max), orientation)
   ui.closeBox(result)
 
 

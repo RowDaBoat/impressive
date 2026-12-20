@@ -23,18 +23,38 @@ const
   revealMargin = 4'f32
 
 
-proc visible(visibility: ScrollbarVisibility; overflowing: bool): bool =
-  case visibility
-  of automatic: overflowing
-  of always: true
-  of never: false
+proc visible(overflow: Overflow; overflowing: bool): bool =
+  case overflow
+  of scroll: overflowing
+  of scrollAlways: true
+  else: false
+
+
+proc scrolled(offset: Vec2; style: ComputedStyle): Vec2 =
+  let horizontal = if style.horizontalOverflow.scrolls: offset.x else: 0
+  let vertical = if style.verticalOverflow.scrolls: offset.y else: 0
+  vec2(horizontal, vertical)
+
+
+proc overflowStyle(style: ComputedStyle): seq[Property] =
+  @[
+    horizontalOverflow(style.horizontalOverflow),
+    verticalOverflow(style.verticalOverflow)
+  ]
+
+
+proc scrollsAny(style: ComputedStyle): bool =
+  style.horizontalOverflow.scrolls or style.verticalOverflow.scrolls
 
 
 proc wheel(ui: Ui; root: Handle; viewport: Id): Vec2 =
-  if ui.nodes[root.node].style.disabled or ui.scrollTarget != viewport:
+  if ui.nodes[root.node].style.disabled:
     return vec2(0, 0)
 
-  ui.mouse.scroll * scrollStep
+  let delta = ui.mouse.scroll * scrollStep
+  let horizontal = if ui.horizontalScrollTarget == viewport: delta.x else: 0
+  let vertical = if ui.verticalScrollTarget == viewport: delta.y else: 0
+  vec2(horizontal, vertical)
 
 
 proc clampOffset(offset, content, view: Vec2): Vec2 =
@@ -68,21 +88,22 @@ proc openScrollFrame(
   offset: var Vec2;
   class: openArray[Class];
   style: openArray[Property];
-  horizontalBar, verticalBar: ScrollbarVisibility;
   focused: bool
 ): ScrollFrame =
   result.root = ui.openBox(id, "", withClass(scrollBoxClass, class), style, false, focused = focused)
+  let rootStyle = ui.nodes[result.root.node].style
   let body = hash((result.root.id, hash("body")))
   let viewport = hash((body, hash("viewport")))
   let previous = ui.previousBounds.getOrDefault(viewport)
   result.content = previous.content
   result.view = previous.size
   result.offset = offset
-  offset = clampOffset(ui.revealed(viewport, offset) - ui.wheel(result.root, viewport), result.content, result.view)
-  result.horizontalBar = horizontalBar.visible(result.content.x > result.view.x)
-  result.verticalBar = verticalBar.visible(result.content.y > result.view.y)
+  let moved = ui.revealed(viewport, offset) - ui.wheel(result.root, viewport)
+  offset = clampOffset(moved, result.content, result.view).scrolled(rootStyle)
+  result.horizontalBar = rootStyle.horizontalOverflow.visible(result.content.x > result.view.x)
+  result.verticalBar = rootStyle.verticalOverflow.visible(result.content.y > result.view.y)
   result.body = ui.boxAt(hash("body"), "", [widgetBodyClass], [])
-  result.viewport = ui.boxAt(hash("viewport"), "", [widgetViewportClass], [])
+  result.viewport = ui.boxAt(hash("viewport"), "", [widgetViewportClass], rootStyle.overflowStyle)
   ui.nodes[result.viewport.node].scrollable = true
 
 
@@ -91,10 +112,9 @@ proc openScrollBox*(
   site: Id;
   offset: var Vec2;
   class: openArray[Class];
-  style: openArray[Property];
-  horizontalBar, verticalBar: ScrollbarVisibility
+  style: openArray[Property]
 ): ScrollFrame =
-  ui.openScrollFrame(ui.scopedId(site), offset, class, style, horizontalBar, verticalBar, false)
+  ui.openScrollFrame(ui.scopedId(site), offset, class, style, false)
 
 
 proc barWidth(ui: Ui; bar: Handle): float32 =
@@ -123,7 +143,8 @@ proc bottomBar(ui: var Ui; frame: ScrollFrame; offset: var float32; bar: Handle)
 
 
 proc closeScrollBox*(ui: var Ui; frame: ScrollFrame; offset: var Vec2): Handle {.discardable.} =
-  var moved = clampOffset(offset, frame.content, frame.view)
+  let rootStyle = ui.nodes[frame.root.node].style
+  var moved = clampOffset(offset, frame.content, frame.view).scrolled(rootStyle)
   var bar: Handle
   ui.closeBox(frame.viewport)
 
@@ -146,29 +167,18 @@ template scrollBox*(
   offset: var Vec2;
   class: openArray[Class];
   style: openArray[Property];
-  horizontalBar, verticalBar: ScrollbarVisibility;
   body: untyped
 ): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
-  let frame = ui.openScrollBox(id, offset, class, style, horizontalBar, verticalBar)
+  let frame = ui.openScrollBox(id, offset, class, style)
   body
   ui.closeScrollBox(frame, offset)
 
 
 template scrollBox*(ui: var Ui; offset: var Vec2; body: untyped): Handle =
-  ui.scrollBox(offset, [], [], automatic, automatic, body)
+  ui.scrollBox(offset, [], [], body)
 
 
 template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; body: untyped): Handle =
-  ui.scrollBox(offset, class, [], automatic, automatic, body)
-
-
-template scrollBox*(
-  ui: var Ui;
-  offset: var Vec2;
-  class: openArray[Class];
-  style: openArray[Property];
-  body: untyped
-): Handle =
-  ui.scrollBox(offset, class, style, automatic, automatic, body)
+  ui.scrollBox(offset, class, [], body)

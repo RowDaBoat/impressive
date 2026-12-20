@@ -22,7 +22,7 @@ type
     inherit, start, center, finish, stretch
 
   Overflow* = enum
-    visible, hidden
+    spill, clip, fit, scroll, scrollAlways, scrollHidden
 
   Fill* = enum
     stretch, tile
@@ -49,9 +49,9 @@ type
     background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
     minWidth, maxWidth, minHeight, maxHeight,
     padding, margin, border, borderColor, outline, outlineColor, outlineOffset,
-    direction, justify, align, alignSelf, gap, grow, shrink, overflow,
+    direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable,
-    clickThrough, selectable, overlap, resizable, movable, modal, reorderable, scroll, focusable, trapFocus,
+    clickThrough, selectable, overlap, resizable, movable, modal, reorderable, focusable, trapFocus,
     autoLink, underline, language,
     hover, active, focus, disabled, checked, front, selected
 
@@ -77,7 +77,7 @@ type
       justify*: Justify
     of PropertyKind.align, PropertyKind.alignSelf:
       align*: Align
-    of PropertyKind.overflow:
+    of PropertyKind.overflow, PropertyKind.horizontalOverflow, PropertyKind.verticalOverflow:
       overflow*: Overflow
     of PropertyKind.fit:
       fit*: Fit
@@ -87,7 +87,7 @@ type
       gradient*: Gradient
     of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough,
        PropertyKind.selectable, PropertyKind.overlap, PropertyKind.resizable, PropertyKind.movable,
-       PropertyKind.modal, PropertyKind.reorderable, PropertyKind.scroll, PropertyKind.focusable,
+       PropertyKind.modal, PropertyKind.reorderable, PropertyKind.focusable,
        PropertyKind.trapFocus, PropertyKind.autoLink:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.layer:
@@ -123,7 +123,7 @@ type
     gap*: float32
     grow*: float32
     shrink*: float32
-    overflow*: Overflow = visible
+    horizontalOverflow*, verticalOverflow*: Overflow = spill
     fit*: Fit = fill
     wrap*: bool
     maxLines*: int
@@ -141,7 +141,6 @@ type
     movable*: bool = true
     modal*: bool
     reorderable*: bool
-    scrolls*: bool = true
     focusable*: bool
     trapFocus*: bool
     autoLink*: bool
@@ -184,6 +183,7 @@ const
   widgetFillClass* = class("widgetFill")
   widgetKnobClass* = class("widgetKnob")
   widgetRestClass* = class("widgetRest")
+  widgetTrackClass* = class("widgetTrack")
   widgetVerticalClass* = class("widgetVertical")
   windowFrameClass* = class("windowFrame")
   windowClass* = class("window")
@@ -390,8 +390,24 @@ proc shrink*(factor: float32): Property =
   Property(kind: PropertyKind.shrink, length: factor)
 
 
-proc overflow*(overflow: Overflow): Property =
-  Property(kind: PropertyKind.overflow, overflow: overflow)
+proc overflow*(both: Overflow): Property =
+  Property(kind: PropertyKind.overflow, overflow: both)
+
+
+proc horizontalOverflow*(overflow: Overflow): Property =
+  Property(kind: PropertyKind.horizontalOverflow, overflow: overflow)
+
+
+proc verticalOverflow*(overflow: Overflow): Property =
+  Property(kind: PropertyKind.verticalOverflow, overflow: overflow)
+
+
+proc clips*(overflow: Overflow): bool =
+  overflow != spill
+
+
+proc scrolls*(overflow: Overflow): bool =
+  overflow in {scroll, scrollAlways, scrollHidden}
 
 
 proc fit*(fit: Fit): Property =
@@ -497,10 +513,6 @@ proc reorderable*(enabled: bool): Property =
   Property(kind: PropertyKind.reorderable, enabled: enabled)
 
 
-proc scroll*(enabled: bool): Property =
-  Property(kind: PropertyKind.scroll, enabled: enabled)
-
-
 proc outline*(width: float32): Property =
   Property(kind: PropertyKind.outline, length: width)
 
@@ -557,7 +569,11 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.gap: computed.gap = property.length
     of PropertyKind.grow: computed.grow = property.length
     of PropertyKind.shrink: computed.shrink = property.length
-    of PropertyKind.overflow: computed.overflow = property.overflow
+    of PropertyKind.overflow:
+      computed.horizontalOverflow = property.overflow
+      computed.verticalOverflow = property.overflow
+    of PropertyKind.horizontalOverflow: computed.horizontalOverflow = property.overflow
+    of PropertyKind.verticalOverflow: computed.verticalOverflow = property.overflow
     of PropertyKind.fit: computed.fit = property.fit
     of PropertyKind.backgroundImage: computed.backgroundImage = property.backgroundImage
     of PropertyKind.gradient: computed.gradient = property.gradient
@@ -577,7 +593,6 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.movable: computed.movable = property.enabled
     of PropertyKind.modal: computed.modal = property.enabled
     of PropertyKind.reorderable: computed.reorderable = property.enabled
-    of PropertyKind.scroll: computed.scrolls = property.enabled
     of PropertyKind.focusable: computed.focusable = property.enabled
     of PropertyKind.trapFocus: computed.trapFocus = property.enabled
     of PropertyKind.autoLink: computed.autoLink = property.enabled

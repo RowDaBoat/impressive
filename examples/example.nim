@@ -1,4 +1,5 @@
 import std/strutils
+import std/tables
 import std/browsers
 import std/monotimes
 from std/times import inNanoseconds
@@ -9,9 +10,9 @@ import impressive/renderers/gl
 import impressive/platforms/glfw
 
 const
-  sans = font(staticRead("fonts/Roboto-Medium.ttf"), 16, 32)
-  mono = font(staticRead("fonts/JetBrainsMono-Regular.ttf"), 16)
-  karla = font(staticRead("fonts/Karla-Regular.ttf"), 24)
+  sans = font(staticRead("fonts/Roboto-Medium.ttf"), 12, 14, 16, 32)
+  mono = font(staticRead("fonts/JetBrainsMono-Regular.ttf"), 12, 13, 16, 24)
+  karla = font(staticRead("fonts/Karla-Regular.ttf"), 18, 24)
   proggy = font(staticRead("fonts/ProggyClean.ttf"), 13)
   twemoji = font(staticRead("fonts/TwemojiMozilla.ttf"))
 
@@ -103,6 +104,9 @@ const
 let liveView = nativeImage(liveSize, liveSize, flipped = true)
 
 const
+  app = class("app")
+  foldout = class("foldout")
+  sectionScroll = class("sectionScroll")
   page = class("page")
   header = class("header")
   title = class("title")
@@ -162,6 +166,10 @@ let
   white = color(1, 1, 1)
 
 let theme = newTheme([
+  rule(app, [
+    grow 1,
+    direction column
+  ]),
   rule(page, [
     grow 1,
     direction column,
@@ -288,12 +296,16 @@ let theme = newTheme([
     border 1,
     borderColor edgeColor
   ]),
-  rule(viewport > viewport, [
-    width 110,
-    height 60,
-    margin(0, 20),
-    background edgeColor,
-    overflow Overflow.hidden
+  rule(scrollBoxClass and viewport, [
+    width 300,
+    height 160,
+    padding 6,
+    gap 6,
+    radius 6,
+    background trackColor
+  ]),
+  rule((viewport > widgetBodyClass) > widgetViewportClass, [
+    gap 6
   ]),
   rule(paragraph, [
     font sans,
@@ -318,7 +330,7 @@ let theme = newTheme([
     padding 8,
     background trackColor,
     radius 6,
-    overflow Overflow.hidden
+    overflow clip
   ]),
   rule(sliced, [
     width 160,
@@ -413,7 +425,7 @@ let theme = newTheme([
     background trackColor,
     border 1,
     borderColor edgeColor,
-    overflow Overflow.hidden
+    overflow clip
   ]),
   rule(modalBackdropClass, [
     background color(0, 0, 0, 0.5)
@@ -609,8 +621,7 @@ let theme = newTheme([
       background accentHover
     ],
     active [
-      background accentPressed,
-      font mono
+      background accentPressed
     ],
     disabled [
       background trackColor,
@@ -735,13 +746,13 @@ let theme = newTheme([
     width 20,
     height 140
   ]),
-  rule(sliderClass > widgetFillClass, [
+  rule(widgetTrackClass > widgetFillClass, [
     width 4,
     height 4,
     radius 2,
     background accentColor
   ]),
-  rule(sliderClass > widgetRestClass, [
+  rule(widgetTrackClass, [
     width 4,
     height 4,
     radius 2,
@@ -764,7 +775,7 @@ let theme = newTheme([
     height 20,
     radius 10
   ]),
-  rule(disabled(sliderClass) > widgetFillClass, [
+  rule(widgetTrackClass > disabled(widgetFillClass), [
     background edgeColor
   ]),
   rule(disabled(sliderClass) > widgetKnobClass, [
@@ -774,7 +785,8 @@ let theme = newTheme([
   rule(progressClass, [
     width 200,
     height 18,
-    radius 4
+    radius 4,
+    background trackColor
   ]),
   rule(progressClass and widgetVerticalClass, [
     width 18,
@@ -783,10 +795,6 @@ let theme = newTheme([
   rule(progressClass > widgetFillClass, [
     radius 4,
     background accentColor
-  ]),
-  rule(progressClass > widgetRestClass, [
-    radius 4,
-    background trackColor
   ]),
   rule(progressClass > widgetLabelClass, [
     font mono,
@@ -904,6 +912,16 @@ let theme = newTheme([
   rule(widgetBodyClass > widgetViewportClass, [
     gap 4
   ]),
+  rule(scrollBoxClass and sectionScroll, [
+    width 0,
+    height 0,
+    padding 0,
+    radius 0,
+    background color(0, 0, 0, 0)
+  ]),
+  rule((sectionScroll > widgetBodyClass) > widgetViewportClass, [
+    gap 10
+  ]),
   rule(scrollBoxClass and selectListClass, [
     width 320,
     height 220,
@@ -960,6 +978,9 @@ let theme = newTheme([
     width 260,
     gap 4
   ]),
+  rule(collapsingHeaderClass and foldout, [
+    width 0
+  ]),
   rule(collapsingBarClass, [
     padding(6, 8),
     gap 8,
@@ -979,6 +1000,9 @@ let theme = newTheme([
   rule(collapsingBodyClass, [
     padding(4, 8, 4, 28),
     gap 8
+  ]),
+  rule((collapsingHeaderClass and foldout) > collapsingBodyClass, [
+    padding(4, 0)
   ]),
   rule(menuBarClass, [
     gap 2,
@@ -1185,15 +1209,11 @@ let theme = newTheme([
 type
   Tab = enum
     textTab = "Text"
-    boxesTab = "Boxes and buttons"
-    justifyTab = "Justify and align"
-    growTab = "Grow, gap and overflow"
     linesTab = "Lines"
     overlaysTab = "Overlays"
     disabledTab = "Disabled"
     unicodeTab = "Unicode"
     interactionTab = "Interaction"
-    widgetsTab = "Widgets"
     textInputTab = "Text input"
     scrollingTab = "Scrolling"
     windowsTab = "Windows"
@@ -1202,6 +1222,22 @@ type
     focusTab = "Focus"
     linksTab = "Links"
     selectionTab = "Selection"
+
+  LayoutExample = object
+    window: WindowState
+    boxesOpen: bool
+    slicesOpen: bool
+    justifyOpen: bool
+    growOpen: bool
+
+  WidgetsExample = object
+    window: WindowState
+    buttonsOpen: bool
+    slidersOpen: bool
+    togglesOpen: bool
+    colorsOpen: bool
+    headersOpen: bool
+    imagesOpen: bool
 
   Choice = object
     selected: int
@@ -1258,7 +1294,6 @@ type
     quality: Quality
     qualityList: DropdownState
     qualityChanges: int
-    size: int
     accent: Color
     accentPicker: ColorPickerState
     tint: Color
@@ -1369,19 +1404,34 @@ type
     focus: Focus
     links: Links
     selections: Selections
+    layout: LayoutExample
+    widgetsExample: WidgetsExample
+    overflowChoice: Overflow
+    overflowOffset: Vec2
 
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
+
+
+var sectionOffsets: Table[string, Vec2]
+
+
+let sectionOverflow = [
+  horizontalOverflow scroll,
+  verticalOverflow clip
+]
 
 
 template section(ui: var Ui; name: string; body: untyped) =
   ui.box([card]):
     ui.text(name, [cardTitle])
-    body
+
+    ui.scrollBox(sectionOffsets.mgetOrPut(name, vec2(0, 0)), [sectionScroll], sectionOverflow):
+      body
 
 
 proc fonts(ui: var Ui) =
   ui.section("Fonts"):
-    ui.text("Roboto Medium, baked at 16 and 32", [
+    ui.text("Roboto Medium, baked at 12, 14, 16 and 32", [
       font sans,
       fontSize 16
     ])
@@ -1389,7 +1439,7 @@ proc fonts(ui: var Ui) =
       font mono,
       fontSize 16
     ])
-    ui.text("Karla Regular, baked at 24", [
+    ui.text("Karla Regular, baked at 18 and 24", [
       font karla,
       fontSize 24
     ])
@@ -1404,7 +1454,12 @@ proc fonts(ui: var Ui) =
       for size in [12'f32, 20, 32, 48]:
         ui.text($size.int, [sample], [fontSize size])
 
-      ui.text("from 16 and 32", [caption])
+      ui.text("20 and 48 scaled from 32", [caption])
+
+
+const
+  boxesWidth = 457'f32
+  alignGap = 10'f32
 
 
 proc boxes(ui: var Ui) =
@@ -1461,15 +1516,19 @@ proc justifyDemo(ui: var Ui) =
 
 proc alignDemo(ui: var Ui) =
   ui.section("Align"):
-    ui.box([group], [gap 10]):
+    ui.box([group], [gap alignGap]):
       for value in [Align.start, Align.center, Align.finish, Align.stretch]:
         let size = if value == Align.stretch: 0'f32 else: 1'f32
-        ui.box([stack], [grow 1]):
-          ui.text($value, [label])
+        ui.box([stack], [
+          grow 1,
+          minWidth (boxesWidth - 3 * alignGap) / 4
+        ]):
+          ui.text($value, [label], [width 0])
           ui.box([track], [
             height 80,
             gap 6,
             padding 6,
+            justify Justify.center,
             align value
           ]):
             for height in [20'f32, 44, 30]:
@@ -1521,25 +1580,32 @@ proc growDemo(ui: var Ui) =
         ui.box([bar], [margin(0, inset)]): discard
 
 
+proc overflowRadios(ui: var Ui; state: var State) =
+  ui.box([stack], [gap 6]):
+    ui.radioGroup("overflow"):
+      for value in Overflow:
+        ui.keyed(value):
+          ui.radio(state.overflowChoice, value, $value)
+
+
+proc overflowBox(ui: var Ui; state: var State) =
+  ui.box([stack]):
+    ui.text($state.overflowChoice, [label])
+
+    ui.scrollBox(state.overflowOffset, [viewport], [overflow state.overflowChoice]):
+      for index in 1 .. 6:
+        ui.box("item " & $index, [item], [width 400]): discard
+
+
 proc overflowDemo(ui: var Ui; state: var State) =
   ui.section("Overflow"):
-    ui.box([group], [gap 12]):
-      for value in Overflow:
-        ui.box([stack]):
-          ui.text($value, [label])
-          ui.box([viewport], [overflow value]):
-            for index in 1 .. 4:
-              ui.box("item " & $index, [item]): discard
-
-      ui.box([stack]):
-        ui.text("nested", [label])
-        ui.box([viewport], [overflow Overflow.hidden]):
-          ui.box([viewport]):
-            for index in 1 .. 3:
-              ui.box("nested " & $index, [item]): discard
-
-          if ui.button("half hidden", [primary]).clicked:
-            inc state.clicks
+    ui.box([group], [
+      gap 12,
+      minWidth boxesWidth,
+      justify spaceBetween
+    ]):
+      ui.overflowRadios(state)
+      ui.overflowBox(state)
 
 
 proc growAndOverflow(ui: var Ui; state: var State) =
@@ -1615,37 +1681,46 @@ proc typography(ui: var Ui) =
 
 proc sliceDemo(ui: var Ui) =
   ui.section("9-slices"):
-    ui.box([group], [
-      gap 12,
-      align Align.start
-    ]):
-      ui.box([stack]):
-        ui.text("stretch", [label])
-        ui.box("stretched", [sliced]): discard
+    ui.box([stack], [gap 12]):
+      ui.box([group], [
+        gap 12,
+        align Align.start
+      ]):
+        ui.box([stack]):
+          ui.text("stretch", [label])
+          ui.box("stretched", [sliced]): discard
 
-      ui.box([stack]):
-        ui.text("tile", [label])
-        ui.box("tiled", [tiled]): discard
+        ui.box([stack]):
+          ui.text("tile", [label])
+          ui.box("tiled", [tiled]): discard
 
-      ui.box([stack]):
-        ui.text("tint", [label])
-        ui.box("tinted", [sliced], [backgroundImage(panel, slices(7), tint = dangerColor)]): discard
+      ui.box([group], [
+        gap 12,
+        align Align.start
+      ]):
+        ui.box([stack]):
+          ui.text("tint", [label])
+          ui.box("tinted", [sliced], [backgroundImage(panel, slices(7), tint = dangerColor)]): discard
 
-      ui.box([stack]):
-        ui.text("smaller than slices", [label], [width 150])
-        ui.box([sliced], [
-          width 10,
-          height 10,
-          padding 0
-        ]): discard
+        ui.box([stack]):
+          ui.text("radius", [label])
+          ui.box("rounded", [sliced], [radius 16]): discard
 
-      ui.box([stack]):
-        ui.text("radius", [label])
-        ui.box("rounded", [sliced], [radius 16]): discard
+      ui.box([group], [
+        gap 12,
+        align Align.start
+      ]):
+        ui.box([stack]):
+          ui.text("smaller than slices", [label], [width 150])
+          ui.box([sliced], [
+            width 10,
+            height 10,
+            padding 0
+          ]): discard
 
-      ui.box([stack]):
-        ui.text("slices(4, 20, 4, 20)", [label], [width 150])
-        ui.box("asymmetric", [banner]): discard
+        ui.box([stack]):
+          ui.text("slices(4, 20, 4, 20)", [label], [width 150])
+          ui.box("asymmetric", [banner]): discard
 
 
 proc buttons(ui: var Ui; state: var State) =
@@ -1662,16 +1737,6 @@ proc buttons(ui: var Ui; state: var State) =
         inc state.resets
 
       ui.text("resets: " & $state.resets, [caption])
-
-
-proc boxesAndButtons(ui: var Ui; state: var State) =
-  ui.box([stack], [
-    grow 1,
-    gap 16
-  ]):
-    ui.boxes()
-    ui.sliceDemo()
-    ui.buttons(state)
 
 
 proc lineDemo(ui: var Ui; state: var State) =
@@ -1742,7 +1807,13 @@ proc viewMenu(ui: var Ui; menus: var Menus) =
       discard
 
 
-proc menuDemo(ui: var Ui; menus: var Menus) =
+proc examplesMenu(ui: var Ui; layout: var LayoutExample; widgets: var WidgetsExample) =
+  ui.menu("Examples"):
+    ui.menuItem(layout.window.open, "Layout")
+    ui.menuItem(widgets.window.open, "Widgets")
+
+
+proc menuDemo(ui: var Ui; menus: var Menus; layout: var LayoutExample; widgets: var WidgetsExample) =
   ui.box([group], [align Align.center]):
     ui.menuBar(menus.state):
       ui.fileMenu(menus)
@@ -1753,6 +1824,7 @@ proc menuDemo(ui: var Ui; menus: var Menus) =
         ui.menuItem("Redo", "Ctrl+Shift+Z", enabled = false)
 
       ui.viewMenu(menus)
+      ui.examplesMenu(layout, widgets)
 
     let summary = "last: " & menus.last & ", grid " & $menus.grid & ", " & $menus.shading
     ui.text(summary, [caption])
@@ -1760,14 +1832,12 @@ proc menuDemo(ui: var Ui; menus: var Menus) =
 
 proc overlayDemo(ui: var Ui; state: var State) =
   ui.section("Overlays"):
-    ui.menuDemo(state.menus)
-
     ui.box([group], [align Align.center]):
       ui.box([clipFrame]):
         ui.keyed("top"):
           ui.fruitPicker(state.top)
 
-      ui.text("inside overflow hidden", [caption])
+      ui.text("inside overflow clip", [caption])
       let helpButton = ui.button("?", [help])
 
       ui.tooltip(helpButton, rightOf(helpButton, vec2(8, 0))):
@@ -2229,15 +2299,14 @@ proc progressBars(ui: var Ui; widgets: var Widgets) =
 
 
 proc checkboxes(ui: var Ui; widgets: var Widgets) =
-  ui.section("Checkboxes"):
-    ui.box([stack], [gap 8]):
-      if ui.checkbox(widgets.muted, "Mute").changed:
-        inc widgets.toggles
+  ui.box([stack], [gap 8]):
+    if ui.checkbox(widgets.muted, "Mute").changed:
+      inc widgets.toggles
 
-      ui.checkbox(widgets.looping, "Loop")
-      ui.checkbox(widgets.looping)
-      ui.checkbox(widgets.muted, "Disabled", style = [disabled true])
-      ui.text("toggles " & $widgets.toggles, [caption])
+    ui.checkbox(widgets.looping, "Loop")
+    ui.checkbox(widgets.looping)
+    ui.checkbox(widgets.muted, "Disabled", style = [disabled true])
+    ui.text("toggles " & $widgets.toggles, [caption])
 
 
 proc qualityRadios(ui: var Ui; widgets: var Widgets) =
@@ -2254,24 +2323,14 @@ proc qualityRadios(ui: var Ui; widgets: var Widgets) =
     ui.text($widgets.quality & ", changes " & $widgets.qualityChanges, [caption])
 
 
-proc sizeRadios(ui: var Ui; widgets: var Widgets) =
-  ui.box([stack], [gap 8]):
-    ui.radioGroup("size"):
-      for size in [8, 16, 32]:
-        ui.keyed(size):
-          ui.radio(widgets.size, size, $size & " px")
-
-      ui.radio(widgets.size, 64, "64 px", style = [disabled true])
-
-
-proc radios(ui: var Ui; widgets: var Widgets) =
-  ui.section("Radio buttons"):
+proc toggles(ui: var Ui; widgets: var Widgets) =
+  ui.section("Checkboxes, radios and dropdown"):
     ui.box([group], [
       gap 32,
       align Align.start
     ]):
+      ui.checkboxes(widgets)
       ui.qualityRadios(widgets)
-      ui.sizeRadios(widgets)
 
 
 proc listRows(ui: var Ui; count: int) =
@@ -2292,27 +2351,27 @@ proc scrollList(ui: var Ui; widgets: var Widgets) =
     if ui.button("Back to top", [option]).clicked:
       widgets.listOffset = vec2(0, 0)
 
-    ui.text("automatic, offset " & $int(widgets.listOffset.y), [caption])
+    ui.text("scroll, offset " & $int(widgets.listOffset.y), [caption])
 
 
 proc scrollModes(ui: var Ui; widgets: var Widgets) =
   ui.box([stack], [gap 8]):
-    ui.scrollBox(widgets.modeOffsets[0], [], [], always, always):
+    ui.scrollBox(widgets.modeOffsets[0], [], [overflow scrollAlways]):
       ui.listRows(3)
 
-    ui.text("always, content fits", [caption])
+    ui.text("scrollAlways, content fits", [caption])
 
   ui.box([stack], [gap 8]):
-    ui.scrollBox(widgets.modeOffsets[1], [], [], never, never):
+    ui.scrollBox(widgets.modeOffsets[1], [], [overflow scrollHidden]):
       ui.wideRows()
 
-    ui.text("never, wheel only", [caption])
+    ui.text("scrollHidden, wheel only", [caption])
 
   ui.box([stack], [gap 8]):
     ui.scrollBox(widgets.modeOffsets[2]):
       ui.wideRows()
 
-    ui.text("automatic, both axes", [caption])
+    ui.text("scroll, both axes", [caption])
 
 
 proc standaloneScrollbar(ui: var Ui; widgets: var Widgets) =
@@ -2384,28 +2443,6 @@ proc separators(ui: var Ui) =
         ui.button("Copy", [option])
         ui.separator()
         ui.button("Paste", [option])
-
-
-proc widgetsDemo(ui: var Ui; state: var State) =
-  ui.box([stack], [
-    grow 1,
-    gap 16
-  ]):
-    ui.box([group]):
-      ui.iconButtons(state.widgets)
-      ui.sliders(state.widgets)
-      ui.progressBars(state.widgets)
-
-    ui.box([group]):
-      ui.checkboxes(state.widgets)
-      ui.radios(state.widgets)
-      ui.images(state.widgets)
-      ui.liveTexture()
-
-    ui.box([group]):
-      ui.colors(state.widgets)
-      ui.collapsingHeaders(state.widgets)
-      ui.separators()
 
 
 proc greeting(inputs: TextInputs): string =
@@ -2659,7 +2696,7 @@ proc logWindow(ui: var Ui; windows: var Windows) =
 proc notesWindow(ui: var Ui; windows: var Windows) =
   ui.window(windows.notes, "Notes", [
     width 240,
-    scroll false,
+    overflow clip,
     resizable false
   ]):
     let message = "Sized from its content and centered on the first frame. It doesn't scroll or resize."
@@ -3051,16 +3088,12 @@ proc selectionDemo(ui: var Ui; selections: var Selections) =
 
 proc tabContent(ui: var Ui; demo: Tab; state: var State) =
   case demo
-  of boxesTab: ui.boxesAndButtons(state)
-  of justifyTab: ui.justifyAndAlign()
-  of growTab: ui.growAndOverflow(state)
   of textTab: ui.typography()
   of linesTab: ui.lineDemo(state)
   of overlaysTab: ui.overlayDemo(state)
   of disabledTab: ui.disabledDemo(state)
   of unicodeTab: ui.unicodeDemo()
   of interactionTab: ui.interactionDemo(state)
-  of widgetsTab: ui.widgetsDemo(state)
   of textInputTab: ui.textInputDemo(state.textInputs)
   of scrollingTab: ui.scrolling(state.widgets)
   of windowsTab: ui.windowsDemo(state.windows)
@@ -3076,16 +3109,102 @@ proc contentStyle(demo: Tab): seq[Property] =
     return @[grow 1]
 
 
-proc showcase(ui: var Ui; state: var State) =
-  ui.box([page]):
-    ui.box([group, header]):
-      ui.text("Impressive", [title])
-      ui.text("everything here is a box, styled by rules", [subtitle])
+proc initialLayoutExample(): LayoutExample =
+  LayoutExample(
+    window: WindowState(
+      open: false,
+      position: vec2(60, 120),
+      size: vec2(720, 560)
+    ),
+    boxesOpen: true,
+    slicesOpen: true,
+    justifyOpen: true,
+    growOpen: true
+  )
 
-    ui.tabs(state.tabs, [], [reorderable true]):
-      for demo in Tab:
-        ui.tab($demo, [group], demo.contentStyle):
-          ui.tabContent(demo, state)
+
+proc layoutWindow(ui: var Ui; state: var State) =
+  ui.window(state.layout.window, "Layout", [
+    horizontalOverflow fit,
+    verticalOverflow scroll
+  ]):
+    ui.collapsingHeader(state.layout.boxesOpen, "Boxes", [foldout]):
+      ui.boxes()
+
+    ui.collapsingHeader(state.layout.slicesOpen, "9-slices", [foldout]):
+      ui.sliceDemo()
+
+    ui.collapsingHeader(state.layout.justifyOpen, "Justify and align", [foldout]):
+      ui.justifyAndAlign()
+
+    ui.collapsingHeader(state.layout.growOpen, "Grow, gap and overflow", [foldout]):
+      ui.growAndOverflow(state)
+
+
+proc initialWidgetsExample(): WidgetsExample =
+  WidgetsExample(
+    window: WindowState(
+      open: false,
+      position: vec2(90, 150),
+      size: vec2(720, 560)
+    ),
+    buttonsOpen: true,
+    slidersOpen: true,
+    togglesOpen: true,
+    colorsOpen: true,
+    headersOpen: true,
+    imagesOpen: true
+  )
+
+
+proc widgetsWindow(ui: var Ui; state: var State) =
+  ui.window(state.widgetsExample.window, "Widgets", [
+    horizontalOverflow fit,
+    verticalOverflow scroll
+  ]):
+    ui.collapsingHeader(state.widgetsExample.buttonsOpen, "Buttons", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.buttons(state)
+        ui.iconButtons(state.widgets)
+
+    ui.collapsingHeader(state.widgetsExample.slidersOpen, "Sliders and progress", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.sliders(state.widgets)
+        ui.progressBars(state.widgets)
+
+    ui.collapsingHeader(state.widgetsExample.togglesOpen, "Checkboxes, radios and dropdown", [foldout]):
+      ui.toggles(state.widgets)
+
+    ui.collapsingHeader(state.widgetsExample.colorsOpen, "Color picker", [foldout]):
+      ui.colors(state.widgets)
+
+    ui.collapsingHeader(state.widgetsExample.headersOpen, "Collapsing headers and separators", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.collapsingHeaders(state.widgets)
+        ui.separators()
+
+    ui.collapsingHeader(state.widgetsExample.imagesOpen, "Images and external texture", [foldout]):
+      ui.box([stack], [gap 16]):
+        ui.images(state.widgets)
+        ui.liveTexture()
+
+
+proc showcase(ui: var Ui; state: var State) =
+  ui.box([app]):
+    ui.menuDemo(state.menus, state.layout, state.widgetsExample)
+
+    ui.box([page]):
+      ui.box([group, header]):
+        ui.text("Impressive", [title])
+        ui.text("everything here is a box, styled by rules", [subtitle])
+
+      ui.tabs(state.tabs, [], [reorderable true]):
+        for demo in Tab:
+          ui.tab($demo, [group], demo.contentStyle):
+            ui.tabContent(demo, state)
+
+    ui.layoutWindow(state)
+    ui.widgetsWindow(state)
 
 if not init():
   quit "Failed to initialize GLFW"
@@ -3153,7 +3272,6 @@ var state = State(
     steps: 4,
     levels: [0.2, 0.6, 0.9],
     quality: standard,
-    size: 16,
     seek: 0.4,
     accent: color(0.30, 0.60, 1.00, 1),
     tint: color(1, 0.5, 0.2, 0.8)
@@ -3162,6 +3280,8 @@ var state = State(
   windows: initialWindows(),
   docking: initialDocking(),
   focus: Focus(volume: 0.5, dialog: WindowState(open: false)),
+  layout: initialLayoutExample(),
+  widgetsExample: initialWidgetsExample(),
   selections: Selections(
     nodes: Selection[string](multiple: true),
     locked: newSeq[bool](sceneNodes.len),

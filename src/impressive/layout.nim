@@ -188,7 +188,21 @@ proc item(nodes: seq[Node]; child: int; parent: ComputedStyle): Item =
     result.maxCross = style.maxWidth
 
 
-proc distribute(items: var seq[Item]; available, gap: float32): float32 =
+proc crossOverflow(style: ComputedStyle): Overflow =
+  if style.direction == row:
+    return style.verticalOverflow
+
+  style.horizontalOverflow
+
+
+proc mainOverflow(style: ComputedStyle): Overflow =
+  if style.direction == row:
+    return style.horizontalOverflow
+
+  style.verticalOverflow
+
+
+proc distribute(items: var seq[Item]; available, gap: float32; fits: bool): float32 =
   if items.len == 0:
     return available
 
@@ -196,9 +210,10 @@ proc distribute(items: var seq[Item]; available, gap: float32): float32 =
   var totalGrow, totalShrink: float32
 
   for item in items:
+    let shrink = if fits: max(item.shrink, 1) else: item.shrink
     used += item.main + item.marginMainStart + item.marginMainEnd
     totalGrow += item.grow
-    totalShrink += item.shrink * item.main
+    totalShrink += shrink * item.main
 
   result = available - used
 
@@ -209,7 +224,8 @@ proc distribute(items: var seq[Item]; available, gap: float32): float32 =
     result = 0
   elif result < 0 and totalShrink > 0:
     for item in items.mitems:
-      item.main = max(0'f32, item.main + result * item.shrink * item.main / totalShrink)
+      let shrink = if fits: max(item.shrink, 1) else: item.shrink
+      item.main = max(0'f32, item.main + result * shrink * item.main / totalShrink)
 
     result = 0
 
@@ -275,7 +291,7 @@ proc measure(nodes: var seq[Node]; index: int; available: float32) =
     if nodes[index].text.len > 0:
       items.add nodes[index].textItem
 
-    discard items.distribute(limit, style.gap)
+    discard items.distribute(limit, style.gap, style.mainOverflow == fit)
     nodes.remeasureWrapped(items)
 
   var mainSum, crossMax: float32
@@ -297,6 +313,8 @@ proc measure(nodes: var seq[Node]; index: int; available: float32) =
 
   var measured = axes(mainSum, crossMax, direction) + style.insetTotal
 
+  if style.horizontalOverflow == fit: measured.x = 0
+  if style.verticalOverflow == fit: measured.y = 0
   if style.width > 0: measured.x = style.width
   if style.height > 0: measured.y = style.height
   nodes[index].measured = style.limited(measured)
@@ -341,7 +359,7 @@ proc arrangeOverlaps(nodes: var seq[Node]; index: int) =
 
 
 proc stretchCross(node: Node; item: Item; available: float32): float32 =
-  if node.scrollable:
+  if node.scrollable and node.style.crossOverflow != fit:
     return max(available, item.cross)
 
   max(0'f32, available)
@@ -378,6 +396,9 @@ proc arrangeItem(
 
   if item.align == stretch and not item.explicitCross:
     itemCross = nodes[index].stretchCross(item, crossAvailable - crossMargins)
+
+  if nodes[index].style.crossOverflow == fit:
+    itemCross = min(itemCross, max(crossAvailable - crossMargins, 0))
 
   itemCross = itemCross.bounded(item.minCross, item.maxCross)
   let crossOffset =
@@ -422,7 +443,7 @@ proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
   if items.len == 0:
     return
 
-  let free = items.distribute(available, style.gap)
+  let free = items.distribute(available, style.gap, style.mainOverflow == fit)
   let (lead, between) = justifySpacing(style.justify, free, items.len)
   var cursor = lead
   var extent: Vec2
@@ -451,9 +472,18 @@ proc snapped*(point: Vec2; scale: float32): Vec2 =
 
 
 proc snapToPixels*(nodes: var seq[Node]; scale: float32) =
-  for node in nodes.mitems:
-    let low = node.position.snapped(scale)
-    let high = (node.position + node.size).snapped(scale)
+  var shifts = newSeq[Vec2](nodes.len)
+
+  for index, node in nodes.mpairs:
+    let inherited = index > 0 and node.kind != overlayNode
+    let shift = if inherited: shifts[node.parent] else: vec2(0, 0)
+    let position = node.position + shift
+    let low = position.snapped(scale)
+    let high = (position + node.size).snapped(scale)
+    let contentHigh = (position + node.content).snapped(scale)
+    shifts[index] = low - node.position
+    node.textPosition += shifts[index]
+    node.content = contentHigh - low
     node.position = low
     node.size = high - low
 

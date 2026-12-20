@@ -119,9 +119,6 @@ type
     trap: Id
     target: Id
 
-  ScrollbarVisibility* = enum
-    automatic, always, never
-
   ScrollFrame* = object
     root: Handle
     body: Handle
@@ -299,6 +296,8 @@ type
     reach: float32
     content: Vec2
     scrollable: bool
+    horizontalScroll: bool
+    verticalScroll: bool
     floating: bool
     window: bool
     grip: float32
@@ -326,7 +325,8 @@ type
     pressIds: array[MouseButton, Id]
     releaseIds: array[MouseButton, Id]
     previousBounds: Table[Id, Bounds]
-    scrollTarget: Id
+    horizontalScrollTarget: Id
+    verticalScrollTarget: Id
     grabOffset: float32
     windowGrab: Vec2
     resizeEdges: set[WindowEdge]
@@ -1466,11 +1466,18 @@ proc chain(ui: Ui; id: Id): HashSet[Id] =
     current = ui.previousBounds[current].parent
 
 
-proc scrollTargetOf(ui: Ui; id: Id): Id =
+proc scrolls(bounds: Bounds; horizontal: bool): bool =
+  if horizontal:
+    return bounds.horizontalScroll
+
+  bounds.verticalScroll
+
+
+proc scrollTargetOf(ui: Ui; id: Id; horizontal: bool): Id =
   var current = id
 
   while current != 0 and current in ui.previousBounds:
-    if ui.previousBounds[current].scrollable:
+    if ui.previousBounds[current].scrolls(horizontal):
       return current
 
     current = ui.previousBounds[current].parent
@@ -1479,7 +1486,8 @@ proc scrollTargetOf(ui: Ui; id: Id): Id =
 proc hitTest(ui: var Ui) =
   ui.hoverId = ui.topmost(ui.mouse.position)
   ui.hoverChain = ui.chain(ui.hoverId)
-  ui.scrollTarget = ui.scrollTargetOf(ui.hoverId)
+  ui.horizontalScrollTarget = ui.scrollTargetOf(ui.hoverId, true)
+  ui.verticalScrollTarget = ui.scrollTargetOf(ui.hoverId, false)
 
   for button, state in ui.mouse.buttons:
     ui.pressIds[button] = 0
@@ -1770,6 +1778,19 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; tim
   ui.used.clear()
 
 
+proc clipped(clip, box: ClipRect; style: ComputedStyle): ClipRect =
+  let inside = clip.intersect(box)
+  result = clip
+
+  if style.horizontalOverflow.clips:
+    result.position.x = inside.position.x
+    result.size.x = inside.size.x
+
+  if style.verticalOverflow.clips:
+    result.position.y = inside.position.y
+    result.size.y = inside.size.y
+
+
 proc recordBounds(ui: var Ui) =
   var clips = newSeq[ClipRect](ui.nodes.len)
   clips[0] = ClipRect(position: vec2(0, 0), size: ui.size)
@@ -1778,7 +1799,7 @@ proc recordBounds(ui: var Ui) =
   for index in 1 ..< ui.nodes.len:
     let node {.cursor.} = ui.nodes[index]
     let clip = if node.kind == overlayNode: clips[0] else: clips[node.parent]
-    clips[index] = if node.style.overflow == hidden: clip.intersect(node.paddingBox) else: clip
+    clips[index] = clip.clipped(node.paddingBox, node.style)
     let parent = ui.nodes[node.parent].id
     ui.currentBounds[node.id] = Bounds(
       parent: parent,
@@ -1788,6 +1809,8 @@ proc recordBounds(ui: var Ui) =
       clip: clip,
       content: node.content,
       scrollable: node.scrollable,
+      horizontalScroll: node.scrollable and node.style.horizontalOverflow.scrolls,
+      verticalScroll: node.scrollable and node.style.verticalOverflow.scrolls,
       floating: node.kind == overlayNode,
       window: node.window,
       grip: node.grip

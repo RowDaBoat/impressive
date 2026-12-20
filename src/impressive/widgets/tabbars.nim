@@ -24,10 +24,11 @@ privateAccess(Bounds)
 
 
 proc openTabsPanel(ui: var Ui; frame: var TabsFrame; state: var TabsState) =
-  frame.scrolls = ui.nodes[frame.root.node].style.scrolls
+  let style = ui.nodes[frame.root.node].style
+  frame.scrolls = style.scrollsAny
 
   if frame.scrolls:
-    frame.scrollBody = ui.openScrollBox(hash("panel"), state.scroll, [tabPanelClass], [], automatic, automatic)
+    frame.scrollBody = ui.openScrollBox(hash("panel"), state.scroll, [tabPanelClass], style.overflowStyle)
     return
 
   frame.plainBody = ui.boxAt(hash("panel"), "", [tabPanelClass], [])

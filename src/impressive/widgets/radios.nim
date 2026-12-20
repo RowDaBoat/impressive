@@ -1,4 +1,5 @@
 import std/hashes
+import std/importutils
 import std/macros
 import std/sets
 import std/tables
@@ -12,6 +13,8 @@ import ../image
 import ../core {.all.}
 import common {.all.}
 
+privateAccess(Handle)
+
 
 proc radioDot(ui: var Ui; checked: bool) =
   if not checked:
@@ -19,6 +22,10 @@ proc radioDot(ui: var Ui; checked: bool) =
 
   let dot = ui.boxAt(hash("mark"), "", [widgetMarkClass, widgetDotClass], [], checked)
   ui.closeBox(dot)
+
+
+proc markChanged(handle: var Handle; changed: bool) =
+  handle.changed = changed
 
 
 proc radioAt*[T](
@@ -38,7 +45,7 @@ proc radioAt*[T](
     selected = option
 
   result = ui.openBox(id, "", classes, style, selected == option)
-  result.changed = clicked
+  result.markChanged(clicked)
 
   let checked = selected == option
   let box = ui.boxAt(hash("box"), "", [widgetBoxClass], [], checked)

@@ -146,8 +146,9 @@ proc textAreaAt*(
   let focused = ui.focusId == id
   let leaving = focused and ui.escapes
   let wraps = rootStyle.wrap
-  let horizontalBar = if wraps: never else: automatic
-  var frame = ui.openScrollFrame(id, offset, classes, style, horizontalBar, automatic, focused and not leaving)
+  let horizontal = if wraps: clip else: scroll
+  let frameStyle = @style & @[horizontalOverflow(horizontal)]
+  var frame = ui.openScrollFrame(id, offset, classes, frameStyle, focused and not leaving)
   let surfaces = [id, frame.body.id, frame.viewport.id]
   let textId = hash((frame.viewport.id, hash("text")))
   let textInline = textProperties(style, [wrap(wraps), ellipsis(false), maxLines(0)])

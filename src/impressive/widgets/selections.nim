@@ -367,7 +367,7 @@ proc openSelectList*[T](
   selection.list = ui.scopedId(site)
   ui.beginSelection(selection)
   let classes = withClass(selectListClass, class)
-  result = ui.openScrollFrame(selection.list, offset, classes, style, automatic, automatic, false)
+  result = ui.openScrollFrame(selection.list, offset, classes, style, false)
   ui.openFocusGroup(hash("rows"), {}, false)
 
 

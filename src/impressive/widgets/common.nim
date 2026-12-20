@@ -69,6 +69,11 @@ proc part(ui: var Ui; site: string; class: Class; properties: openArray[Property
   ui.closeBox(part)
 
 
+proc space(ui: var Ui; site: string; properties: openArray[Property]) =
+  let space = ui.boxAt(hash(site), "", [], @properties & @[clickThrough true])
+  ui.closeBox(space)
+
+
 proc orientedClasses(root: Class; orientation: Orientation; class: openArray[Class]): seq[Class] =
   result = withClass(root, class)
 
