@@ -91,6 +91,14 @@ proc focus*[T: Class | Selector](selector: T): Selector =
   selector.withState(PropertyKind.focus)
 
 
+proc dragged*[T: Class | Selector](selector: T): Selector =
+  selector.withState(PropertyKind.dragged)
+
+
+proc dropTarget*[T: Class | Selector](selector: T): Selector =
+  selector.withState(PropertyKind.dropTarget)
+
+
 proc rule*(selector: Selector; properties: openArray[Property]): Rule =
   Rule(selector: selector, properties: @properties)
 
@@ -461,6 +469,16 @@ let builtinRules = @[
     clickThrough true,
     layer 3
   ]),
+  rule(dragPreviewClass, [
+    clickThrough true,
+    layer 3
+  ]),
+  rule(dropMarkerClass, [
+    clickThrough true,
+    layer 3,
+    width 2,
+    height 2
+  ]),
   rule(modalBackdropClass, [
     layer 2
   ]),
@@ -644,7 +662,9 @@ const stateOrder = [
   PropertyKind.checked,
   PropertyKind.front,
   PropertyKind.selected,
-  PropertyKind.focus
+  PropertyKind.focus,
+  PropertyKind.dragged,
+  PropertyKind.dropTarget
 ]
 
 
@@ -674,7 +694,9 @@ proc matches(
   classes.containsAll(selector.classes) and parentClasses.containsAll(selector.parent)
 
 
-proc statesOf(hovered, pressed, disabled, checked, front, selected, focused: bool): set[PropertyKind] =
+proc statesOf(
+  hovered, pressed, disabled, checked, front, selected, focused, dragged, dropTarget: bool
+): set[PropertyKind] =
   if hovered:
     result.incl PropertyKind.hover
 
@@ -695,6 +717,12 @@ proc statesOf(hovered, pressed, disabled, checked, front, selected, focused: boo
 
   if focused:
     result.incl PropertyKind.focus
+
+  if dragged:
+    result.incl PropertyKind.dragged
+
+  if dropTarget:
+    result.incl PropertyKind.dropTarget
 
 
 proc dropDuplicates(values: var seq[int]) =
@@ -760,10 +788,12 @@ proc compute*(
   checked = false;
   front = false;
   focused = false;
-  selected = false
+  selected = false;
+  dragged = false;
+  dropTarget = false
 ): ComputedStyle =
   result = ComputedStyle()
-  let states = statesOf(hovered, pressed, disabled, checked, front, selected, focused)
+  let states = statesOf(hovered, pressed, disabled, checked, front, selected, focused, dragged, dropTarget)
   builtinIndex.gather(classes)
 
   for index in builtinIndex.found:
@@ -796,3 +826,9 @@ proc compute*(
 
   if focused:
     result.applyState(inline, PropertyKind.focus)
+
+  if dragged:
+    result.applyState(inline, PropertyKind.dragged)
+
+  if dropTarget:
+    result.applyState(inline, PropertyKind.dropTarget)

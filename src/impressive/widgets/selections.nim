@@ -13,6 +13,7 @@ privateAccess(Handle)
 privateAccess(Mouse)
 privateAccess(ButtonState)
 privateAccess(Bounds)
+privateAccess(DragDrop)
 
 type
   Selection*[T] = object
@@ -28,6 +29,8 @@ type
     dragBase: seq[T]
     hasActivated: bool
     activatedItem: T
+    pending: bool
+    pendingItem: T
 
   KeyMove = object
     target: int
@@ -81,6 +84,19 @@ proc isSelected*[T](selection: Selection[T]; item: T): bool =
 proc lastSelection*[T](selection: Selection[T]): T =
   if selection.items.len > 0:
     return selection.items[^1]
+
+
+proc dragged*[T](selection: Selection[T]; item: T): seq[T] =
+  if not selection.isSelected(item):
+    return @[item]
+
+  for row in selection.rows:
+    if selection.isSelected(row):
+      result.add row
+
+  for selected in selection.items:
+    if selected notin result:
+      result.add selected
 
 
 proc report(handle: var Handle; changed, activated: bool) =
@@ -208,6 +224,27 @@ proc applyPress[T](selection: var Selection[T]; index: int; modifiers: set[Modif
     selection.startDrag(item, @[])
 
 
+proc wasSource(ui: Ui; id: Id): bool =
+  id in ui.dragDrop.previousSources
+
+
+proc draggedAway(ui: Ui): bool =
+  ui.dragDrop.source != 0 or ui.dragDrop.cancelled
+
+
+proc draggable[T](ui: Ui; selection: Selection[T]; item: T): bool =
+  ui.wasSource(rowId(selection.list, item))
+
+
+proc deferPress[T](ui: Ui; selection: var Selection[T]; item: T): bool =
+  let plain = not ui.pressModifiers.isShortcut and shift notin ui.pressModifiers
+  result = plain and selection.isSelected(item) and ui.draggable(selection, item)
+
+  if result:
+    selection.pending = true
+    selection.pendingItem = item
+
+
 proc selectByPress[T](ui: Ui; selection: var Selection[T]) =
   let index = ui.rowIndex(selection, pressedRow)
 
@@ -218,7 +255,23 @@ proc selectByPress[T](ui: Ui; selection: var Selection[T]) =
     selection.activate(selection.rows[index])
     return
 
+  if ui.deferPress(selection, selection.rows[index]):
+    return
+
   selection.applyPress(index, ui.pressModifiers)
+
+  if ui.draggable(selection, selection.rows[index]):
+    selection.dragging = false
+
+
+proc settlePress[T](ui: Ui; selection: var Selection[T]) =
+  if not selection.pending or ui.leftDown:
+    return
+
+  selection.pending = false
+
+  if not ui.draggedAway:
+    selection.select(selection.pendingItem)
 
 
 proc dragTo[T](selection: var Selection[T]; index: int) =
@@ -347,6 +400,7 @@ proc selectByKeys[T](ui: var Ui; selection: var Selection[T]) =
 proc beginSelection[T](ui: var Ui; selection: var Selection[T]) =
   selection.before = selection.items
   selection.hasActivated = false
+  ui.settlePress(selection)
   ui.selectByPress(selection)
 
   if selection.dragging:
@@ -356,7 +410,7 @@ proc beginSelection[T](ui: var Ui; selection: var Selection[T]) =
   selection.building.setLen(0)
 
 
-proc openSelectList*[T](
+proc openList*[T](
   ui: var Ui;
   site: Id;
   selection: var Selection[T];
@@ -366,12 +420,12 @@ proc openSelectList*[T](
 ): ScrollFrame =
   selection.list = ui.scopedId(site)
   ui.beginSelection(selection)
-  let classes = withClass(selectListClass, class)
+  let classes = withClass(listClass, class)
   result = ui.openScrollFrame(selection.list, offset, classes, style, false)
   ui.openFocusGroup(hash("rows"), {}, false)
 
 
-proc closeSelectList*[T](
+proc closeList*[T](
   ui: var Ui;
   selection: var Selection[T];
   frame: ScrollFrame;
@@ -416,7 +470,7 @@ proc selectableLabel*[T](
   ui.closeSelectable(row)
 
 
-template selectList*[T](
+template list*[T](
   ui: var Ui;
   selection: var Selection[T];
   offset: var Vec2;
@@ -426,23 +480,23 @@ template selectList*[T](
 ): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
-  let frame = ui.openSelectList(id, selection, offset, class, style)
+  let frame = ui.openList(id, selection, offset, class, style)
   body
-  ui.closeSelectList(selection, frame, offset)
+  ui.closeList(selection, frame, offset)
 
 
-template selectList*[T](ui: var Ui; selection: var Selection[T]; offset: var Vec2; body: untyped): Handle =
-  ui.selectList(selection, offset, [], [], body)
+template list*[T](ui: var Ui; selection: var Selection[T]; offset: var Vec2; body: untyped): Handle =
+  ui.list(selection, offset, [], [], body)
 
 
-template selectList*[T](
+template list*[T](
   ui: var Ui;
   selection: var Selection[T];
   offset: var Vec2;
   class: openArray[Class];
   body: untyped
 ): Handle =
-  ui.selectList(selection, offset, class, [], body)
+  ui.list(selection, offset, class, [], body)
 
 
 template selectable*[T](

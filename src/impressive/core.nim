@@ -101,9 +101,26 @@ type
     submitted: bool
     hoveredLink: string
     clickedLink: string
+    dragged: bool
+    dropTarget: bool
+
+  DragDrop = object
+    source: Id
+    payload: ref RootObj
+    target: Id
+    released: bool
+    cancelled: bool
+    sources: HashSet[Id]
+    previousSources: HashSet[Id]
+    targets: HashSet[Id]
+    previousTargets: HashSet[Id]
 
   Orientation* = enum
     horizontal, vertical
+
+  ScrollBarLink = object
+    port: Id
+    axis: Orientation
 
   FocusGroup = object
     id: Id
@@ -335,6 +352,12 @@ type
     horizontalScrollTarget: Id
     verticalScrollTarget: Id
     scrollGestureTime: float64
+    scrollFolded: bool
+    scrollDeciding: bool
+    scrollHeld: Vec2
+    scrollPixels: Vec2
+    scrollBars: Table[Id, ScrollBarLink]
+    previousScrollBars: Table[Id, ScrollBarLink]
     grabOffset: float32
     windowGrab: Vec2
     resizeEdges: set[WindowEdge]
@@ -383,6 +406,7 @@ type
     hoverSince: Table[Id, float64]
     escapeTaken: bool
     pressChains: array[MouseButton, HashSet[Id]]
+    dragDrop: DragDrop
     indices: Table[Id, int]
     nodes: seq[Node]
     stack: seq[int]
@@ -401,6 +425,7 @@ const
   lineScroll = 40'f32
   scrollGestureGap = 0.15
   scrollEdgeSlop = 0.5'f32
+  scrollDecision = 8'f32
 
 let emptyShape = TextShape()
 
@@ -1033,6 +1058,8 @@ proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
     result.clickedButtons.incl MouseButton.left
 
   result.hovered = id in ui.hoverChain
+  result.dragged = id != 0 and ui.dragDrop.source == id
+  result.dropTarget = id != 0 and ui.dragDrop.target == id
 
   if ui.hoverId == id:
     result.scrollDelta = ui.mouse.scroll
@@ -1080,7 +1107,9 @@ proc stateStyle(
     handle.checked,
     handle.front,
     handle.focused,
-    handle.selected
+    handle.selected,
+    handle.dragged,
+    handle.dropTarget
   )
 
   if inherited:
@@ -1139,6 +1168,12 @@ proc statesOf(handle: Handle; style: ComputedStyle): set[PropertyKind] =
 
   if handle.focused:
     result.incl PropertyKind.focus
+
+  if handle.dragged:
+    result.incl PropertyKind.dragged
+
+  if handle.dropTarget:
+    result.incl PropertyKind.dropTarget
 
 
 proc enclosingTrap(ui: Ui): Id =
@@ -1525,8 +1560,27 @@ proc scrollTargetOf(ui: Ui; id: Id; axis: int; change: float32): Id =
     current = bounds.parent
 
 
-proc startScrollGesture(ui: var Ui) =
-  let change = -ui.mouse.scrollPixels
+proc hoveredScrollBar(ui: Ui): Id =
+  var current = ui.hoverId
+
+  while current != 0 and current in ui.previousBounds:
+    if current in ui.previousScrollBars:
+      return current
+
+    current = ui.previousBounds[current].parent
+
+
+proc startBarGesture(ui: var Ui; bar: Id) =
+  let link = ui.previousScrollBars[bar]
+  var targets: array[Orientation, Id]
+  targets[link.axis] = link.port
+  ui.horizontalScrollTarget = targets[horizontal]
+  ui.verticalScrollTarget = targets[vertical]
+  ui.scrollFolded = true
+
+
+proc startAxisGesture(ui: var Ui) =
+  let change = -ui.scrollPixels
   let strong = if abs(change.y) >= abs(change.x): 1 else: 0
   let weak = 1 - strong
   var targets: array[2, Id]
@@ -1539,14 +1593,65 @@ proc startScrollGesture(ui: var Ui) =
   ui.verticalScrollTarget = targets[1]
 
 
+proc beginScrollGesture(ui: var Ui) =
+  let bar = ui.hoveredScrollBar
+  ui.horizontalScrollTarget = 0
+  ui.verticalScrollTarget = 0
+  ui.scrollHeld = vec2(0, 0)
+  ui.scrollFolded = false
+  ui.scrollDeciding = bar == 0
+
+  if bar != 0:
+    ui.startBarGesture(bar)
+
+
+proc decideScrollGesture(ui: var Ui) =
+  ui.scrollHeld += ui.scrollPixels
+  ui.scrollPixels = vec2(0, 0)
+
+  if max(abs(ui.scrollHeld.x), abs(ui.scrollHeld.y)) < scrollDecision:
+    return
+
+  ui.scrollDeciding = false
+  ui.scrollPixels = ui.scrollHeld
+  ui.startAxisGesture()
+
+
+proc dominant(delta: Vec2): float32 =
+  if abs(delta.x) > abs(delta.y):
+    return delta.x
+
+  delta.y
+
+
+proc wheelDelta(ui: Ui; target: Id): Vec2 =
+  var pixels = ui.scrollPixels
+
+  if ui.scrollFolded:
+    pixels = vec2(pixels.dominant, pixels.dominant)
+
+  let horizontal = if ui.horizontalScrollTarget == target: pixels.x else: 0
+  let vertical = if ui.verticalScrollTarget == target: pixels.y else: 0
+  vec2(horizontal, vertical)
+
+
+proc linkScrollBar(ui: var Ui; bar: Handle; port: Id; axis: Orientation) =
+  ui.scrollBars[bar.id] = ScrollBarLink(port: port, axis: axis)
+
+
 proc routeScroll(ui: var Ui) =
-  if ui.mouse.scrollPixels == vec2(0, 0):
+  ui.scrollPixels = ui.mouse.scrollPixels
+
+  if ui.scrollPixels == vec2(0, 0):
     return
 
   if ui.time - ui.scrollGestureTime > scrollGestureGap:
-    ui.startScrollGesture()
+    ui.beginScrollGesture()
 
   ui.scrollGestureTime = ui.time
+
+  if ui.scrollDeciding:
+    ui.decideScrollGesture()
 
 
 proc hitTest(ui: var Ui) =
@@ -1819,6 +1924,45 @@ proc takeEscape(ui: var Ui): bool =
       return true
 
 
+proc endDrag(ui: var Ui) =
+  ui.dragDrop.source = 0
+  ui.dragDrop.payload = nil
+  ui.dragDrop.target = 0
+  ui.dragDrop.released = false
+
+
+proc dropTargetUnder(ui: Ui): Id =
+  var current = ui.hoverId
+
+  while current != 0 and current notin ui.dragDrop.previousTargets and current in ui.previousBounds:
+    current = ui.previousBounds[current].parent
+
+  if current in ui.dragDrop.previousTargets:
+    return current
+
+
+proc trackDrag(ui: var Ui) =
+  let button = ui.mouse.buttons[MouseButton.left]
+
+  let idle = not button.down and not button.released
+
+  if idle:
+    ui.dragDrop.cancelled = false
+
+  if idle or ui.dragDrop.released:
+    ui.endDrag()
+
+  if ui.dragDrop.source != 0 and ui.takeEscape():
+    ui.endDrag()
+    ui.dragDrop.cancelled = true
+
+  if ui.dragDrop.source == 0:
+    return
+
+  ui.dragDrop.target = ui.dropTargetUnder()
+  ui.dragDrop.released = button.released
+
+
 proc seconds(): float64 =
   getMonoTime().ticks.float64 / 1e9
 
@@ -1840,6 +1984,7 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; tim
     ui.collectKeyboard(event)
 
   ui.hitTest()
+  ui.trackDrag()
   ui.trackHover()
   ui.blurOutside()
   ui.navigateFocus()
@@ -1850,6 +1995,7 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; tim
   ui.scopes.setLen(0)
   ui.scopes.add 0
   ui.used.clear()
+  ui.scrollBars.clear()
 
 
 proc clipped(clip, box: ClipRect; style: ComputedStyle): ClipRect =
@@ -2254,9 +2400,14 @@ proc endFrame*(ui: var Ui): DrawList =
       ui.activeIds[button] = 0
 
   swap(ui.previousBounds, ui.currentBounds)
+  swap(ui.previousScrollBars, ui.scrollBars)
   ui.currentBounds.clear()
   swap(ui.previousOrder, ui.currentOrder)
   ui.currentOrder.setLen(0)
+  swap(ui.dragDrop.previousSources, ui.dragDrop.sources)
+  ui.dragDrop.sources.clear()
+  swap(ui.dragDrop.previousTargets, ui.dragDrop.targets)
+  ui.dragDrop.targets.clear()
 
   ui.settleFocus()
   ui.frontWindow = ui.currentFrontWindow

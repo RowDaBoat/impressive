@@ -152,6 +152,8 @@ const
   help = class("help")
   pad = class("pad")
   quiet = class("quiet")
+  tray = class("tray")
+  fruit = class("fruit")
 
 let
   pageColor = color(0.07, 0.07, 0.09)
@@ -922,7 +924,7 @@ let theme = newTheme([
   rule((sectionScroll > widgetBodyClass) > widgetViewportClass, [
     gap 10
   ]),
-  rule(scrollBoxClass and selectListClass, [
+  rule(scrollBoxClass and listClass, [
     width 320,
     height 220,
     gap 0
@@ -944,6 +946,33 @@ let theme = newTheme([
   rule(selectableClass > widgetLabelClass, [
     fontSize 14,
     textColor white
+  ]),
+  rule(scrollBoxClass and listClass and tray, [
+    width 200
+  ]),
+  rule(dropTarget(listClass), [
+    outline 1,
+    outlineColor accentColor
+  ]),
+  rule(dragged(selectableClass), [
+    background edgeColor
+  ]),
+  rule(dragPreviewClass, [
+    padding(4, 8),
+    radius 4,
+    background edgeColor
+  ]),
+  rule(dropMarkerClass, [
+    radius 1,
+    background accentColor
+  ]),
+  rule(fruit, [
+    padding(4, 10),
+    radius 4,
+    background edgeColor,
+    hover [
+      background accentPressed
+    ]
   ]),
 
   rule(imageClass and picture, [
@@ -1242,10 +1271,30 @@ type
     dialog: WindowState
     opening: bool
 
+  ShelfItems = object
+    shelf: int
+    names: seq[string]
+
+  ShelfDrop = object
+    found: bool
+    origin: int
+    shelf: int
+    index: int
+    names: seq[string]
+
+  Shelves = object
+    items: array[2, seq[string]]
+    selections: array[2, Selection[string]]
+    scrolls: array[2, Vec2]
+    added: int
+    pending: ShelfDrop
+
   ListsExample = object
     window: WindowState
     outlinerOpen: bool
     playlistOpen: bool
+    shelvesOpen: bool
+    shelves: Shelves
 
   LinesExample = object
     window: WindowState
@@ -2713,7 +2762,7 @@ proc outliner(ui: var Ui; selections: var Selections) =
   ui.section("Outliner"):
     ui.checkbox(selections.nodes.multiple, "Multiple selection")
 
-    ui.selectList(selections.nodes, selections.nodesScroll):
+    ui.list(selections.nodes, selections.nodesScroll):
       for index in 0 ..< sceneNodes.len:
         ui.sceneRow(selections, index)
 
@@ -2726,7 +2775,7 @@ proc outliner(ui: var Ui; selections: var Selections) =
 
 proc playlist(ui: var Ui; selections: var Selections) =
   ui.section("Playlist"):
-    let list = ui.selectList(selections.tracks, selections.tracksScroll):
+    let list = ui.list(selections.tracks, selections.tracksScroll):
       for index, track in tracks:
         if ui.selectable(selections.tracks, index, track).activated:
           selections.playing = index
@@ -2962,6 +3011,106 @@ proc overlaysWindow(ui: var Ui; state: var State) =
       ui.renameModal(state.rename)
 
 
+proc acceptDrop[T](ui: var Ui; target: Handle; kind: typedesc[T]; shelf, index: int; pending: var ShelfDrop) =
+  let drop = ui.dropTarget(target, T)
+  let row = index >= 0
+  let slot = if row: drop.insertion(index) else: -1
+
+  if row:
+    ui.dropMarker(drop)
+
+  if not drop.dropped:
+    return
+
+  when T is ShelfItems:
+    pending = ShelfDrop(found: true, origin: drop.payload.shelf, shelf: shelf, index: slot, names: drop.payload.names)
+  elif T is string:
+    pending = ShelfDrop(found: true, origin: -1, shelf: shelf, index: slot, names: @[drop.payload])
+
+
+proc draggedLabel(names: seq[string]): string =
+  if names.len == 1:
+    return names[0]
+
+  $names.len & " fruits"
+
+
+proc shelfRow(ui: var Ui; shelves: var Shelves; shelf, index: int) =
+  let name = shelves.items[shelf][index]
+  let row = ui.selectable(shelves.selections[shelf], name, name)
+  let names = shelves.selections[shelf].dragged(name)
+  ui.dragSource(row, ShelfItems(shelf: shelf, names: names))
+
+  ui.dragPreview(row):
+    ui.text(draggedLabel(names), [label])
+
+  ui.acceptDrop(row, ShelfItems, shelf, index, shelves.pending)
+  ui.acceptDrop(row, string, shelf, index, shelves.pending)
+
+
+proc shelfList(ui: var Ui; shelves: var Shelves; shelf: int) =
+  let list = ui.list(shelves.selections[shelf], shelves.scrolls[shelf], [tray]):
+    for index in 0 ..< shelves.items[shelf].len:
+      ui.shelfRow(shelves, shelf, index)
+
+  ui.acceptDrop(list, ShelfItems, shelf, -1, shelves.pending)
+  ui.acceptDrop(list, string, shelf, -1, shelves.pending)
+
+
+proc newFruit(ui: var Ui; shelves: Shelves) =
+  let name = "Fruit " & $(shelves.added + 1)
+  let source = ui.box([fruit]):
+    ui.text("Drag a new fruit", [label])
+
+  ui.dragSource(source, name)
+
+  ui.dragPreview(source):
+    ui.text(name, [label])
+
+
+proc remove(list: var seq[string]; names: openArray[string]) =
+  var kept: seq[string]
+
+  for name in list:
+    if name notin names:
+      kept.add name
+
+  list = kept
+
+
+proc applyDrop(shelves: var Shelves) =
+  let drop = shelves.pending
+  shelves.pending = ShelfDrop()
+
+  if not drop.found:
+    return
+
+  let index = if drop.index < 0: shelves.items[drop.shelf].len else: drop.index
+
+  if drop.origin < 0:
+    inc shelves.added
+
+  if drop.origin >= 0 and drop.origin != drop.shelf:
+    shelves.items[drop.origin].remove(drop.names)
+    shelves.selections[drop.origin].clear()
+
+  shelves.items[drop.shelf].moveTo(drop.names, index)
+  shelves.selections[drop.shelf].select(drop.names)
+
+
+proc shelvesDemo(ui: var Ui; shelves: var Shelves) =
+  ui.section("Drag and drop"):
+    ui.box([group]):
+      ui.shelfList(shelves, 0)
+      ui.shelfList(shelves, 1)
+
+    ui.newFruit(shelves)
+    shelves.applyDrop()
+    ui.text("drag rows to reorder them or move them to the other list, selected rows move together", [caption],
+      listCaption)
+    ui.text("drop the new fruit on a list, Escape cancels a drag", [caption], listCaption)
+
+
 proc initialListsExample(): ListsExample =
   ListsExample(
     window: WindowState(
@@ -2970,7 +3119,18 @@ proc initialListsExample(): ListsExample =
       size: vec2(720, 560)
     ),
     outlinerOpen: true,
-    playlistOpen: true
+    playlistOpen: true,
+    shelvesOpen: true,
+    shelves: Shelves(
+      items: [
+        @["Apple", "Banana", "Cherry", "Date", "Elderberry", "Fig"],
+        @["Grape", "Kiwi", "Lemon"]
+      ],
+      selections: [
+        Selection[string](multiple: true),
+        Selection[string](multiple: true)
+      ]
+    )
   )
 
 
@@ -2984,6 +3144,9 @@ proc listsWindow(ui: var Ui; state: var State) =
 
     ui.collapsingHeader(state.listsExample.playlistOpen, "Playlist", [foldout]):
       ui.playlist(state.selections)
+
+    ui.collapsingHeader(state.listsExample.shelvesOpen, "Drag and drop", [foldout]):
+      ui.shelvesDemo(state.listsExample.shelves)
 
 
 proc initialLinesExample(): LinesExample =
@@ -3026,6 +3189,7 @@ proc showcase(ui: var Ui; state: var State) =
     ui.menuDemo(state)
 
     if state.menus.resetLayout:
+      state.menus.resetLayout = false
       state.resetLayout()
 
     ui.box([page]):

@@ -53,7 +53,7 @@ type
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable,
     clickThrough, selectable, overlap, resizable, movable, modal, reorderable, focusable, trapFocus,
     autoLink, underline, language,
-    hover, active, focus, disabled, checked, front, selected
+    hover, active, focus, disabled, checked, front, selected, dragged, dropTarget
 
   Property* = object
     case kind*: PropertyKind
@@ -97,7 +97,8 @@ type
     of PropertyKind.language:
       name*: string
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
-       PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.selected:
+       PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.selected,
+       PropertyKind.dragged, PropertyKind.dropTarget:
       properties*: seq[Property]
 
   ComputedStyle* = object
@@ -248,8 +249,10 @@ const
   menuArrowClass* = class("menuArrow")
   separatorClass* = class("separator")
   separatorLineClass* = class("separatorLine")
-  selectListClass* = class("selectList")
+  listClass* = class("list")
   selectableClass* = class("selectable")
+  dragPreviewClass* = class("dragPreview")
+  dropMarkerClass* = class("dropMarker")
 
 
 proc sides(top, right, bottom, left: float32): Sides =
@@ -497,6 +500,14 @@ proc selected*(properties: openArray[Property]): Property =
   Property(kind: PropertyKind.selected, properties: @properties)
 
 
+proc dragged*(properties: openArray[Property]): Property =
+  Property(kind: PropertyKind.dragged, properties: @properties)
+
+
+proc dropTarget*(properties: openArray[Property]): Property =
+  Property(kind: PropertyKind.dropTarget, properties: @properties)
+
+
 proc resizable*(enabled: bool): Property =
   Property(kind: PropertyKind.resizable, enabled: enabled)
 
@@ -599,7 +610,8 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.underline: computed.underline = property.length
     of PropertyKind.language: computed.language = property.name
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
-       PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.selected: discard
+       PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.selected,
+       PropertyKind.dragged, PropertyKind.dropTarget: discard
 
 
 proc applyState*(computed: var ComputedStyle; properties: openArray[Property]; kind: PropertyKind) =

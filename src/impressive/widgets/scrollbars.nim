@@ -10,6 +10,7 @@ import ../image
 import ../core {.all.}
 import common {.all.}
 
+privateAccess(Ui)
 privateAccess(Handle)
 
 
@@ -26,6 +27,13 @@ proc scrollParts(ui: var Ui; offset, content, viewport: float32; orientation: Or
   ui.part("before", widgetRestClass, [mainSize(orientation, 0), grow(before)])
   ui.part("knob", widgetThumbClass, [mainSize(orientation, 0), grow(thumb)])
   ui.part("after", widgetRestClass, [mainSize(orientation, 0), grow(after)])
+
+
+proc barWheel(ui: Ui; bar: Handle; orientation: Orientation): float32 =
+  if ui.nodes[bar.node].style.disabled:
+    return 0
+
+  ui.wheelDelta(bar.id)[orientation.ord]
 
 
 proc thumbFraction(ui: Ui; id: Id; orientation: Orientation): float32 =
@@ -53,7 +61,8 @@ proc scrollbarAt*(
     @[orientedDirection(orientation)] & @style
   )
   let range = max(content - viewport, 0)
-  var moved = clamp(offset, 0, range)
+  ui.linkScrollBar(result, result.id, orientation)
+  var moved = clamp(offset - ui.barWheel(result, orientation), 0, range)
   ui.grab(result, orientation)
 
   if result.held and range > 0:

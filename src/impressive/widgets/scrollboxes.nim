@@ -50,10 +50,7 @@ proc wheel(ui: Ui; root: Handle; viewport: Id): Vec2 =
   if ui.nodes[root.node].style.disabled:
     return vec2(0, 0)
 
-  let delta = ui.mouse.scrollPixels
-  let horizontal = if ui.horizontalScrollTarget == viewport: delta.x else: 0
-  let vertical = if ui.verticalScrollTarget == viewport: delta.y else: 0
-  vec2(horizontal, vertical)
+  ui.wheelDelta(viewport)
 
 
 proc clampOffset(offset, content, view: Vec2): Vec2 =
@@ -137,7 +134,10 @@ proc scrollCorner(ui: var Ui; bar: Handle) =
 proc bottomBar(ui: var Ui; frame: ScrollFrame; offset: var float32; bar: Handle) =
   let spacing = ui.nodes[frame.body.node].style.gap
   let row = ui.boxAt(hash("bottom"), "", [], [direction(Direction.row), gap(spacing)])
-  ui.scrollbarAt(hash("horizontal"), offset, frame.content.x, frame.view.x, horizontal, [], [grow(1)])
+  let horizontalBar = ui.scrollbarAt(hash("horizontal"), offset, frame.content.x, frame.view.x, horizontal, [], [
+    grow(1)
+  ])
+  ui.linkScrollBar(horizontalBar, frame.viewport.id, horizontal)
   ui.scrollCorner(bar)
   ui.closeBox(row)
 
@@ -150,6 +150,7 @@ proc closeScrollBox*(ui: var Ui; frame: ScrollFrame; offset: var Vec2): Handle {
 
   if frame.verticalBar:
     bar = ui.scrollbarAt(hash("vertical"), moved.y, frame.content.y, frame.view.y, vertical, [], [])
+    ui.linkScrollBar(bar, frame.viewport.id, vertical)
 
   ui.closeBox(frame.body)
 

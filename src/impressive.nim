@@ -22,6 +22,7 @@ import impressive/widgets/collapsingheaders
 import impressive/widgets/menus
 import impressive/widgets/separators
 import impressive/widgets/selections
+import impressive/widgets/draganddrop
 
 export core
 export labels
@@ -47,3 +48,4 @@ export collapsingheaders
 export menus
 export separators
 export selections
+export draganddrop
