@@ -423,9 +423,33 @@ proc pasteable(text: string; multiline: bool): string =
     result.add rune.pasted(multiline)
 
 
+const
+  shortcutModifier = when defined(macosx): super else: control
+  wordModifier = when defined(macosx): alt else: control
+
+
 proc isShortcut(modifiers: set[Modifier]): bool =
-  const shortcutModifier = when defined(macosx): super else: control
   shortcutModifier in modifiers and alt notin modifiers
+
+
+proc commandArrow(key: Key): Key =
+  case key
+  of leftKey, upKey: homeKey
+  of rightKey, downKey: endKey
+  else: key
+
+
+proc withMacArrows(event: Event): Event =
+  result = event
+  let arrow = event.kind == keyDown and event.key in {leftKey, rightKey, upKey, downKey}
+
+  if not defined(macosx) or not arrow or super notin event.modifiers:
+    return
+
+  result.key = event.key.commandArrow
+
+  if event.key in {leftKey, rightKey}:
+    result.modifiers.excl super
 
 
 proc eraseBack(text: var string; edit: var TextEdit; modifiers: set[Modifier]) =
@@ -435,7 +459,7 @@ proc eraseBack(text: var string; edit: var TextEdit; modifiers: set[Modifier]) =
 
   let stops = text.clusterStops
 
-  if control in modifiers:
+  if wordModifier in modifiers:
     text.eraseRange(edit, text.wordStart(stops, edit.caret), edit.caret, noGroup)
     return
 
@@ -449,7 +473,7 @@ proc eraseForward(text: var string; edit: var TextEdit; modifiers: set[Modifier]
 
   let stops = text.clusterStops
 
-  if control in modifiers:
+  if wordModifier in modifiers:
     text.eraseRange(edit, edit.caret, text.wordEnd(stops, edit.caret), noGroup)
     return
 
@@ -457,7 +481,7 @@ proc eraseForward(text: var string; edit: var TextEdit; modifiers: set[Modifier]
 
 
 proc collapses(edit: TextEdit; modifiers: set[Modifier]): bool =
-  edit.hasSelection and modifiers * {shift, control} == {}
+  edit.hasSelection and modifiers * {shift, wordModifier} == {}
 
 
 proc stepLeft(text: string; edit: var TextEdit; modifiers: set[Modifier]) =
@@ -466,7 +490,7 @@ proc stepLeft(text: string; edit: var TextEdit; modifiers: set[Modifier]) =
     return
 
   let stops = text.clusterStops
-  let target = if control in modifiers: text.wordStart(stops, edit.caret) else: stops.previousStop(edit.caret)
+  let target = if wordModifier in modifiers: text.wordStart(stops, edit.caret) else: stops.previousStop(edit.caret)
   edit.moveTo(target, shift in modifiers)
 
 
@@ -476,7 +500,7 @@ proc stepRight(text: string; edit: var TextEdit; modifiers: set[Modifier]) =
     return
 
   let stops = text.clusterStops
-  let target = if control in modifiers: text.wordEnd(stops, edit.caret) else: stops.nextStop(edit.caret)
+  let target = if wordModifier in modifiers: text.wordEnd(stops, edit.caret) else: stops.nextStop(edit.caret)
   edit.moveTo(target, shift in modifiers)
 
 
@@ -508,7 +532,7 @@ proc stepPage(text: string; edit: var TextEdit; atlas: Atlas; layout: TextLayout
 
 
 proc home(text: string; edit: var TextEdit; atlas: Atlas; layout: TextLayout; modifiers: set[Modifier]) =
-  if control in modifiers:
+  if shortcutModifier in modifiers:
     edit.moveTo(0, shift in modifiers)
     return
 
@@ -517,7 +541,7 @@ proc home(text: string; edit: var TextEdit; atlas: Atlas; layout: TextLayout; mo
 
 
 proc toEnd(text: string; edit: var TextEdit; atlas: Atlas; layout: TextLayout; modifiers: set[Modifier]) =
-  if control in modifiers:
+  if shortcutModifier in modifiers:
     edit.moveTo(text.len, shift in modifiers)
     return
 
@@ -579,11 +603,6 @@ proc undoKey(text: var string; edit: var TextEdit; modifiers: set[Modifier]) =
   text.undoEdit(edit)
 
 
-proc redoKey(text: var string; edit: var TextEdit; modifiers: set[Modifier]) =
-  if modifiers.isShortcut:
-    text.redoEdit(edit)
-
-
 proc breaksGroup(key: Key; modifiers: set[Modifier]): bool =
   case key
   of leftKey, rightKey, upKey, downKey, pageUpKey, pageDownKey, homeKey, endKey, escapeKey: true
@@ -628,7 +647,6 @@ proc pressKey(
   of xKey: text.cut(edit, modifiers, typing)
   of vKey: text.paste(edit, modifiers, layout, typing)
   of zKey: text.undoKey(edit, modifiers)
-  of yKey: text.redoKey(edit, modifiers)
 
 
 proc typeEvent(
@@ -640,7 +658,9 @@ proc typeEvent(
   typing: var Typing
 ) =
   case event.kind
-  of keyDown: text.pressKey(edit, event.key, event.modifiers, atlas, layout, typing)
+  of keyDown:
+    let press = event.withMacArrows
+    text.pressKey(edit, press.key, press.modifiers, atlas, layout, typing)
   of character:
     edit.hasGoal = false
     edit.keepView = false
@@ -733,7 +753,8 @@ proc readFrom(ui: var Ui; text: string; layout: TextLayout) =
 
   for event in ui.keyboard:
     if event.kind == keyDown:
-      text.readKey(edit, event.key, event.modifiers, ui.atlas, layout, typing)
+      let press = event.withMacArrows
+      text.readKey(edit, press.key, press.modifiers, ui.atlas, layout, typing)
 
   edit.snap(text)
   ui.textEdit = move edit

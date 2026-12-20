@@ -29,7 +29,6 @@ const
     (KEY_C, cKey),
     (KEY_V, vKey),
     (KEY_X, xKey),
-    (KEY_Y, yKey),
     (KEY_Z, zKey)
   ]
 

@@ -38,12 +38,12 @@
   - Text fields brought key down events for editing, navigation and their shortcuts; key up, the other keys and per-key queries remain.
 - [ ] Modifiers: shift, ctrl, alt, super
   - Key and mouse button events carry them; queries for the app remain.
-- [ ] Shortcuts
-  - Text fields handle ctrl+a, c, x, v, z and y themselves; shortcuts for the app remain.
+- [x] Shortcuts
+  - Text fields handle ctrl+a, c, x, v, z and ctrl+shift+z themselves; shortcuts for the app remain.
 - [x] Character input
 - [x] Double and triple click
 - [ ] Drag threshold
-- [ ] Mouse cursor shapes
+- [x] Mouse cursor shapes
 - [x] Clipboard: get and set text through platform-provided hooks, also usable by the app
 - [ ] Drag and drop: sources, targets, payloads, peek before accepting
 

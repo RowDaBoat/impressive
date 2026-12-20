@@ -42,7 +42,7 @@ type
 
   Key* = enum
     backspaceKey, deleteKey, leftKey, rightKey, upKey, downKey, homeKey, endKey, pageUpKey, pageDownKey,
-    enterKey, escapeKey, tabKey, spaceKey, aKey, cKey, vKey, xKey, yKey, zKey
+    enterKey, escapeKey, tabKey, spaceKey, aKey, cKey, vKey, xKey, zKey
 
   Event* = object
     modifiers*: set[Modifier]

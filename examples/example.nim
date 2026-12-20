@@ -1750,7 +1750,7 @@ proc menuDemo(ui: var Ui; menus: var Menus) =
         if ui.menuItem("Undo", "Ctrl+Z").clicked:
           menus.last = "Undo"
 
-        ui.menuItem("Redo", "Ctrl+Y", enabled = false)
+        ui.menuItem("Redo", "Ctrl+Shift+Z", enabled = false)
 
       ui.viewMenu(menus)
 
@@ -2449,8 +2449,8 @@ proc longInputs(ui: var Ui; inputs: var TextInputs) =
       [caption], [wrap true]
     )
     ui.text(
-      "ctrl+x, c and v cut, copy and paste, ctrl+z undoes, ctrl+y redoes, double click selects a word, triple click" &
-      " everything, dragging a selection moves it",
+      "ctrl+x, c and v cut, copy and paste, ctrl+z undoes, ctrl+shift+z redoes, double click selects a word," &
+      " triple click everything, dragging a selection moves it",
       [caption], [wrap true]
     )
 
