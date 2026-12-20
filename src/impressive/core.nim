@@ -71,6 +71,7 @@ type
 
   Mouse = object
     position: Vec2
+    motion: Vec2
     scroll: Vec2
     scrollPixels: Vec2
     shift: bool
@@ -91,6 +92,8 @@ type
     downButtons: set[MouseButton]
     upButtons: set[MouseButton]
     dismissedButtons: set[MouseButton]
+    pointerMotion: Vec2
+    pressPoints: array[MouseButton, Vec2]
     changed: bool
     checked: bool
     closed: bool
@@ -308,6 +311,11 @@ type
     drop: int
     keepView: bool
 
+  Area* = object
+    position*: Vec2
+    size*: Vec2
+    content*: Vec2
+
   Bounds = object
     parent: Id
     position: Vec2
@@ -463,6 +471,16 @@ proc scroll*(handle: Handle): Vec2 =
   handle.scrollDelta
 
 
+proc dragDelta*(handle: Handle; button = MouseButton.left): Vec2 =
+  if button in handle.heldButtons:
+    return handle.pointerMotion
+
+
+proc pressPoint*(handle: Handle; button = MouseButton.left): Vec2 =
+  if button in handle.heldButtons:
+    return handle.pressPoints[button]
+
+
 proc pressed*(handle: Handle; button = MouseButton.left): bool =
   button in handle.pressedButtons
 
@@ -529,6 +547,10 @@ proc expanded*(frame: WindowFrame): bool =
 
 proc clickCount*(handle: Handle; button = MouseButton.left): int =
   handle.clickCounts[button]
+
+
+proc mousePosition*(ui: Ui): Vec2 =
+  ui.mouse.position
 
 
 proc mouseCursor*(ui: Ui): MouseCursor =
@@ -1070,6 +1092,8 @@ proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
 
     if held:
       result.heldButtons.incl button
+      result.pointerMotion = ui.mouse.motion
+      result.pressPoints[button] = state.pressPosition
 
     if held and result.hovered:
       result.pressedButtons.incl button
@@ -1863,6 +1887,7 @@ proc navigateFocus(ui: var Ui) =
 
 
 proc beginInput(mouse: var Mouse) =
+  mouse.motion = vec2(0, 0)
   mouse.scroll = vec2(0, 0)
   mouse.scrollPixels = vec2(0, 0)
 
@@ -1892,6 +1917,9 @@ proc apply(mouse: var Mouse; event: Event) =
 
   case event.kind
   of mouseMove:
+    if mouse.position.x > -Inf:
+      mouse.motion += event.position - mouse.position
+
     mouse.position = event.position
   of mouseDown:
     mouse.buttons[event.button].countClick(mouse.position, event.time)
@@ -2045,6 +2073,11 @@ proc lookup(ui: Ui; id: Id): Bounds =
     return Bounds(position: node.position, size: node.size)
 
   ui.previousBounds.getOrDefault(id)
+
+
+proc area*(ui: Ui; handle: Handle): Area =
+  let bounds = ui.previousBounds.getOrDefault(handle.id)
+  Area(position: bounds.position, size: bounds.size, content: bounds.content)
 
 
 proc resolve(ui: Ui; anchor: Anchor; parent: Id): Vec2 =

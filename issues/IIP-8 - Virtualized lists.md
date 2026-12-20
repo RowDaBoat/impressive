@@ -1,5 +1,5 @@
 # IIP-8 - Virtualized lists
-**Status:** WIP
+**Status:** Closed
 
 
 ## Requirement
@@ -22,3 +22,9 @@ Rows must be as tall as the row height, and the list has no gap between rows.
 
 ## References
 - [IIP-10 - Selectable list items](IIP-10%20-%20Selectable%20list%20items.md)
+
+
+## Resolution
+`ui.longList(selection, offset, items, rowHeight, row)` in `widgets/selections.nim`. It runs its body only for the rows in view, plus two rows of overscan, with spacers before and after so the scroll range and thumb match the full list. `Selection[T]` is given every item, so ranges, select all and the keyboard (arrows, Home, End) work across rows that are not built, and a key move scrolls its row into view. Rows must be `rowHeight` tall and the list has no gap. The example's Lists window shows a 10,000 row list.
+
+Dragging a selection past the list's edge does not scroll it.
