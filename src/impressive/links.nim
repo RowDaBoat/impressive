@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/strutils
 
 const
@@ -68,3 +71,6 @@ proc findLinks*(text: string): seq[Slice[int]] =
       result.add link
 
     index = text.find("http", next)
+
+
+{.pop.}

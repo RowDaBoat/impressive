@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/sets
@@ -122,3 +125,6 @@ template tooltip*(ui: var Ui; target: Handle; body: untyped): Handle =
     body
 
   ui.closeTooltip(tip)
+
+
+{.pop.}

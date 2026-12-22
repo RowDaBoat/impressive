@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/tables
 import std/importutils
@@ -104,3 +107,6 @@ proc keyPressed(ui: Ui; key: Key): bool =
 
 proc pressedOn(ui: Ui; id: Id; key: Key): bool =
   ui.focusId == id and ui.keyPressed(key)
+
+
+{.pop.}

@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/tables
 import std/importutils
@@ -125,3 +128,6 @@ template textInput*(
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.textInputAt(id, value, placeholder, class, style)
+
+
+{.pop.}

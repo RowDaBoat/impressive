@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/os
 import std/strutils
 import std/unicode
@@ -431,3 +434,6 @@ else:
 
     for face in ranked:
       result.add SystemFace(path: face.path, index: face.index)
+
+
+{.pop.}

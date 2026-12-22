@@ -1,4 +1,8 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/algorithm
+import std/hashes
 import std/tables
 import chroma
 import style
@@ -26,10 +30,22 @@ type
     states: seq[set[PropertyKind]]
     found: seq[int]
 
+  StyleKey = object
+    classes: seq[Class]
+    parentClasses: seq[Class]
+    states: set[PropertyKind]
+    parentStates: set[PropertyKind]
+    ancestors: seq[Ancestor]
+
+  CachedStyle = object
+    key: StyleKey
+    style: ComputedStyle
+
   Theme* = ref object
     rules: seq[Rule]
     index: RuleIndex
     entries: seq[Entry]
+    styles: Table[Hash, CachedStyle]
 
   Entry = object
     specificity: int
@@ -824,17 +840,19 @@ let builtinRules = @[
 
 var builtinIndex = indexOf(builtinRules)
 
-const stateOrder = [
-  PropertyKind.hover,
-  PropertyKind.active,
-  PropertyKind.disabled,
-  PropertyKind.checked,
-  PropertyKind.front,
-  PropertyKind.selected,
-  PropertyKind.focus,
-  PropertyKind.dragged,
-  PropertyKind.dropTarget
-]
+const
+  styleCacheLimit = 4096
+  stateOrder = [
+    PropertyKind.hover,
+    PropertyKind.active,
+    PropertyKind.disabled,
+    PropertyKind.checked,
+    PropertyKind.front,
+    PropertyKind.selected,
+    PropertyKind.focus,
+    PropertyKind.dragged,
+    PropertyKind.dropTarget
+  ]
 
 
 proc specificity(selector: Selector): int =
@@ -979,6 +997,90 @@ proc hasNestedRules*(theme: Theme; classes: openArray[Class]): bool =
   builtinIndex.hasNested(classes) or not theme.isNil and theme.index.hasNested(classes)
 
 
+proc ruleStyle(
+  theme: Theme;
+  classes, parentClasses: openArray[Class];
+  states, parentStates: set[PropertyKind];
+  ancestors: openArray[Ancestor]
+): ComputedStyle =
+  result = ComputedStyle()
+  builtinIndex.gather(classes)
+
+  for index in builtinIndex.found:
+    if builtinRules[index].selector.matches(classes, parentClasses, states, parentStates, ancestors):
+      result.apply(builtinRules[index].properties)
+
+  if not theme.isNil:
+    theme.gatherEntries(classes, parentClasses, states, parentStates, ancestors)
+    result.applyEntries(theme)
+
+
+proc same[T](stored: seq[T]; values: openArray[T]): bool =
+  if stored.len != values.len:
+    return false
+
+  for index, value in values:
+    if stored[index] != value:
+      return false
+
+  true
+
+
+proc holds(
+  key: StyleKey;
+  classes, parentClasses: openArray[Class];
+  states, parentStates: set[PropertyKind];
+  ancestors: openArray[Ancestor]
+): bool =
+  key.states == states and key.parentStates == parentStates and key.classes.same(classes) and
+    key.parentClasses.same(parentClasses) and key.ancestors.same(ancestors)
+
+
+proc keyHash(
+  classes, parentClasses: openArray[Class];
+  states, parentStates: set[PropertyKind];
+  ancestors: openArray[Ancestor]
+): Hash =
+  result = hash(classes) !& hash(parentClasses) !& hash(states) !& hash(parentStates)
+
+  for ancestor in ancestors:
+    result = result !& hash(ancestor.classes) !& hash(ancestor.states)
+
+  result = !$result
+
+
+proc cachedRuleStyle(
+  theme: Theme;
+  classes, parentClasses: openArray[Class];
+  states, parentStates: set[PropertyKind];
+  ancestors: openArray[Ancestor]
+): ComputedStyle =
+  if theme.isNil:
+    return theme.ruleStyle(classes, parentClasses, states, parentStates, ancestors)
+
+  let hashed = keyHash(classes, parentClasses, states, parentStates, ancestors)
+
+  theme.styles.withValue(hashed, cached):
+    if cached.key.holds(classes, parentClasses, states, parentStates, ancestors):
+      return cached.style
+
+  result = theme.ruleStyle(classes, parentClasses, states, parentStates, ancestors)
+
+  if theme.styles.len >= styleCacheLimit:
+    theme.styles.clear()
+
+  theme.styles[hashed] = CachedStyle(
+    key: StyleKey(
+      classes: @classes,
+      parentClasses: @parentClasses,
+      states: states,
+      parentStates: parentStates,
+      ancestors: @ancestors
+    ),
+    style: result
+  )
+
+
 proc compute*(
   theme: Theme;
   classes, parentClasses: openArray[Class];
@@ -995,17 +1097,8 @@ proc compute*(
   dropTarget = false;
   ancestors: openArray[Ancestor] = []
 ): ComputedStyle =
-  result = ComputedStyle()
   let states = statesOf(hovered, pressed, disabled, checked, front, selected, focused, dragged, dropTarget)
-  builtinIndex.gather(classes)
-
-  for index in builtinIndex.found:
-    if builtinRules[index].selector.matches(classes, parentClasses, states, parentStates, ancestors):
-      result.apply(builtinRules[index].properties)
-
-  if not theme.isNil:
-    theme.gatherEntries(classes, parentClasses, states, parentStates, ancestors)
-    result.applyEntries(theme)
+  result = theme.cachedRuleStyle(classes, parentClasses, states, parentStates, ancestors)
 
   result.apply(inline)
 
@@ -1035,3 +1128,6 @@ proc compute*(
 
   if dropTarget:
     result.applyState(inline, PropertyKind.dropTarget)
+
+
+{.pop.}

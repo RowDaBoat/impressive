@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/tables
 import std/importutils
@@ -107,3 +110,6 @@ template button*(ui: var Ui; label: string; class: openArray[Class]): Handle =
 
 template button*(ui: var Ui; label: string; style: openArray[Property]): Handle =
   ui.button(label, [], style)
+
+
+{.pop.}

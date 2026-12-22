@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/math
@@ -486,3 +489,6 @@ template fillInt*(
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.fillIntAt(id, value, min, max, centered, negativeColor, positiveColor, clickToSet, class, style)
+
+
+{.pop.}

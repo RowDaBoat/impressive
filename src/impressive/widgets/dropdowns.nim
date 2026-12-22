@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/sets
@@ -177,3 +180,6 @@ template dropdown*[T: enum](
   ui.dropdownAt(id, selected, list, $selected, class, style):
     for value in T:
       ui.option(value, $value)
+
+
+{.pop.}

@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/sets
@@ -183,3 +186,6 @@ template scrollBox*(ui: var Ui; offset: var Vec2; body: untyped): Handle =
 
 template scrollBox*(ui: var Ui; offset: var Vec2; class: openArray[Class]; body: untyped): Handle =
   ui.scrollBox(offset, class, [], body)
+
+
+{.pop.}

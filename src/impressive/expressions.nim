@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/math
 import std/strutils
 
@@ -230,3 +233,6 @@ proc evaluate*(text: string; value: var float64): bool =
 
   value = evaluated
   true
+
+
+{.pop.}

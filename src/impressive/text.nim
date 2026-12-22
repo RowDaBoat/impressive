@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/algorithm
 import std/hashes
 import std/tables
@@ -974,15 +977,24 @@ proc skipSpaces(shape: TextShape; index: int): int =
     inc result
 
 
+proc paragraphEnd(shape: TextShape; start: int): int =
+  result = start
+
+  while result < shape.kinds.len and shape.kinds[result] != newline:
+    inc result
+
+
 proc wrapLines*(shape: TextShape; width: float32; wrap: bool; maxLines: int; ellipsis: bool): seq[TextLine] =
+  if wrap and width <= 0:
+    return shape.wrapLines(Inf, false, maxLines, false)
+
   let count = shape.kinds.len
   var start = 0
+  var stop = -1
 
   while true:
-    var stop = start
-
-    while stop < count and shape.kinds[stop] != newline:
-      inc stop
+    if stop < start:
+      stop = shape.paragraphEnd(start)
 
     var last = stop
     var next = stop + 1
@@ -1017,3 +1029,6 @@ proc size*(shape: TextShape; lines: openArray[TextLine]): tuple[width, height: f
 
   if lines.len > 0:
     result.height = lines[^1].top + lines[^1].ascent - lines[^1].descent
+
+
+{.pop.}

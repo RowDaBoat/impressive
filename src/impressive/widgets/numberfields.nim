@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/math
@@ -397,3 +400,6 @@ template matrixInput*[T: Mat2 | Mat3 | Mat4](
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.matrixInputAt(id, value, decimals, accents, class, style)
+
+
+{.pop.}

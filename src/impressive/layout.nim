@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import vmath
 import style
@@ -44,6 +47,10 @@ type
     grip*: float32
     measured: Vec2
     wraps: bool
+    shaped: bool
+    shapedWidth: float32
+    sized: bool
+    sizedLimit: float32
     position*, size*: Vec2
     scroll*: Vec2
     scrollable*: bool
@@ -168,7 +175,7 @@ proc mainExtent(node: Node; direction: Direction): float32 =
 
 proc item(nodes: seq[Node]; child: int; parent: ComputedStyle): Item =
   let direction = parent.direction
-  let style = nodes[child].style
+  let style {.cursor.} = nodes[child].style
   let margin = style.margin
   result = Item(
     node: child,
@@ -251,7 +258,12 @@ proc distribute(items: var seq[Item]; available, gap: float32; fits: bool): floa
 
 
 proc shapeLines(nodes: var seq[Node]; index: int; width: float32) =
-  let style = nodes[index].style
+  if nodes[index].shaped and nodes[index].shapedWidth == width:
+    return
+
+  nodes[index].shaped = true
+  nodes[index].shapedWidth = width
+  let style {.cursor.} = nodes[index].style
   let lines = nodes[index].shape.wrapLines(width, style.wrap, style.maxLines, style.ellipsis)
   let size = nodes[index].shape.size(lines)
   nodes[index].lines = lines
@@ -285,31 +297,67 @@ proc rewraps(nodes: seq[Node]; item: Item): bool =
   item.main < nodes[item.node].measured.x or nodes.widened(item)
 
 
-proc remeasureWrapped(nodes: var seq[Node]; items: seq[Item]) =
+proc measureChild(nodes: var seq[Node]; child: int; limit: float32) =
+  nodes.measure(child, limit - nodes[child].style.marginTotal.x)
+
+
+proc remeasureWrapped(nodes: var seq[Node]; item: Item; limit: float32) =
+  if item.node == noNode:
+    return
+
+  if nodes.rewraps(item):
+    nodes.measure(item.node, item.main, nodes.widened(item))
+  elif not nodes[item.node].sized:
+    nodes.measureChild(item.node, limit)
+
+
+proc remeasureWrapped(nodes: var seq[Node]; items: seq[Item]; limit: float32) =
   for item in items:
-    if nodes.rewraps(item):
-      nodes.measure(item.node, item.main, nodes.widened(item))
+    nodes.remeasureWrapped(item, limit)
+
+
+proc sizedByWidth(node: Node): bool =
+  node.wraps and node.style.width > 0 and not node.style.overlap
+
+
+proc deferMeasure(nodes: var seq[Node]; child: int) =
+  let style {.cursor.} = nodes[child].style
+  nodes[child].sized = false
+  nodes[child].measured = style.limited(vec2(style.width, 0))
+
+
+proc measureChildren(nodes: var seq[Node]; index: int; limit: float32; distributes: bool) =
+  for child in nodes.children(index):
+    if distributes and nodes[child].sizedByWidth:
+      nodes.deferMeasure(child)
+    else:
+      nodes.measureChild(child, limit)
+
+
+proc isSized(node: Node; limit: float32): bool =
+  node.sized and (not node.wraps or node.sizedLimit == limit)
 
 
 proc measure(nodes: var seq[Node]; index: int; available: float32; assigned = false) =
-  let style = nodes[index].style
+  let style {.cursor.} = nodes[index].style
   let direction = style.direction
   let outer = if style.width > 0 and not assigned: style.width else: available
   let capped = if style.maxWidth > 0: min(outer, style.maxWidth) else: outer
   let limit = max(capped - style.insetTotal.x, 0)
-  var wraps = false
+
+  if nodes[index].isSized(limit):
+    return
+
+  nodes[index].sized = true
+  nodes[index].sizedLimit = limit
+  let distributes = nodes[index].wraps and direction == row and limit < Inf
 
   if nodes[index].text.len > 0:
     nodes.shapeLines(index, if style.wrap: limit else: Inf)
-    wraps = style.wrap
 
-  for child in nodes.children(index):
-    nodes.measure(child, limit - nodes[child].style.marginTotal.x)
-    wraps = wraps or nodes[child].wraps
+  nodes.measureChildren(index, limit, distributes)
 
-  nodes[index].wraps = wraps
-
-  if wraps and direction == row and limit < Inf:
+  if distributes:
     var items: seq[Item]
 
     for child in nodes.flowChildren(index):
@@ -319,7 +367,7 @@ proc measure(nodes: var seq[Node]; index: int; available: float32; assigned = fa
       items.add nodes[index].textItem
 
     discard items.distribute(limit, style.gap, style.mainOverflow == fit)
-    nodes.remeasureWrapped(items)
+    nodes.remeasureWrapped(items, limit)
 
   var mainSum, crossMax: float32
   var count = 0
@@ -369,7 +417,7 @@ proc overlapSpan(align: Align; explicit, measured, available, marginStart, margi
 
 
 proc arrangeOverlap(nodes: var seq[Node]; child: int; position, size: Vec2) =
-  let style = nodes[child].style
+  let style {.cursor.} = nodes[child].style
   let measured = nodes[child].measured
   let horizontal = overlapSpan(style.alignSelf, style.width, measured.x, size.x, style.margin.left, style.margin.right)
   let vertical = overlapSpan(style.alignSelf, style.height, measured.y, size.y, style.margin.top, style.margin.bottom)
@@ -448,7 +496,7 @@ proc arrangeItem(
 proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
   nodes[index].position = position
   nodes[index].size = size
-  let style = nodes[index].style
+  let style {.cursor.} = nodes[index].style
   let direction = style.direction
   let contentPosition = position + style.insetStart - nodes[index].scroll
   let contentSize = max(size - style.insetTotal, vec2(0, 0))
@@ -482,10 +530,26 @@ proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
   nodes[index].content = extent + style.insetTotal
 
 
+proc markWrapping(nodes: var seq[Node]; index: int) =
+  let parent = nodes[index].parent
+
+  if nodes[index].text.len > 0 and nodes[index].style.wrap:
+    nodes[index].wraps = true
+
+  if nodes[index].wraps and nodes[index].kind == boxNode and parent != noNode:
+    nodes[parent].wraps = true
+
+
+proc markWrapping(nodes: var seq[Node]) =
+  for index in countdown(nodes.high, 0):
+    nodes.markWrapping(index)
+
+
 proc layout*(nodes: var seq[Node]; size: Vec2) =
   if nodes.len == 0:
     return
 
+  nodes.markWrapping()
   nodes.measure(0, size.x)
   nodes.arrange(0, vec2(0, 0), size)
 
@@ -542,3 +606,6 @@ proc measureFloating*(nodes: var seq[Node]; index: int; available: float32): Vec
 
 proc arrangeFloating*(nodes: var seq[Node]; index: int; position, size: Vec2) =
   nodes.arrange(index, position, size)
+
+
+{.pop.}

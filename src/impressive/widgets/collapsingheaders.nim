@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/sets
@@ -85,3 +88,6 @@ template collapsingHeader*(ui: var Ui; open: var bool; label: string; body: unty
 
 template collapsingHeader*(ui: var Ui; open: var bool; label: string; class: openArray[Class]; body: untyped): Handle =
   ui.collapsingHeader(open, label, class, [], body)
+
+
+{.pop.}

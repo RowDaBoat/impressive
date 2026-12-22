@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import vmath
 import chroma
 import transform
@@ -397,3 +400,6 @@ proc addCurve*(
 
   drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
   drawList.addCommand(indexOffset, 6, 0, curveShader)
+
+
+{.pop.}

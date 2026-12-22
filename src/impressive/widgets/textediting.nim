@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/algorithm
 import std/sets
 import std/hashes
@@ -1110,3 +1113,6 @@ proc editParts(ui: var Ui; geometry: Geometry; caret: ComputedStyle; visible: Sl
 
 proc caretStyle(ui: var Ui; line: Handle): ComputedStyle =
   ui.peekStyle(hash((line.id, hash("caret"))), [widgetCaretClass], [])
+
+
+{.pop.}

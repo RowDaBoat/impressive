@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/tables
 import std/unicode
 import chroma
@@ -274,3 +277,6 @@ proc colrRasterizer*(data: string): ColorRasterizer =
   let font = loadColr(data)
   result = proc (cluster: string; pixelSize: float32; glyph: var ColorGlyph): bool =
     font.rasterize(cluster, pixelSize, glyph)
+
+
+{.pop.}

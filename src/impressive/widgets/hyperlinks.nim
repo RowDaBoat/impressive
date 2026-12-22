@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/algorithm
 import std/hashes
 import std/tables
@@ -356,3 +359,6 @@ template link*(
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.linkAt(id, label, url, class, style)
+
+
+{.pop.}

@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/sets
@@ -88,3 +91,6 @@ template iconButton*(ui: var Ui; image: Image; class: openArray[Class]): Handle 
 
 template iconButton*(ui: var Ui; image: Image; style: openArray[Property]): Handle =
   ui.iconButton(image, [], style)
+
+
+{.pop.}

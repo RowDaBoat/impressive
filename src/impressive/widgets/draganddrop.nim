@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/sequtils
@@ -220,3 +223,6 @@ proc moveTo*[T](list: var seq[T]; moved: openArray[T]; index: int) =
 
   kept.insert(moved, clamp(slot, 0, kept.len))
   list = kept
+
+
+{.pop.}

@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import chroma
 
@@ -33,3 +36,6 @@ proc image*(width, height: int; pixels: openArray[ColorRGBA]): Image =
 proc nativeImage*(width, height: int; flipped = false): Image =
   inc nativeCount
   Image(id: ImageId(hash(("native", nativeCount))), width: width, height: height, native: true, flipped: flipped)
+
+
+{.pop.}

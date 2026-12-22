@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import chroma
 import nimPNG
 import image
@@ -48,3 +51,6 @@ let
     checkerIcon,
     chevronRightIcon
   ]
+
+
+{.pop.}

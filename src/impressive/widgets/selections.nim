@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/sets
 import std/tables
@@ -650,3 +653,6 @@ template longList*[T](
   body: untyped
 ): Handle =
   ui.longList(selection, offset, items, rowHeight, [], [], row, body)
+
+
+{.pop.}

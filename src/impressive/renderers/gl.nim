@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 when not defined(features.impressive.opengl):
   {.error: "impressive/renderers/gl needs the opengl feature".}
 
@@ -492,3 +495,6 @@ proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
 
   glDisable(GL_SCISSOR_TEST)
   glBindVertexArray(0)
+
+
+{.pop.}

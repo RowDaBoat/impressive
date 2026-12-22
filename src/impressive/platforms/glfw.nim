@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 when not defined(features.impressive.nglfw):
   {.error: "impressive/platforms/glfw needs the nglfw feature".}
 
@@ -238,3 +241,6 @@ proc setCursor*(window: Window; cursor: MouseCursor) =
 
   window.setCursor(cursor.handle)
   shownCursors[window] = cursor
+
+
+{.pop.}

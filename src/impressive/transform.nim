@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import vmath
 
 const
@@ -78,3 +81,6 @@ proc extent*(matrix: Mat3; low, high: Vec2): Extent =
     result.bounded = result.bounded and projected.visible
     result.low = min(result.low, projected.point)
     result.high = max(result.high, projected.point)
+
+
+{.pop.}

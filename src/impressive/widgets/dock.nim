@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/sets
 import std/tables
@@ -900,3 +903,6 @@ template dockSpace*(ui: var Ui; layout: var DockLayout; class: openArray[Class];
 
 template dockSpace*(ui: var Ui; layout: var DockLayout; style: openArray[Property]; body: untyped): Handle =
   ui.dockSpace(layout, [], style, body)
+
+
+{.pop.}

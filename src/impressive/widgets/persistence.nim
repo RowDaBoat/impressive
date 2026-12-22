@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/algorithm
 import std/json
 import std/os
@@ -202,3 +205,6 @@ proc persistLayout*(ui: var Ui; path: string; layout: var DockLayout) =
   writeFile(path, ui.saveLayout(layout))
   ui.persistedLayout = layout
   ui.persistedWindows = ui.windowRecords
+
+
+{.pop.}

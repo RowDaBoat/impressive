@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/sets
 import std/macros
@@ -156,3 +159,6 @@ template chipInput*(
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
   ui.chipInputAt(id, chips, text, placeholder, delimiters, chipOnBlur, class, style)
+
+
+{.pop.}

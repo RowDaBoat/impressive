@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import vmath
 import chroma
@@ -710,3 +713,6 @@ proc compute*(properties: openArray[Property]; hovered = false; pressed = false;
 
   if disabled:
     result.applyState(properties, PropertyKind.disabled)
+
+
+{.pop.}

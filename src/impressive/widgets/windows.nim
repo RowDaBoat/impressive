@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/sets
@@ -578,3 +581,6 @@ template window*(ui: var Ui; state: var WindowState; title: string; class: openA
 
 template window*(ui: var Ui; state: var WindowState; title: string; style: openArray[Property]; body: untyped): Handle =
   ui.window(state, title, [], style, body)
+
+
+{.pop.}

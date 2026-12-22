@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/sets
@@ -111,3 +114,6 @@ template contextMenu*(ui: var Ui; area: Handle; open: var bool; body: untyped): 
     body
 
   ui.closePopup(popupHandle, open)
+
+
+{.pop.}

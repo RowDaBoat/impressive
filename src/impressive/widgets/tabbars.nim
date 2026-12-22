@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/algorithm
 import std/hashes
 import std/macros
@@ -336,3 +339,6 @@ template tab*(ui: var Ui; label: string; class: openArray[Class]; style: openArr
 
 template tab*(ui: var Ui; label: string; select, closable: bool; body: untyped): Handle =
   ui.tab(label, select, closable, [], [], body)
+
+
+{.pop.}

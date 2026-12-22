@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/algorithm
 import std/hashes
 import std/macros
@@ -1077,7 +1080,7 @@ proc drawSegment(ui: var Ui; pen: var Vec2; top: float32; node: Node; line: Text
   let index = node.spans.spanIndex(offset)
   let spanned = node.spans.inside(index, offset)
   let stop = node.shape.runStop(start, line.last, node.spans.boundary(index, offset))
-  let style = if spanned: node.spans[index].style else: node.style
+  let style {.cursor.} = if spanned: node.spans[index].style else: node.style
   let width = node.shape.runWidth(start, stop, line.first)
   let left = pen.x
 
@@ -1334,7 +1337,7 @@ proc computeStyle(
   parentStates: set[PropertyKind];
   ancestors: openArray[Ancestor] = []
 ): ComputedStyle =
-  let parent = ui.nodes[ui.stack[^1]].style
+  let parent {.cursor.} = ui.nodes[ui.stack[^1]].style
   result = ui.stateStyle(handle, class, parentClasses, style, parent.disabled, parentStates, ancestors)
 
   if result.language.len == 0:
@@ -2890,3 +2893,6 @@ template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; time
     discard
 
   ui.endFrame()
+
+
+{.pop.}

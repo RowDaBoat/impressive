@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/macros
 import std/sets
@@ -381,3 +384,6 @@ template menuBar*(ui: var Ui; state: var MenuState; body: untyped): Handle =
 
 template menuBar*(ui: var Ui; state: var MenuState; class: openArray[Class]; body: untyped): Handle =
   ui.menuBar(state, class, [], body)
+
+
+{.pop.}

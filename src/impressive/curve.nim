@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/math
 import vmath
@@ -261,3 +264,6 @@ proc dashRuns*(pieces: openArray[CurvePiece]; length, spacing: float32): seq[Das
   while low <= total:
     result.add pieces.dashRun(cumulative, low, min(low + length, total))
     low += period
+
+
+{.pop.}
