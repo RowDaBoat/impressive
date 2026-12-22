@@ -133,7 +133,7 @@ proc scrollCorner(ui: var Ui; bar: Handle) =
 
 proc bottomBar(ui: var Ui; frame: ScrollFrame; offset: var float32; bar: Handle) =
   let spacing = ui.nodes[frame.body.node].style.gap
-  let row = ui.boxAt(hash("bottom"), "", [], [direction(Direction.row), gap(spacing)])
+  let row = ui.boxAt(hash("bottom"), "", [scrollBarRowClass], [direction(Direction.row), gap(spacing)])
   let horizontalBar = ui.scrollbarAt(hash("horizontal"), offset, frame.content.x, frame.view.x, horizontal, [], [
     grow(1)
   ])

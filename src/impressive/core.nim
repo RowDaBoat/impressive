@@ -898,9 +898,41 @@ proc drawOutline(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   )
 
 
+proc drawShadow(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
+  if style.shadow.color.a <= 0 or size.x <= 0 or size.y <= 0:
+    return
+
+  ui.drawList.addShadow(
+    position * ui.scale,
+    size * ui.scale,
+    style.shadow.offset * ui.scale,
+    style.shadow.blur * ui.scale,
+    style.shadow.color,
+    style.radiiOf * ui.scale
+  )
+
+
+proc drawInnerShadow(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
+  let border = vec2(style.border, style.border)
+  let inside = size - border * 2
+
+  if style.innerShadow.color.a <= 0 or inside.x <= 0 or inside.y <= 0:
+    return
+
+  ui.drawList.addInnerShadow(
+    (position + border) * ui.scale,
+    inside * ui.scale,
+    style.innerShadow.offset * ui.scale,
+    style.innerShadow.blur * ui.scale,
+    style.innerShadow.color,
+    max(style.radiiOf - style.border, vec4(0, 0, 0, 0)) * ui.scale
+  )
+
+
 proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   let white = ui.atlas.whiteUv
   let radii = style.radiiOf
+  ui.drawShadow(position, size, style)
 
   if style.background.a > 0:
     ui.drawList.addQuad(
@@ -915,6 +947,7 @@ proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
 
   ui.drawImage(position, size, style, radii * ui.scale)
   ui.drawGradient(position, size, style.gradient, radii * ui.scale)
+  ui.drawInnerShadow(position, size, style)
 
   if style.border > 0 and style.borderColor.a > 0:
     ui.drawList.addQuad(
@@ -1250,7 +1283,8 @@ proc stateStyle(
   class, parentClasses: openArray[Class];
   style: openArray[Property];
   inherited: bool;
-  parentStates: set[PropertyKind]
+  parentStates: set[PropertyKind];
+  ancestors: openArray[Ancestor]
 ): ComputedStyle =
   result = compute(
     ui.theme,
@@ -1266,7 +1300,8 @@ proc stateStyle(
     handle.focused,
     handle.selected,
     handle.dragged,
-    handle.dropTarget
+    handle.dropTarget,
+    ancestors
   )
 
   if inherited:
@@ -1286,7 +1321,8 @@ proc stateStyle(
     parentStates = parentStates,
     checked = handle.checked,
     front = handle.front,
-    selected = handle.selected
+    selected = handle.selected,
+    ancestors = ancestors
   )
 
 
@@ -1295,13 +1331,36 @@ proc computeStyle(
   handle: var Handle;
   class, parentClasses: openArray[Class];
   style: openArray[Property];
-  parentStates: set[PropertyKind]
+  parentStates: set[PropertyKind];
+  ancestors: openArray[Ancestor] = []
 ): ComputedStyle =
   let parent = ui.nodes[ui.stack[^1]].style
-  result = ui.stateStyle(handle, class, parentClasses, style, parent.disabled, parentStates)
+  result = ui.stateStyle(handle, class, parentClasses, style, parent.disabled, parentStates, ancestors)
 
   if result.language.len == 0:
     result.language = parent.language
+
+
+proc ancestorsOf(ui: Ui; parent: int; class: openArray[Class]): seq[Ancestor] =
+  if not ui.theme.hasNestedRules(class):
+    return
+
+  var index = parent
+
+  while index > 0 and ui.nodes[index].kind != floatingNode:
+    index = ui.nodes[index].parent
+    result.add Ancestor(classes: ui.nodes[index].classes, states: ui.nodes[index].states)
+
+
+proc computeChildStyle(
+  ui: var Ui;
+  handle: var Handle;
+  class: openArray[Class];
+  style: openArray[Property]
+): ComputedStyle =
+  let parent = ui.stack[^1]
+  let ancestors = ui.ancestorsOf(parent, class)
+  ui.computeStyle(handle, class, ui.nodes[parent].classes, style, ui.nodes[parent].states, ancestors)
 
 
 proc statesOf(handle: Handle; style: ComputedStyle): set[PropertyKind] =
@@ -1409,7 +1468,7 @@ proc openBox(
   result.front = front
   result.selected = selected
   result.focused = focused or ui.ownsFocus(id) and ui.focusVisible
-  let computed = ui.computeStyle(result, class, ui.nodes[parent].classes, style, ui.nodes[parent].states)
+  let computed = ui.computeChildStyle(result, class, style)
   var node = newNode(id, parent, text, class, ui.shape(text, computed), computed)
   node.states = result.statesOf(computed)
   ui.registerFocus(result, computed)
@@ -1450,7 +1509,7 @@ proc peekAt(ui: var Ui; id: Id; class: openArray[Class]; style: openArray[Proper
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
   result.checked = checked
-  discard ui.computeStyle(result, class, ui.nodes[parent].classes, style, ui.nodes[parent].states)
+  discard ui.computeChildStyle(result, class, style)
 
 
 proc clickedAt(ui: var Ui; id: Id; class: openArray[Class]; style: openArray[Property]; checked: bool): bool =
@@ -1554,7 +1613,7 @@ proc lineAt*(
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
   result.checked = checked
-  let computed = ui.computeStyle(result, class, ui.nodes[parent].classes, style, ui.nodes[parent].states)
+  let computed = ui.computeChildStyle(result, class, style)
   var node = newNode(id, parent, "", class, emptyShape, computed)
   node.states = result.statesOf(computed)
   node.kind = lineNode

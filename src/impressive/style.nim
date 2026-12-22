@@ -47,10 +47,15 @@ type
     direction*: Direction
     colors*: seq[Color]
 
+  Shadow* = object
+    offset*: Vec2
+    blur*: float32
+    color*: Color = color(0, 0, 0, 0)
+
   PropertyKind* {.pure.} = enum
     background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
     minWidth, maxWidth, minHeight, maxHeight, minSize,
-    padding, margin, border, borderColor, outline, outlineColor, outlineOffset,
+    padding, margin, border, borderColor, outline, outlineColor, outlineOffset, shadow, innerShadow,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity,
     transform, transformOrigin, disable,
@@ -88,6 +93,8 @@ type
       backgroundImage*: BackgroundImage
     of PropertyKind.gradient:
       gradient*: Gradient
+    of PropertyKind.shadow, PropertyKind.innerShadow:
+      shadow*: Shadow
     of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough,
        PropertyKind.selectable, PropertyKind.overlap, PropertyKind.resizable, PropertyKind.movable,
        PropertyKind.modal, PropertyKind.reorderable, PropertyKind.focusable,
@@ -125,6 +132,8 @@ type
     outline*: float32
     outlineColor*: Color = color(0, 0, 0, 0)
     outlineOffset*: float32
+    shadow*: Shadow
+    innerShadow*: Shadow
     direction*: Direction = row
     justify*: Justify = Justify.start
     align*: Align = stretch
@@ -184,6 +193,7 @@ const
   radioClass* = class("radio")
   scrollbarClass* = class("scrollbar")
   scrollBoxClass* = class("scrollBox")
+  scrollBarRowClass* = class("scrollBarRow")
   widgetThumbClass* = class("widgetThumb")
   widgetBodyClass* = class("widgetBody")
   widgetViewportClass* = class("widgetViewport")
@@ -590,6 +600,14 @@ proc outlineOffset*(offset: float32): Property =
   Property(kind: PropertyKind.outlineOffset, length: offset)
 
 
+proc shadow*(offset: Vec2; blur: float32; color: Color): Property =
+  Property(kind: PropertyKind.shadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
+
+
+proc innerShadow*(offset: Vec2; blur: float32; color: Color): Property =
+  Property(kind: PropertyKind.innerShadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
+
+
 proc focusable*(enabled: bool): Property =
   Property(kind: PropertyKind.focusable, enabled: enabled)
 
@@ -628,6 +646,8 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.outline: computed.outline = property.length
     of PropertyKind.outlineColor: computed.outlineColor = property.value
     of PropertyKind.outlineOffset: computed.outlineOffset = property.length
+    of PropertyKind.shadow: computed.shadow = property.shadow
+    of PropertyKind.innerShadow: computed.innerShadow = property.shadow
     of PropertyKind.direction: computed.direction = property.direction
     of PropertyKind.justify: computed.justify = property.justify
     of PropertyKind.align: computed.align = property.align

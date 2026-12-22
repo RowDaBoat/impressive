@@ -34,6 +34,9 @@ type
     curveViewport: GLint
     curveOrigin: GLint
     curvePieces: GLint
+    shadowProgram: GLuint
+    shadowViewport: GLint
+    shadowOrigin: GLint
     layerProgram: GLuint
     layerTexture: GLint
     layerOffset: GLint
@@ -118,6 +121,12 @@ proc newGlRenderer*(): GlRenderer =
   result.curveViewport = glGetUniformLocation(result.curveProgram, "viewport")
   result.curveOrigin = glGetUniformLocation(result.curveProgram, "origin")
   result.curvePieces = glGetUniformLocation(result.curveProgram, "pieces")
+  result.shadowProgram = linkProgram(
+    compileShader(GL_VERTEX_SHADER, boxVertexGlsl),
+    compileShader(GL_FRAGMENT_SHADER, shadowFragmentGlsl)
+  )
+  result.shadowViewport = glGetUniformLocation(result.shadowProgram, "viewport")
+  result.shadowOrigin = glGetUniformLocation(result.shadowProgram, "origin")
   result.layerProgram = linkProgram(
     compileShader(GL_VERTEX_SHADER, layerVertexGlsl),
     compileShader(GL_FRAGMENT_SHADER, layerFragmentGlsl)
@@ -334,6 +343,10 @@ proc useProgram(renderer: GlRenderer; shader: ShaderKind) =
     glUniform2f(renderer.curveViewport, surface.size.x.GLfloat, surface.size.y.GLfloat)
     glUniform2f(renderer.curveOrigin, surface.origin.x.GLfloat, surface.origin.y.GLfloat)
     glUniform1i(renderer.curvePieces, 1)
+  of shadowShader:
+    glUseProgram(renderer.shadowProgram)
+    glUniform2f(renderer.shadowViewport, surface.size.x.GLfloat, surface.size.y.GLfloat)
+    glUniform2f(renderer.shadowOrigin, surface.origin.x.GLfloat, surface.origin.y.GLfloat)
 
 
 proc within(clip: ClipRect; surface: Surface): tuple[corner, size: IVec2] =

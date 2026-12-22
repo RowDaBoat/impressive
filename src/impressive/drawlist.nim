@@ -21,7 +21,7 @@ type
     draw, beginLayer, endLayer
 
   ShaderKind* = enum
-    boxShader, curveShader
+    boxShader, curveShader, shadowShader
 
   CurvePiece* = object
     start*, control*, finish*: Vec2
@@ -270,6 +270,44 @@ proc addQuad*(
   border = 0'f32
 ) =
   drawList.addPiece(position, size, uv0, uv1, color, radii, texture, vec2(0, 0), size, border = border)
+
+
+proc addShadowQuad(
+  drawList: DrawList;
+  position, size, offset, low, high: Vec2;
+  blur: float32;
+  color: Color;
+  radii: Vec4;
+  inner: float32
+) =
+  let base = drawList.vertices.len.uint32
+  let indexOffset = drawList.indices.len.uint32
+
+  for corner in [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)]:
+    let local = mix(low, high, corner)
+    drawList.vertices.add Vertex(
+      position: position + offset + local,
+      color: color.rgba,
+      local: local,
+      size: size,
+      radii: radii,
+      border: blur,
+      tile: vec4(offset.x, offset.y, inner, 0)
+    )
+
+  drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
+  drawList.addCommand(indexOffset, 6, 0, shadowShader)
+
+
+proc addShadow*(drawList: DrawList; position, size, offset: Vec2; blur: float32; color: Color; radii: Vec4) =
+  let reach = max(blur, 1) * 1.5'f32 + feather
+  let margin = vec2(reach, reach)
+  drawList.addShadowQuad(position, size, offset, -margin, size + margin, blur, color, radii, 0)
+
+
+proc addInnerShadow*(drawList: DrawList; position, size, offset: Vec2; blur: float32; color: Color; radii: Vec4) =
+  let margin = vec2(feather, feather)
+  drawList.addShadowQuad(position, size, offset, -offset - margin, size - offset + margin, blur, color, radii, 1)
 
 
 proc addGlyph*(drawList: DrawList; position, size, uv0, uv1: Vec2; color: Color; texture: uint32) =

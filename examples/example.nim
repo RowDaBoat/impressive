@@ -110,6 +110,7 @@ const
   app = class("app")
   foldout = class("foldout")
   sectionScroll = class("sectionScroll")
+  sectionContent = class("sectionContent")
   page = class("page")
   header = class("header")
   title = class("title")
@@ -156,6 +157,7 @@ const
   pad = class("pad")
   quiet = class("quiet")
   tray = class("tray")
+  raised = class("raised")
   fruit = class("fruit")
   fieldRow = class("fieldRow")
   warm = class("warm")
@@ -169,6 +171,9 @@ let
   accentPressed = color(0.20, 0.45, 0.85)
   dangerColor = color(0.85, 0.30, 0.30)
   mutedColor = color(0.60, 0.60, 0.68)
+  windowShadow = shadow(vec2(0, 8), 24, color(0, 0, 0, 0.5))
+  popupShadow = shadow(vec2(0, 4), 12, color(0, 0, 0, 0.4))
+  noShadow = shadow(vec2(0, 0), 0, color(0, 0, 0, 0))
   white = color(1, 1, 1)
 
 let theme = newTheme([
@@ -253,6 +258,14 @@ let theme = newTheme([
     border 3,
     borderColor white,
     radius 28
+  ]),
+  rule(swatch and raised, [
+    radius 10,
+    shadow(vec2(0, 2), 6, color(0, 0, 0, 0.5)),
+    hover [
+      background edgeColor,
+      shadow(vec2(0, 8), 20, color(0, 0, 0, 0.7))
+    ]
   ]),
   rule(nest, [
     padding 8,
@@ -505,14 +518,16 @@ let theme = newTheme([
     radius 6,
     background panelColor,
     border 1,
-    borderColor edgeColor
+    borderColor edgeColor,
+    popupShadow
   ]),
   rule(popupClass and volumePopup, [
     padding 8,
     radius 6,
     background panelColor,
     border 1,
-    borderColor edgeColor
+    borderColor edgeColor,
+    popupShadow
   ]),
   rule(comboList, [
     width 160,
@@ -532,7 +547,8 @@ let theme = newTheme([
     padding(4, 8),
     gap 2,
     radius 4,
-    background edgeColor
+    background edgeColor,
+    popupShadow
   ]),
   rule(tooltipLabelClass, [
     font mono,
@@ -578,7 +594,8 @@ let theme = newTheme([
     radius 6,
     background panelColor,
     border 1,
-    borderColor edgeColor
+    borderColor edgeColor,
+    popupShadow
   ]),
   rule(dropdownListClass > scrollBoxClass, [
     width 0,
@@ -920,12 +937,22 @@ let theme = newTheme([
   rule(scrollBoxClass and sectionScroll, [
     width 0,
     height 0,
+    margin(-10, -13, 0, -13),
     padding 0,
     radius 0,
     background color(0, 0, 0, 0)
   ]),
   rule((sectionScroll > widgetBodyClass) > widgetViewportClass, [
     gap 10
+  ]),
+  rule(sectionScroll > scrollBarRowClass, [
+    padding(0, 13)
+  ]),
+  rule(sectionContent, [
+    grow 1,
+    direction column,
+    gap 10,
+    padding(10, 13, 0, 13)
   ]),
   rule(scrollBoxClass and listClass, [
     width 320,
@@ -990,6 +1017,7 @@ let theme = newTheme([
     radius 8,
     border 1,
     borderColor edgeColor,
+    windowShadow,
     front [
       borderColor accentColor
     ]
@@ -1067,7 +1095,8 @@ let theme = newTheme([
     radius 6,
     background panelColor,
     border 1,
-    borderColor edgeColor
+    borderColor edgeColor,
+    popupShadow
   ]),
   rule(menuItemClass, [
     padding(5, 8),
@@ -1142,7 +1171,8 @@ let theme = newTheme([
     background color(0, 0, 0, 0),
     radius(0, 8, 8, 8),
     border 1,
-    borderColor edgeColor
+    borderColor edgeColor,
+    noShadow
   ]),
   rule(dockTabClass, [
     padding(5, 16),
@@ -1688,7 +1718,8 @@ template section(ui: var Ui; name: string; overflow: openArray[Property]; body: 
     let key = name & " " & $sectionCounts[name]
 
     ui.scrollBox(sectionOffsets.mgetOrPut(key, vec2(0, 0)), [sectionScroll], overflow):
-      body
+      ui.box([sectionContent]):
+        body
 
 
 template section(ui: var Ui; name: string; body: untyped) =
@@ -1763,6 +1794,33 @@ proc boxes(ui: var Ui) =
           background accentColor,
           radius 6
         ]): discard
+
+
+proc shadows(ui: var Ui) =
+  ui.section("Shadows"):
+    ui.box([group], [
+      gap 24,
+      padding(8, 12, 20, 12)
+    ]):
+      ui.box("hover me", [swatch, raised]): discard
+      ui.box("blur 0", [swatch], [
+        radius(0, 20, 0, 20),
+        shadow(vec2(6, 6), 0, accentPressed)
+      ]): discard
+      ui.box("corners", [swatch], [
+        radius(0, 20, 0, 20),
+        shadow(vec2(0, 6), 12, dangerColor)
+      ]): discard
+      ui.box("glow", [swatch, outline], [
+        shadow(vec2(0, 0), 16, accentColor)
+      ]): discard
+      ui.box("inner", [swatch], [
+        radius 10,
+        innerShadow(vec2(0, 4), 10, color(0, 0, 0, 0.8))
+      ]): discard
+      ui.box("inner glow", [swatch, outline], [
+        innerShadow(vec2(0, 0), 16, accentColor)
+      ]): discard
 
 
 proc justifyDemo(ui: var Ui) =
@@ -3034,7 +3092,9 @@ proc layoutWindow(ui: var Ui; state: var State) =
     verticalOverflow scroll
   ]):
     ui.collapsingHeader(state.layout.boxesOpen, "Boxes", [foldout]):
-      ui.boxes()
+      ui.box([stack], [gap 16]):
+        ui.boxes()
+        ui.shadows()
 
     ui.collapsingHeader(state.layout.slicesOpen, "9-slices", [foldout]):
       ui.sliceDemo()

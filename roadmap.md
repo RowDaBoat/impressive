@@ -108,7 +108,8 @@
   - Clip to rounded corners, then drop the example's `radius(7, 7, 0, 0)` on `windowTitleClass` (collapsed windows still show square bottom corners).
 - [ ] Blur
 - [ ] Blur filter
-- [ ] Drop shadow
+- [x] Box shadows: `shadow(offset, blur, color)` outwards and `innerShadow(offset, blur, color)` inwards, on any box
+- [ ] Drop shadow, on layers, following the shape of their content
 - [ ] Gradients (four corners)
 - [ ] Feathered edges
 - [ ] Border style: solid, dashed, dotted

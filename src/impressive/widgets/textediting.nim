@@ -952,7 +952,7 @@ proc pointReadOnlyText(
 proc peekStyle(ui: var Ui; id: Id; classes: openArray[Class]; style: openArray[Property]): ComputedStyle =
   let parent = ui.stack[^1]
   var handle = ui.interact(id, ui.nodes[parent].style.disabled)
-  ui.computeStyle(handle, classes, ui.nodes[parent].classes, style, ui.nodes[parent].states)
+  ui.computeChildStyle(handle, classes, style)
 
 
 proc focus(ui: var Ui; id: Id) =

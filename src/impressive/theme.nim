@@ -5,11 +5,16 @@ import style
 import icons
 
 type
+  Ancestor* = object
+    classes*: seq[Class]
+    states*: set[PropertyKind]
+
   Selector* = object
     classes*: seq[Class]
     parent*: seq[Class]
     states*: set[PropertyKind]
     parentStates*: set[PropertyKind]
+    ancestors*: seq[Ancestor]
 
   Rule* = object
     selector*: Selector
@@ -17,6 +22,7 @@ type
 
   RuleIndex = object
     byClass: Table[Class, seq[int]]
+    nested: seq[Class]
     states: seq[set[PropertyKind]]
     found: seq[int]
 
@@ -41,6 +47,17 @@ proc toSelector(selector: Selector): Selector =
   selector
 
 
+proc mergeAncestors(left, right: seq[Ancestor]): seq[Ancestor] =
+  result = left
+
+  for level, ancestor in right:
+    if level < result.len:
+      result[level].classes.add ancestor.classes
+      result[level].states.incl ancestor.states
+    else:
+      result.add ancestor
+
+
 proc `and`*[A, B: Class | Selector](a: A; b: B): Selector =
   let left = a.toSelector
   let right = b.toSelector
@@ -48,14 +65,29 @@ proc `and`*[A, B: Class | Selector](a: A; b: B): Selector =
     classes: left.classes & right.classes,
     parent: left.parent & right.parent,
     states: left.states + right.states,
-    parentStates: left.parentStates + right.parentStates
+    parentStates: left.parentStates + right.parentStates,
+    ancestors: mergeAncestors(left.ancestors, right.ancestors)
   )
+
+
+proc lineage(selector: Selector): seq[Ancestor] =
+  if selector.parent.len == 0:
+    return @[]
+
+  @[Ancestor(classes: selector.parent, states: selector.parentStates)] & selector.ancestors
 
 
 proc `>`*[A, B: Class | Selector](parent: A; child: B): Selector =
   let outer = parent.toSelector
   let inner = child.toSelector
-  Selector(classes: inner.classes, parent: outer.classes, states: inner.states, parentStates: outer.states)
+  let lineage = inner.lineage & Ancestor(classes: outer.classes, states: outer.states) & outer.lineage
+  Selector(
+    classes: inner.classes,
+    parent: lineage[0].classes,
+    states: inner.states,
+    parentStates: lineage[0].states,
+    ancestors: lineage[1 .. ^1]
+  )
 
 
 proc withState[T: Class | Selector](selector: T; state: PropertyKind): Selector =
@@ -114,6 +146,9 @@ proc indexOf(rules: openArray[Rule]): RuleIndex =
 
     if rule.selector.classes.len > 0:
       result.byClass.mgetOrPut(rule.selector.classes[0], @[]).add index
+
+    if rule.selector.classes.len > 0 and rule.selector.ancestors.len > 0:
+      result.nested.add rule.selector.classes[0]
 
 
 proc newTheme*(rules: openArray[Rule]): Theme =
@@ -803,7 +838,10 @@ const stateOrder = [
 
 
 proc specificity(selector: Selector): int =
-  selector.classes.len + selector.parent.len + selector.states.card + selector.parentStates.card
+  result = selector.classes.len + selector.parent.len + selector.states.card + selector.parentStates.card
+
+  for ancestor in selector.ancestors:
+    result += ancestor.classes.len + ancestor.states.card
 
 
 proc containsAll(classes, required: openArray[Class]): bool =
@@ -814,10 +852,22 @@ proc containsAll(classes, required: openArray[Class]): bool =
   true
 
 
+proc matchesAncestors(selector: Selector; ancestors: openArray[Ancestor]): bool =
+  if selector.ancestors.len > ancestors.len:
+    return false
+
+  for level, required in selector.ancestors:
+    if not (required.states <= ancestors[level].states and ancestors[level].classes.containsAll(required.classes)):
+      return false
+
+  true
+
+
 proc matches(
   selector: Selector;
   classes, parentClasses: openArray[Class];
-  states, parentStates: set[PropertyKind]
+  states, parentStates: set[PropertyKind];
+  ancestors: openArray[Ancestor]
 ): bool =
   if selector.classes.len == 0:
     return false
@@ -825,7 +875,10 @@ proc matches(
   if not (selector.states <= states and selector.parentStates <= parentStates):
     return false
 
-  classes.containsAll(selector.classes) and parentClasses.containsAll(selector.parent)
+  if not (classes.containsAll(selector.classes) and parentClasses.containsAll(selector.parent)):
+    return false
+
+  selector.matchesAncestors(ancestors)
 
 
 proc statesOf(
@@ -890,12 +943,17 @@ proc addEntries(entries: var seq[Entry]; theme: Theme; index: int; states: set[P
       entries.add Entry(specificity: specificity + 1, order: entries.len, rule: index, state: state)
 
 
-proc gatherEntries(theme: Theme; classes, parentClasses: openArray[Class]; states, parentStates: set[PropertyKind]) =
+proc gatherEntries(
+  theme: Theme;
+  classes, parentClasses: openArray[Class];
+  states, parentStates: set[PropertyKind];
+  ancestors: openArray[Ancestor]
+) =
   theme.index.gather(classes)
   theme.entries.setLen(0)
 
   for index in theme.index.found:
-    if theme.rules[index].selector.matches(classes, parentClasses, states, parentStates):
+    if theme.rules[index].selector.matches(classes, parentClasses, states, parentStates, ancestors):
       theme.entries.addEntries(theme, index, states)
 
   theme.entries.sort(proc (a, b: Entry): int = cmp((a.specificity, a.order), (b.specificity, b.order)))
@@ -911,6 +969,16 @@ proc applyEntries(computed: var ComputedStyle; theme: Theme) =
       computed.applyState(properties, entry.state)
 
 
+proc hasNested(index: RuleIndex; classes: openArray[Class]): bool =
+  for nested in index.nested:
+    if nested in classes:
+      return true
+
+
+proc hasNestedRules*(theme: Theme; classes: openArray[Class]): bool =
+  builtinIndex.hasNested(classes) or not theme.isNil and theme.index.hasNested(classes)
+
+
 proc compute*(
   theme: Theme;
   classes, parentClasses: openArray[Class];
@@ -924,18 +992,19 @@ proc compute*(
   focused = false;
   selected = false;
   dragged = false;
-  dropTarget = false
+  dropTarget = false;
+  ancestors: openArray[Ancestor] = []
 ): ComputedStyle =
   result = ComputedStyle()
   let states = statesOf(hovered, pressed, disabled, checked, front, selected, focused, dragged, dropTarget)
   builtinIndex.gather(classes)
 
   for index in builtinIndex.found:
-    if builtinRules[index].selector.matches(classes, parentClasses, states, parentStates):
+    if builtinRules[index].selector.matches(classes, parentClasses, states, parentStates, ancestors):
       result.apply(builtinRules[index].properties)
 
   if not theme.isNil:
-    theme.gatherEntries(classes, parentClasses, states, parentStates)
+    theme.gatherEntries(classes, parentClasses, states, parentStates, ancestors)
     result.applyEntries(theme)
 
   result.apply(inline)
