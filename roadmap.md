@@ -104,7 +104,9 @@
 
 ## More style
 - [ ] Tinted icons
-- [ ] Linear and Projection Transforms
+- [x] Layer compositing: offscreen layers, in a parent's layout or floating, that nest
+- [x] Linear and Projection Transforms, on layers, windows and the base
+  - Layers scaled above 1 are magnified, so their text softens; rendering them at a higher resolution remains.
 - [ ] Clipping (stencil)
   - Clip to rounded corners, then drop the example's `radius(7, 7, 0, 0)` on `windowTitleClass` (collapsed windows still show square bottom corners).
 - [ ] Blur
@@ -113,7 +115,7 @@
 - [ ] Gradients (four corners)
 - [ ] Feathered edges
 - [ ] Border style: solid, dashed, dotted
-- [ ] Opacity
+- [x] Opacity, on layers, windows and the base
 - [ ] Transitions
 - [ ] Text alignment and line height
 - [x] Min and max width and height

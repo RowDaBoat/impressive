@@ -405,15 +405,15 @@ let builtinRules = @[
   ]),
   rule(dockTargetClass, [
     clickThrough true,
-    layer 1
+    zOrder 1
   ]),
   rule(dockMarkerClass, [
     clickThrough true,
-    layer 1
+    zOrder 1
   ]),
   rule(dockGhostClass, [
     clickThrough true,
-    layer 1
+    zOrder 1
   ]),
   rule(textInputClass, [
     align Align.center,
@@ -470,20 +470,20 @@ let builtinRules = @[
   ]),
   rule(tooltipClass, [
     clickThrough true,
-    layer 3
+    zOrder 3
   ]),
   rule(dragPreviewClass, [
     clickThrough true,
-    layer 3
+    zOrder 3
   ]),
   rule(dropMarkerClass, [
     clickThrough true,
-    layer 3,
+    zOrder 3,
     width 2,
     height 2
   ]),
   rule(modalBackdropClass, [
-    layer 2
+    zOrder 2
   ]),
   rule(popupClass, [
     direction Direction.column

@@ -1,7 +1,9 @@
 import std/hashes
+import vmath
 import chroma
 import text
 import image
+import transform
 
 type
   Class* = distinct Hash
@@ -50,7 +52,8 @@ type
     minWidth, maxWidth, minHeight, maxHeight, minSize,
     padding, margin, border, borderColor, outline, outlineColor, outlineOffset,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, layer, disable,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity,
+    transform, transformOrigin, disable,
     clickThrough, selectable, overlap, resizable, movable, modal, reorderable, focusable, trapFocus,
     autoLink, underline, language,
     hover, active, focus, disabled, checked, front, selected, dragged, dropTarget
@@ -63,7 +66,7 @@ type
     of PropertyKind.width, PropertyKind.height, PropertyKind.fontSize, PropertyKind.border,
        PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight,
        PropertyKind.minSize, PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth,
-       PropertyKind.outline, PropertyKind.outlineOffset, PropertyKind.underline:
+       PropertyKind.outline, PropertyKind.outlineOffset, PropertyKind.underline, PropertyKind.opacity:
       length*: float32
     of PropertyKind.radius:
       radii*: Radii
@@ -90,10 +93,14 @@ type
        PropertyKind.modal, PropertyKind.reorderable, PropertyKind.focusable,
        PropertyKind.trapFocus, PropertyKind.autoLink:
       enabled*: bool
-    of PropertyKind.maxLines, PropertyKind.layer:
+    of PropertyKind.maxLines, PropertyKind.zOrder:
       count*: int
     of PropertyKind.dash:
       dash*: Dash
+    of PropertyKind.transform:
+      matrix*: Mat3
+    of PropertyKind.transformOrigin:
+      fraction*: Vec2
     of PropertyKind.language:
       name*: string
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
@@ -134,7 +141,10 @@ type
     tint*: Color = color(1, 1, 1, 1)
     strokeWidth*: float32 = 1
     dash*: Dash
-    layer*: int
+    zOrder*: int
+    opacity*: float32 = 1
+    transform*: Mat3 = mat3()
+    transformOrigin*: Vec2 = vec2(0.5, 0.5)
     disabled*: bool
     clickThrough*: bool
     selectable*: bool
@@ -454,8 +464,24 @@ proc language*(name: string): Property =
   Property(kind: PropertyKind.language, name: name)
 
 
-proc layer*(order: int): Property =
-  Property(kind: PropertyKind.layer, count: order)
+proc zOrder*(order: int): Property =
+  Property(kind: PropertyKind.zOrder, count: order)
+
+
+proc opacity*(amount: float32): Property =
+  Property(kind: PropertyKind.opacity, length: amount)
+
+
+proc transform*(matrix: Mat3): Property =
+  Property(kind: PropertyKind.transform, matrix: matrix)
+
+
+proc transform*(matrix: Mat4): Property =
+  transform(matrix.flattened)
+
+
+proc transformOrigin*(x, y: float32): Property =
+  Property(kind: PropertyKind.transformOrigin, fraction: vec2(x, y))
 
 
 proc stroke*(color: Color): Property =
@@ -601,7 +627,10 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.tint: computed.tint = property.value
     of PropertyKind.strokeWidth: computed.strokeWidth = property.length
     of PropertyKind.dash: computed.dash = property.dash
-    of PropertyKind.layer: computed.layer = property.count
+    of PropertyKind.zOrder: computed.zOrder = property.count
+    of PropertyKind.opacity: computed.opacity = property.length
+    of PropertyKind.transform: computed.transform = property.matrix
+    of PropertyKind.transformOrigin: computed.transformOrigin = property.fraction
     of PropertyKind.disable: computed.disabled = property.enabled
     of PropertyKind.clickThrough: computed.clickThrough = property.enabled
     of PropertyKind.selectable: computed.selectable = property.enabled

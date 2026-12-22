@@ -45,7 +45,7 @@ proc openDropdown(
   if frame.open:
     let width = ui.previousBounds.getOrDefault(id).size.x
     let listId = hash((id, hash("list")))
-    frame.list = ui.overlayAt(listId, below(frame.root), [dropdownListClass], [minWidth(width)])
+    frame.list = ui.layerAt(listId, below(frame.root), [dropdownListClass], [minWidth(width)])
     ui.openFocusGroup(listId, {vertical}, false)
     frame.scroll = ui.openScrollBox(hash("scroll"), list.scroll, [], [])
 

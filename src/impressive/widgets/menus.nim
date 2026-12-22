@@ -184,7 +184,7 @@ proc openMenu*(ui: var Ui; label: string; enabled: bool): bool =
   frame.owner = ui.menuOwner(parent, id, label, open, style)
 
   if open:
-    frame.list = ui.overlayAt(hash("list"), parent.listPlacement(frame.owner), [menuListClass], [])
+    frame.list = ui.layerAt(hash("list"), parent.listPlacement(frame.owner), [menuListClass], [])
     ui.openFocusGroup(frame.list.id, {vertical}, false)
 
   ui.menuFrames.add frame
@@ -283,7 +283,7 @@ proc openContextMenu*(
   var frame = MenuFrame(state: addr state, depth: 1, shown: open)
 
   if open:
-    frame.list = ui.overlayAt(hash((id, hash("list"))), at(state.origin), withClass(menuListClass, class), style)
+    frame.list = ui.layerAt(hash((id, hash("list"))), at(state.origin), withClass(menuListClass, class), style)
     ui.openFocusGroup(frame.list.id, {vertical}, false)
 
   ui.menuFrames.add frame

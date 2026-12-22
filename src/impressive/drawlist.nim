@@ -1,5 +1,6 @@
 import vmath
 import chroma
+import transform
 
 type
   Vertex* = object
@@ -17,7 +18,7 @@ type
     size*: Vec2
 
   CommandKind* = enum
-    draw
+    draw, beginLayer, endLayer
 
   ShaderKind* = enum
     boxShader, curveShader
@@ -27,12 +28,20 @@ type
     straight*: bool
 
   Command* = object
-    kind*: CommandKind
-    indexOffset*: uint32
-    indexCount*: uint32
-    texture*: uint32
-    shader*: ShaderKind
-    clip*: ClipRect
+    case kind*: CommandKind
+    of draw:
+      indexOffset*: uint32
+      indexCount*: uint32
+      texture*: uint32
+      shader*: ShaderKind
+      clip*: ClipRect
+    of beginLayer:
+      region*: ClipRect
+      opacity*: float32
+      matrix*: Mat3
+      bounds*: ClipRect
+    of endLayer:
+      discard
 
   TextureFormat* = enum
     alpha, rgba
@@ -51,6 +60,10 @@ type
     handle*: uint64
     region*: TextureRegion
 
+  OpenLayer = object
+    command: int
+    low, high: Vec2
+
   DrawList* = ref object
     vertices*: seq[Vertex]
     indices*: seq[uint32]
@@ -58,6 +71,7 @@ type
     textureUpdates*: seq[TextureUpdate]
     pieces*: seq[Vec4]
     clip*: ClipRect
+    layers: seq[OpenLayer]
 
 const
   feather = 1'f32
@@ -80,12 +94,86 @@ proc clear*(drawList: DrawList) =
   drawList.commands.setLen(0)
   drawList.textureUpdates.setLen(0)
   drawList.pieces.setLen(0)
+  drawList.layers.setLen(0)
+
+
+proc cover(drawList: DrawList; low, high: Vec2) =
+  if drawList.layers.len == 0 or low.x >= high.x or low.y >= high.y:
+    return
+
+  let layer = addr drawList.layers[^1]
+  layer.low = min(layer.low, low)
+  layer.high = max(layer.high, high)
+
+
+proc coverIndices(drawList: DrawList; offset, count: uint32) =
+  if drawList.layers.len == 0:
+    return
+
+  var low = vec2(Inf, Inf)
+  var high = vec2(-Inf, -Inf)
+
+  for index in offset ..< offset + count:
+    let position = drawList.vertices[drawList.indices[index]].position
+    low = min(low, position)
+    high = max(high, position)
+
+  let clip = drawList.clip
+  drawList.cover(max(low, clip.position), min(high, clip.position + clip.size))
+
+
+proc openLayer*(drawList: DrawList; opacity: float32; matrix: Mat3; bounds: ClipRect) =
+  drawList.layers.add OpenLayer(
+    command: drawList.commands.len,
+    low: vec2(Inf, Inf),
+    high: vec2(-Inf, -Inf)
+  )
+  drawList.commands.add Command(kind: beginLayer, opacity: opacity, matrix: matrix, bounds: bounds)
+
+
+proc composited(command: Command): ClipRect =
+  let region = command.region
+  let extent = command.matrix.extent(region.position, region.position + region.size)
+
+  if not extent.bounded:
+    return command.bounds
+
+  ClipRect(position: extent.low, size: extent.high - extent.low).intersect(command.bounds)
+
+
+proc closeLayer*(drawList: DrawList) =
+  let layer = drawList.layers.pop()
+
+  if layer.low.x >= layer.high.x or drawList.commands[layer.command].opacity <= 0:
+    drawList.commands.setLen(layer.command)
+    return
+
+  let command = addr drawList.commands[layer.command]
+  let identity = command.matrix.isIdentity
+  let pad = if command.matrix.isTranslation: vec2(0, 0) else: vec2(1, 1)
+  let low = floor(layer.low) - pad
+  let high = ceil(layer.high) + pad
+  command.region = ClipRect(position: low, size: high - low)
+
+  if identity:
+    command.bounds = command.region
+
+  let covered = command[].composited
+
+  if covered.isEmpty:
+    drawList.commands.setLen(layer.command)
+    return
+
+  drawList.commands.add Command(kind: endLayer)
+  drawList.cover(covered.position, covered.position + covered.size)
 
 
 proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32; shader = boxShader) =
+  drawList.coverIndices(indexOffset, indexCount)
+
   if drawList.commands.len > 0:
     let last = addr drawList.commands[^1]
-    let mergeable = last.kind == draw and last.texture == texture and
+    let mergeable = last.kind == CommandKind.draw and last.texture == texture and
       last.shader == shader and last.clip == drawList.clip
 
     if mergeable and last.indexOffset + last.indexCount == indexOffset:

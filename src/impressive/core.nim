@@ -14,6 +14,7 @@ import layout
 import theme
 import image
 import curve
+import transform
 import colr
 import icons
 
@@ -23,6 +24,7 @@ export drawlist
 export style
 export theme
 export image
+export transform.perspective
 export icons
 export curve.Anchor, curve.AnchorKind, curve.Knot, curve.anchor, curve.knot
 export layout.Placement
@@ -77,6 +79,28 @@ type
     shift: bool
     modifiers: set[Modifier]
     buttons: array[MouseButton, ButtonState]
+
+  Pointer = object
+    position: Vec2
+    motion: Vec2
+    presses: array[MouseButton, Vec2]
+
+  OuterPointer = object
+    node: int
+    pointer: Pointer
+
+  Space = object
+    parent: int
+    matrix: Mat3
+    world: Mat3
+    inverse: Mat3
+    invertible: bool
+    bounds: ClipRect
+    content: ClipRect
+
+  SpacePoint = object
+    found: bool
+    point: Vec2
 
   Id* = Hash
 
@@ -334,6 +358,7 @@ type
     window: bool
     grip: float32
     inert: bool
+    space: int
 
   SliceGrid = object
     columnEdges: array[4, float32]
@@ -347,6 +372,13 @@ type
     fill: Fill
     tint: Color
     radii: Vec4
+
+  RaisedLayer = tuple[zOrder, position: int]
+
+  OpenLayer = object
+    raised: seq[RaisedLayer]
+    firstOutline: int
+    composited: bool
 
   Ui* = object
     size: Vec2
@@ -370,7 +402,6 @@ type
     windowGrab: Vec2
     resizeEdges: set[WindowEdge]
     resizeStart: tuple[position, size: Vec2]
-    resizePress: Vec2
     mouseCursor: MouseCursor
     frontWindow: Id
     currentFrontWindow: Id
@@ -392,6 +423,12 @@ type
     focusVisible: bool
     focusPending: bool
     outlined: seq[int]
+    openLayers: seq[OpenLayer]
+    screenPointer: Pointer
+    outerPointers: seq[OuterPointer]
+    spaces: seq[Space]
+    previousSpaces: seq[Space]
+    nodeSpaces: seq[int]
     revealId: Id
     revealReady: bool
     keyActivated: Id
@@ -425,6 +462,7 @@ type
     drawList: DrawList
 
 const
+  layerReach = 8192'f32
   atlasTexture = 1'u32
   colorTexture = 2'u32
   lineSlop = 4'f32
@@ -1043,6 +1081,11 @@ proc contains(bounds: Bounds; point: Vec2): bool =
   contains(bounds.position, bounds.size, point)
 
 
+proc contains(bounds: Bounds; points: seq[SpacePoint]): bool =
+  let located = points[bounds.space]
+  located.found and bounds.contains(located.point)
+
+
 proc scaled(clip: ClipRect; scale: float32): ClipRect =
   ClipRect(position: clip.position * scale, size: clip.size * scale)
 
@@ -1050,6 +1093,86 @@ proc scaled(clip: ClipRect; scale: float32): ClipRect =
 proc paddingBox(node: Node): ClipRect =
   let border = vec2(node.style.border, node.style.border)
   ClipRect(position: node.position + border, size: max(node.size - border * 2, vec2(0, 0)))
+
+
+proc locate(ui: Ui; space: int; point: Vec2): SpacePoint =
+  if space == 0:
+    return SpacePoint(found: true, point: point)
+
+  if point.x == -Inf or not ui.previousSpaces[space].invertible:
+    return
+
+  let projected = ui.previousSpaces[space].inverse.project(point)
+  SpacePoint(found: projected.visible, point: projected.point)
+
+
+proc reaches(ui: Ui; space: int; point: Vec2): bool =
+  var current = space
+
+  while current != 0:
+    let bounds = ui.previousSpaces[current].bounds
+    current = ui.previousSpaces[current].parent
+    let outer = ui.locate(current, point)
+
+    if not outer.found or not contains(bounds.position, bounds.size, outer.point):
+      return false
+
+  true
+
+
+proc locateAll(ui: Ui; point: Vec2): seq[SpacePoint] =
+  for space in 0 ..< max(ui.previousSpaces.len, 1):
+    var located = ui.locate(space, point)
+    located.found = located.found and ui.reaches(space, point)
+    result.add located
+
+
+proc pointer(mouse: Mouse): Pointer =
+  result.position = mouse.position
+  result.motion = mouse.motion
+
+  for button, state in mouse.buttons:
+    result.presses[button] = state.pressPosition
+
+
+proc usePointer(ui: var Ui; pointer: Pointer) =
+  ui.mouse.position = pointer.position
+  ui.mouse.motion = pointer.motion
+
+  for button, state in ui.mouse.buttons.mpairs:
+    state.pressPosition = pointer.presses[button]
+
+
+proc pointerIn(ui: Ui; space: int): Pointer =
+  let screen = ui.screenPointer
+  let position = ui.locate(space, screen.position)
+
+  if not position.found:
+    return screen
+
+  result.position = position.point
+  let start = ui.locate(space, screen.position - screen.motion)
+
+  if start.found:
+    result.motion = position.point - start.point
+
+  for button, press in screen.presses:
+    result.presses[button] = ui.locate(space, press).point
+
+
+proc enterSpace(ui: var Ui; node: int) =
+  let id = ui.nodes[node].id
+
+  if id notin ui.previousBounds:
+    return
+
+  ui.outerPointers.add OuterPointer(node: node, pointer: ui.mouse.pointer)
+  ui.usePointer(ui.pointerIn(ui.previousBounds[id].space))
+
+
+proc leaveSpace(ui: var Ui; node: int) =
+  if ui.outerPointers.len > 0 and ui.outerPointers[^1].node == node:
+    ui.usePointer(ui.outerPointers.pop().pointer)
 
 
 proc scopedId(ui: var Ui; site: Id): Id =
@@ -1298,6 +1421,21 @@ proc boxAt*(
   ui.openBox(ui.scopedId(site), text, class, style, checked)
 
 
+proc flowLayerAt*(
+  ui: var Ui;
+  site: Id;
+  class: openArray[Class];
+  style: openArray[Property]
+): Handle {.discardable.} =
+  result = ui.boxAt(site, "", class, style)
+  ui.nodes[result.node].layer = true
+  ui.enterSpace(result.node)
+
+
+proc base*(ui: var Ui; style: openArray[Property]) =
+  ui.nodes[0].style.apply(style)
+
+
 proc peekAt(ui: var Ui; id: Id; class: openArray[Class]; style: openArray[Property]; checked: bool): Handle =
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
@@ -1310,6 +1448,8 @@ proc clickedAt(ui: var Ui; id: Id; class: openArray[Class]; style: openArray[Pro
 
 
 proc closeBox*(ui: var Ui; handle: Handle): Handle {.discardable.} =
+  ui.leaveSpace(ui.stack[^1])
+
   if ui.stack.len > 1:
     ui.stack.setLen(ui.stack.len - 1)
 
@@ -1422,14 +1562,16 @@ proc anchorId(ui: Ui; anchor: Anchor; parent: int): Id =
 proc openFloating(ui: var Ui; handle: Handle; class: openArray[Class]; computed: ComputedStyle): int =
   var node = newNode(handle.id, ui.stack[^1], "", class, emptyShape, computed)
   node.states = handle.statesOf(computed)
-  node.kind = overlayNode
+  node.kind = floatingNode
+  node.layer = true
   ui.registerTrap(handle.id, computed)
   result = ui.nodes.append node
   ui.stack.add result
   ui.scopes.add handle.id
+  ui.enterSpace(result)
 
 
-proc overlayAt*(
+proc layerAt*(
   ui: var Ui;
   site: Id;
   placement: Placement;
@@ -1452,7 +1594,7 @@ proc overlayAt*(
   ui.nodes[result.node].placement = placement
 
 
-template overlay*(
+template layer*(
   ui: var Ui;
   placement: Placement;
   class: openArray[Class];
@@ -1461,21 +1603,41 @@ template overlay*(
 ): Handle =
   const site = instantiationInfo(-1, true)
   const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
-  let handle = ui.overlayAt(id, placement, class, style)
+  let handle = ui.layerAt(id, placement, class, style)
   body
   ui.closeBox(handle)
 
 
-template overlay*(ui: var Ui; placement: Placement; body: untyped): Handle =
-  ui.overlay(placement, [], [], body)
+template layer*(ui: var Ui; class: openArray[Class]; style: openArray[Property]; body: untyped): Handle =
+  const site = instantiationInfo(-1, true)
+  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
+  let handle = ui.flowLayerAt(id, class, style)
+  body
+  ui.closeBox(handle)
 
 
-template overlay*(ui: var Ui; placement: Placement; class: openArray[Class]; body: untyped): Handle =
-  ui.overlay(placement, class, [], body)
+template layer*(ui: var Ui; body: untyped): Handle =
+  ui.layer([], [], body)
 
 
-template overlay*(ui: var Ui; placement: Placement; style: openArray[Property]; body: untyped): Handle =
-  ui.overlay(placement, [], style, body)
+template layer*(ui: var Ui; class: openArray[Class]; body: untyped): Handle =
+  ui.layer(class, [], body)
+
+
+template layer*(ui: var Ui; style: openArray[Property]; body: untyped): Handle =
+  ui.layer([], style, body)
+
+
+template layer*(ui: var Ui; placement: Placement; body: untyped): Handle =
+  ui.layer(placement, [], [], body)
+
+
+template layer*(ui: var Ui; placement: Placement; class: openArray[Class]; body: untyped): Handle =
+  ui.layer(placement, class, [], body)
+
+
+template layer*(ui: var Ui; placement: Placement; style: openArray[Property]; body: untyped): Handle =
+  ui.layer(placement, [], style, body)
 
 
 template line*(ui: var Ui; knots: openArray[Knot]; class: openArray[Class]; style: openArray[Property]): Handle =
@@ -1503,7 +1665,8 @@ proc withClass(class: Class; classes: openArray[Class]): seq[Class] =
 
 proc inGrip(bounds: Bounds; point: Vec2): bool =
   let inset = vec2(bounds.grip, bounds.grip)
-  bounds.grip > 0 and not contains(bounds.position + inset, bounds.size - inset * 2, point)
+  let inner = contains(bounds.position + inset, bounds.size - inset * 2, point)
+  bounds.grip > 0 and contains(bounds.position, bounds.size, point) and not inner
 
 
 proc gripOwner(ui: Ui; id: Id; point: Vec2): Id =
@@ -1512,7 +1675,7 @@ proc gripOwner(ui: Ui; id: Id; point: Vec2): Id =
   while current != 0 and current in ui.previousBounds:
     let bounds = ui.previousBounds[current]
 
-    if bounds.window and bounds.inGrip(point):
+    if bounds.window and bounds.inGrip(ui.locate(bounds.space, point).point):
       return current
 
     if bounds.floating:
@@ -1524,10 +1687,12 @@ proc gripOwner(ui: Ui; id: Id; point: Vec2): Id =
 
 
 proc hitAt(ui: Ui; point: Vec2; inert = false): Id =
+  let points = ui.locateAll(point)
+
   for index in countdown(ui.previousOrder.high, 0):
     let id = ui.previousOrder[index]
 
-    if (inert or not ui.previousBounds[id].inert) and ui.previousBounds[id].contains(point):
+    if (inert or not ui.previousBounds[id].inert) and ui.previousBounds[id].contains(points):
       return id
 
 
@@ -2020,8 +2185,11 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; tim
   ui.nodes.setLen(0)
   ui.stack.setLen(0)
   ui.stack.add ui.nodes.append newNode(0, -1, "", [], emptyShape, ComputedStyle())
+  ui.nodes[0].layer = true
   ui.scopes.setLen(0)
   ui.scopes.add 0
+  ui.screenPointer = ui.mouse.pointer
+  ui.enterSpace(0)
   ui.used.clear()
   ui.scrollBars.clear()
 
@@ -2039,14 +2207,110 @@ proc clipped(clip, box: ClipRect; style: ComputedStyle): ClipRect =
     result.size.y = inside.size.y
 
 
+proc screen(ui: Ui): ClipRect =
+  ClipRect(position: vec2(0, 0), size: ui.size)
+
+
+proc layerMatrix(ui: Ui; index: int): Mat3 =
+  let node {.cursor.} = ui.nodes[index]
+
+  if node.style.transform.isIdentity:
+    return mat3()
+
+  let padding = node.style.padding
+  let inset = if node.window: vec2(padding.left, padding.top) else: vec2(0, 0)
+  let collapsed = node.expandedSize != vec2(0, 0)
+  let size = if collapsed: node.expandedSize else: node.size - inset * 2
+  let pivot = node.position + inset + size * node.style.transformOrigin
+  node.style.transform.around(pivot)
+
+
+proc floats(node: Node): bool =
+  node.kind == floatingNode or node.parent < 0
+
+
+proc spaceMatrix(ui: Ui; index: int): Mat3 =
+  result = ui.layerMatrix(index)
+  let node {.cursor.} = ui.nodes[index]
+
+  if node.kind == floatingNode and not node.detached:
+    result = ui.spaces[ui.nodeSpaces[node.parent]].world * result
+
+  if result.isTranslation:
+    result = translate(result.shift.snapped(ui.scale))
+
+
+proc limited(clip: ClipRect; length: float32): ClipRect =
+  let size = min(clip.size, vec2(length, length))
+  ClipRect(position: clip.position + (clip.size - size) / 2, size: size)
+
+
+proc visibleThrough(ui: Ui; space: Space; box: ClipRect): ClipRect =
+  result = ClipRect(position: box.position - ui.size, size: box.size + ui.size * 2)
+
+  if space.invertible:
+    let low = space.bounds.position
+    let extent = space.matrix.inverse.extent(low, low + space.bounds.size)
+
+    if extent.bounded:
+      result = result.intersect(ClipRect(position: extent.low, size: extent.high - extent.low))
+
+  result = result.limited(layerReach / ui.scale)
+
+
+proc addSpace(ui: var Ui; index: int; clip: ClipRect): int =
+  let node {.cursor.} = ui.nodes[index]
+  let parent = if node.floats: 0 else: ui.nodeSpaces[node.parent]
+  let matrix = if node.layer: ui.spaceMatrix(index) else: mat3()
+
+  if matrix.isIdentity:
+    return parent
+
+  let world = ui.spaces[parent].world * matrix
+  let bounds = if node.floats: ui.screen else: clip
+  var space = Space(parent: parent, matrix: matrix, world: world, bounds: bounds, invertible: world.isInvertible)
+
+  if space.invertible:
+    space.inverse = world.inverse
+
+  space.content = ui.visibleThrough(space, ClipRect(position: node.position, size: node.size))
+  ui.spaces.add space
+  ui.spaces.high
+
+
+proc hasOwnSpace(ui: Ui; index: int): bool =
+  let node {.cursor.} = ui.nodes[index]
+  let inherited = if node.floats: 0 else: ui.nodeSpaces[node.parent]
+  ui.nodeSpaces[index] != inherited
+
+
+proc beginSpaces(ui: var Ui) =
+  ui.spaces.setLen(0)
+  ui.spaces.add Space(matrix: mat3(), world: mat3(), inverse: mat3(), invertible: true, content: ui.screen)
+  ui.nodeSpaces.setLen(ui.nodes.len)
+  ui.nodeSpaces[0] = ui.addSpace(0, ui.screen)
+
+
+proc nodeClip(ui: Ui; index: int; inherited: ClipRect): ClipRect =
+  if ui.hasOwnSpace(index):
+    return ui.spaces[ui.nodeSpaces[index]].content
+
+  if ui.nodes[index].kind == floatingNode:
+    return ui.screen
+
+  inherited
+
+
 proc recordBounds(ui: var Ui) =
   var clips = newSeq[ClipRect](ui.nodes.len)
-  clips[0] = ClipRect(position: vec2(0, 0), size: ui.size)
-  ui.currentBounds[ui.nodes[0].id] = Bounds(size: ui.size, clip: clips[0])
+  ui.beginSpaces()
+  clips[0] = ui.nodeClip(0, ui.screen)
+  ui.currentBounds[ui.nodes[0].id] = Bounds(size: ui.size, clip: clips[0], space: ui.nodeSpaces[0])
 
   for index in 1 ..< ui.nodes.len:
     let node {.cursor.} = ui.nodes[index]
-    let clip = if node.kind == overlayNode: clips[0] else: clips[node.parent]
+    ui.nodeSpaces[index] = ui.addSpace(index, clips[node.parent])
+    let clip = ui.nodeClip(index, clips[node.parent])
     clips[index] = clip.clipped(node.paddingBox, node.style)
     let parent = ui.nodes[node.parent].id
     ui.currentBounds[node.id] = Bounds(
@@ -2061,9 +2325,10 @@ proc recordBounds(ui: var Ui) =
       scrollPort: node.scrollPort,
       horizontalScroll: node.scrollable and node.style.horizontalOverflow.scrolls,
       verticalScroll: node.scrollable and node.style.verticalOverflow.scrolls,
-      floating: node.kind == overlayNode,
+      floating: node.kind == floatingNode,
       window: node.window,
-      grip: node.grip
+      grip: node.grip,
+      space: ui.nodeSpaces[index]
     )
 
 
@@ -2111,7 +2376,13 @@ proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
   let pieces = ui.linePieces(node)
   let reach = node.style.strokeWidth * 0.5 + lineSlop
   let parent = ui.nodes[node.parent].id
-  ui.currentBounds[node.id] = Bounds(parent: parent, clip: clip, pieces: pieces, reach: reach)
+  ui.currentBounds[node.id] = Bounds(
+    parent: parent,
+    clip: clip,
+    pieces: pieces,
+    reach: reach,
+    space: ui.currentBounds[node.id].space
+  )
 
   if clip.isEmpty or node.style.stroke.a <= 0:
     return
@@ -2162,18 +2433,19 @@ proc drawNode(ui: var Ui; index: int) =
 
 proc outlineClip(ui: Ui; node: Node): ClipRect =
   let spread = max(node.style.outlineOffset + node.style.outline, 0)
-  let clip = ui.currentBounds[node.id].clip
+  let bounds {.cursor.} = ui.currentBounds[node.id]
+  let clip = bounds.clip
   let grown = ClipRect(position: clip.position - vec2(spread, spread), size: clip.size + vec2(spread, spread) * 2)
-  grown.intersect(ClipRect(position: vec2(0, 0), size: ui.size))
+  grown.intersect(ui.spaces[bounds.space].content)
 
 
-proc drawOutlines(ui: var Ui) =
-  for index in ui.outlined:
-    let node {.cursor.} = ui.nodes[index]
+proc drawOutlines(ui: var Ui; first: int) =
+  for position in first ..< ui.outlined.len:
+    let node {.cursor.} = ui.nodes[ui.outlined[position]]
     ui.drawList.clip = ui.outlineClip(node).scaled(ui.scale)
     ui.drawOutline(node.position, node.size, node.style)
 
-  ui.outlined.setLen(0)
+  ui.outlined.setLen(first)
 
 
 proc position(ui: Ui; placement: Placement; size: Vec2; parent: Id): Vec2 =
@@ -2221,12 +2493,12 @@ proc floatingPosition(ui: Ui; node: Node; size: Vec2): Vec2 =
   node.origin
 
 
-proc layoutOverlays(ui: var Ui) =
+proc layoutFloating(ui: var Ui) =
   for index in 1 ..< ui.nodes.len:
-    if ui.nodes[index].kind == overlayNode:
-      let size = ui.nodes.measureOverlay(index, ui.size.x)
+    if ui.nodes[index].kind == floatingNode:
+      let size = ui.nodes.measureFloating(index, ui.size.x)
       let position = ui.floatingPosition(ui.nodes[index], size)
-      ui.nodes.arrangeOverlay(index, position, size)
+      ui.nodes.arrangeFloating(index, position, size)
 
 
 proc owners(ui: Ui): seq[int] =
@@ -2234,7 +2506,7 @@ proc owners(ui: Ui): seq[int] =
 
   for index in 1 ..< ui.nodes.len:
     let node {.cursor.} = ui.nodes[index]
-    result[index] = if node.kind == overlayNode: index else: result[node.parent]
+    result[index] = if node.kind == floatingNode: index else: result[node.parent]
 
 
 proc windowOrders(ui: Ui): seq[int] =
@@ -2251,9 +2523,9 @@ proc layerRoots(ui: Ui; owners: seq[int]): seq[int] =
   var overlays: seq[(int, int, int)]
 
   for index in 1 ..< ui.nodes.len:
-    if ui.nodes[index].kind == overlayNode:
+    if ui.nodes[index].kind == floatingNode:
       let parentLayer = layers[owners[ui.nodes[index].parent]]
-      layers[index] = max(ui.nodes[index].style.layer, parentLayer)
+      layers[index] = max(ui.nodes[index].style.zOrder, parentLayer)
       overlays.add (layers[index], orders[index], index)
 
   overlays.sort()
@@ -2279,8 +2551,87 @@ proc trackWindows(ui: var Ui; roots: openArray[int]) =
     ui.trackWindow(ui.nodes[root])
 
 
+proc subtreeEnds(ui: Ui): seq[int] =
+  result = newSeq[int](ui.nodes.len)
+
+  for index in countdown(ui.nodes.high, 1):
+    result[index] = max(result[index], index + 1)
+    let parent = ui.nodes[index].parent
+    result[parent] = max(result[parent], result[index])
+
+
+proc inheritedOpacities(ui: Ui): seq[float32] =
+  result = newSeq[float32](ui.nodes.len)
+  result[0] = ui.nodes[0].style.opacity
+
+  for index in 1 ..< ui.nodes.len:
+    let node {.cursor.} = ui.nodes[index]
+    let own = if node.layer: node.style.opacity else: 1'f32
+    let inherited = if node.detached: 1'f32 else: result[node.parent]
+    result[index] = inherited * own
+
+
+proc openLayer(ui: var Ui; index: int; opacity: float32) =
+  let transformed = ui.hasOwnSpace(index)
+  let composited = opacity < 1 or transformed
+  ui.openLayers.add OpenLayer(firstOutline: ui.outlined.len, composited: composited)
+
+  if composited:
+    let space = if transformed: ui.spaces[ui.nodeSpaces[index]] else: Space(matrix: mat3())
+    ui.drawList.openLayer(opacity, space.matrix.rescaled(ui.scale), space.bounds.scaled(ui.scale))
+
+
+proc drawFlowLayer(ui: var Ui; members, ends: seq[int]; first: int)
+
+
+proc drawRaised(ui: var Ui; members, ends: seq[int]) =
+  for layer in ui.openLayers[^1].raised.sorted:
+    ui.drawFlowLayer(members, ends, layer.position)
+
+
+proc closeLayer(ui: var Ui; members, ends: seq[int]) =
+  ui.drawOutlines(ui.openLayers[^1].firstOutline)
+  ui.drawRaised(members, ends)
+
+  if ui.openLayers.pop().composited:
+    ui.drawList.closeLayer()
+
+
+proc drawMember(ui: var Ui; members, ends: seq[int]; position: int): int =
+  let index = members[position]
+  let node {.cursor.} = ui.nodes[index]
+
+  if not node.layer or node.kind != boxNode:
+    ui.drawNode(index)
+    return position + 1
+
+  if node.style.zOrder > 0:
+    ui.openLayers[^1].raised.add (node.style.zOrder, position)
+  else:
+    ui.drawFlowLayer(members, ends, position)
+
+  members.lowerBound(ends[index])
+
+
+proc drawMembers(ui: var Ui; members, ends: seq[int]; first, finish: int) =
+  var position = first
+
+  while position < finish:
+    position = ui.drawMember(members, ends, position)
+
+
+proc drawFlowLayer(ui: var Ui; members, ends: seq[int]; first: int) =
+  let index = members[first]
+  ui.openLayer(index, ui.nodes[index].style.opacity)
+  ui.drawNode(index)
+  ui.drawMembers(members, ends, first + 1, members.lowerBound(ends[index]))
+  ui.closeLayer(members, ends)
+
+
 proc drawLayers(ui: var Ui) =
   let owners = ui.owners
+  let ends = ui.subtreeEnds
+  let opacities = ui.inheritedOpacities
   var members = newSeq[seq[int]](ui.nodes.len)
 
   for index in 1 ..< ui.nodes.len:
@@ -2290,10 +2641,9 @@ proc drawLayers(ui: var Ui) =
   ui.trackWindows(roots)
 
   for root in roots:
-    for index in members[root]:
-      ui.drawNode(index)
-
-    ui.drawOutlines()
+    ui.openLayer(root, opacities[root])
+    ui.drawMembers(members[root], ends, 0, members[root].len)
+    ui.closeLayer(members[root], ends)
 
 
 proc uploadPage(ui: var Ui; page: Page; texture: uint32; format: TextureFormat) =
@@ -2419,7 +2769,7 @@ proc endFrame*(ui: var Ui): DrawList =
     ui.indices[ui.nodes[index].id] = index
 
   ui.nodes.layout(ui.size)
-  ui.layoutOverlays()
+  ui.layoutFloating()
   ui.nodes.snapToPixels(ui.scale)
   ui.recordBounds()
   ui.drawLayers()
@@ -2432,7 +2782,10 @@ proc endFrame*(ui: var Ui): DrawList =
     if state.released:
       ui.activeIds[button] = 0
 
+  ui.usePointer(ui.screenPointer)
+  ui.outerPointers.setLen(0)
   swap(ui.previousBounds, ui.currentBounds)
+  swap(ui.previousSpaces, ui.spaces)
   swap(ui.previousScrollBars, ui.scrollBars)
   ui.currentBounds.clear()
   swap(ui.previousOrder, ui.currentOrder)

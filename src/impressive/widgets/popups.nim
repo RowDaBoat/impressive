@@ -29,7 +29,7 @@ proc openPopup*(
   if not open:
     return
 
-  ui.overlayAt(site, placement, withClass(popupClass, class), style)
+  ui.layerAt(site, placement, withClass(popupClass, class), style)
 
 
 proc closePopup*(ui: var Ui; popup: Handle; open: var bool): Handle {.discardable.} =

@@ -6,7 +6,7 @@ import curve
 
 type
   NodeKind* = enum
-    boxNode, lineNode, overlayNode
+    boxNode, lineNode, floatingNode
 
   Placement* = object
     target*: Anchor
@@ -33,7 +33,10 @@ type
     states*: set[PropertyKind]
     knots*: seq[Knot]
     placement*: Placement
+    layer*: bool
+    detached*: bool
     window*: bool
+    expandedSize*: Vec2
     modal*: bool
     centered*: bool
     origin*: Vec2
@@ -495,7 +498,7 @@ proc snapToPixels*(nodes: var seq[Node]; scale: float32) =
   var shifts = newSeq[Vec2](nodes.len)
 
   for index, node in nodes.mpairs:
-    let inherited = index > 0 and node.kind != overlayNode
+    let inherited = index > 0 and node.kind != floatingNode
     let shift = if inherited: shifts[node.parent] else: vec2(0, 0)
     let position = node.position + shift
     let low = position.snapped(scale)
@@ -508,10 +511,10 @@ proc snapToPixels*(nodes: var seq[Node]; scale: float32) =
     node.size = high - low
 
 
-proc measureOverlay*(nodes: var seq[Node]; index: int; available: float32): Vec2 =
+proc measureFloating*(nodes: var seq[Node]; index: int; available: float32): Vec2 =
   nodes.measure(index, available)
   nodes[index].measured
 
 
-proc arrangeOverlay*(nodes: var seq[Node]; index: int; position, size: Vec2) =
+proc arrangeFloating*(nodes: var seq[Node]; index: int; position, size: Vec2) =
   nodes.arrange(index, position, size)

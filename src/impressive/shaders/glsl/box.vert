@@ -10,6 +10,7 @@ layout(location = 6) in float border;
 layout(location = 7) in vec4 tile;
 
 uniform vec2 viewport;
+uniform vec2 origin;
 
 out vec2 vUv;
 out vec4 vColor;
@@ -20,7 +21,7 @@ out float vBorder;
 out vec4 vTile;
 
 void main() {
-  vec2 deviceCoordinates = position / viewport * 2.0 - 1.0;
+  vec2 deviceCoordinates = (position - origin) / viewport * 2.0 - 1.0;
   gl_Position = vec4(deviceCoordinates.x, -deviceCoordinates.y, 0.0, 1.0);
   vUv = uv;
   vColor = color;

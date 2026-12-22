@@ -9,6 +9,7 @@ import ../style
 import ../text
 import ../layout
 import ../image
+import ../transform
 import ../core {.all.}
 import common {.all.}
 import scrollboxes {.all.}
@@ -18,6 +19,8 @@ privateAccess(Ui)
 privateAccess(Handle)
 privateAccess(ButtonState)
 privateAccess(Mouse)
+privateAccess(Pointer)
+privateAccess(OuterPointer)
 privateAccess(WindowFrame)
 privateAccess(Bounds)
 privateAccess(DockedTab)
@@ -67,10 +70,11 @@ proc bringToFront(ui: Ui; state: var WindowState; frame: Id) =
 proc openWindowFrame(ui: var Ui; id: Id; state: WindowState; modal: bool): Handle =
   let parent = ui.stack[^1]
   result = ui.interact(id, ui.nodes[parent].style.disabled)
-  let frameStyle = if modal: @[padding(windowGrip), layer(2)] else: @[padding(windowGrip)]
+  let frameStyle = if modal: @[padding(windowGrip), zOrder(2)] else: @[padding(windowGrip)]
   let computed = ui.computeStyle(result, [windowFrameClass], [], frameStyle, {})
   result.node = ui.openFloating(result, [windowFrameClass], computed)
   ui.nodes[result.node].window = true
+  ui.nodes[result.node].detached = true
   ui.nodes[result.node].modal = modal
   ui.nodes[result.node].order = state.order
 
@@ -81,12 +85,13 @@ proc probeStyle(ui: var Ui; id: Id; class: openArray[Class]; style: openArray[Pr
 
 
 proc backdrop(ui: var Ui; frame: Id) =
-  let cover = ui.overlayAt(
+  let cover = ui.layerAt(
     hash((frame, hash("backdrop"))),
     at(vec2(0, 0)),
     [modalBackdropClass],
     [width(ui.size.x), height(ui.size.y)]
   )
+  ui.nodes[cover.node].detached = true
   ui.closeBox(cover)
 
 
@@ -152,7 +157,6 @@ proc beginResize(ui: var Ui; state: WindowState; frame: Handle) =
   let bounds = ui.previousBounds.getOrDefault(windowBoxId(frame.id))
   ui.resizeEdges = ui.mouse.position.edgesAt(bounds)
   ui.resizeStart = (state.position, state.size)
-  ui.resizePress = ui.mouse.position
 
 
 proc resizeSpan(
@@ -176,8 +180,15 @@ proc resizeSpan(
   (low, size)
 
 
+proc holdOppositeEdges(ui: Ui; state: var WindowState; style: ComputedStyle) =
+  let start = ui.resizeStart
+  let before = start.position + start.size * style.transformOrigin
+  let shift = state.position + state.size * style.transformOrigin - before
+  state.position += style.transform.linear(shift) - shift
+
+
 proc resize(ui: Ui; state: var WindowState; style: ComputedStyle) =
-  let delta = ui.mouse.position - ui.resizePress
+  let delta = ui.mouse.position - ui.mouse.buttons[MouseButton.left].pressPosition
   let edges = ui.resizeEdges
   let start = ui.resizeStart
   let horizontal = resizeSpan(
@@ -200,6 +211,7 @@ proc resize(ui: Ui; state: var WindowState; style: ComputedStyle) =
   )
   state.position = vec2(horizontal.start, vertical.start)
   state.size = vec2(horizontal.length, vertical.length)
+  ui.holdOppositeEdges(state, style)
 
 
 proc sizable(state: WindowState; style: ComputedStyle): bool =
@@ -272,10 +284,26 @@ proc fitScreen(ui: var Ui; window: Handle) =
 
 proc drag(ui: var Ui; state: var WindowState; title: Handle) =
   if title.mouseDown:
-    ui.windowGrab = ui.mouse.position - state.position
+    ui.windowGrab = ui.screenPointer.position - state.position
 
   if title.held:
-    state.position = ui.mouse.position - ui.windowGrab
+    state.position = ui.screenPointer.position - ui.windowGrab
+
+
+proc dragWindowOverDock(ui: var Ui; key: string; title: Handle) =
+  let inner = ui.mouse.pointer
+
+  if ui.outerPointers.len > 0:
+    ui.usePointer(ui.outerPointers[^1].pointer)
+
+  ui.dragOverDock(key, title)
+  ui.usePointer(inner)
+
+
+proc styleLayer(ui: var Ui; frame: Handle; style: ComputedStyle) =
+  ui.nodes[frame.node].style.opacity = style.opacity
+  ui.nodes[frame.node].style.transform = style.transform
+  ui.nodes[frame.node].style.transformOrigin = style.transformOrigin
 
 
 proc keepOnScreen(ui: Ui; state: var WindowState; frame: Id) =
@@ -319,6 +347,11 @@ proc pin(ui: var Ui; frame: Handle; state: WindowState; style: ComputedStyle) =
     ui.nodes[frame.node].grip = grip * 2
 
 
+proc keepPivot(ui: var Ui; window: WindowFrame; state: WindowState) =
+  if state.collapsed:
+    ui.nodes[window.frame.node].expandedSize = ui.nodes[window.window.node].style.limited(state.size)
+
+
 proc openWindowBody(ui: var Ui; frame: var WindowFrame; state: var WindowState) =
   let style = ui.nodes[frame.window.node].style
   frame.scrolls = style.scrollsAny
@@ -331,7 +364,7 @@ proc openWindowBody(ui: var Ui; frame: var WindowFrame; state: var WindowState) 
 
 
 proc undock(ui: var Ui; id: Id; state: var WindowState; tab: DockedTab) =
-  state.position = ui.mouse.position - tab.grab
+  state.position = ui.screenPointer.position - tab.grab
 
   if state.size == vec2(0, 0):
     state.size = tab.size
@@ -462,6 +495,7 @@ proc openWindow*(
     front
   )
   let windowStyle = ui.nodes[result.window.node].style
+  ui.styleLayer(result.frame, windowStyle)
   ui.resizeWindow(state, result.frame, windowStyle)
   ui.applySize(result.window, state)
   ui.fitScreen(result.window)
@@ -472,10 +506,11 @@ proc openWindow*(
     ui.drag(state, caption.bar)
 
   if not modal:
-    ui.dragOverDock(title, caption.bar)
+    ui.dragWindowOverDock(title, caption.bar)
 
   ui.keepOnScreen(state, id)
   ui.pin(result.frame, state, windowStyle)
+  ui.keepPivot(result, state)
 
   if result.closed:
     state.open = false

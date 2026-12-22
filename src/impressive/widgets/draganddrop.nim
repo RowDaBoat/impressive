@@ -150,7 +150,7 @@ proc showMarker(ui: var Ui; target: Id; before: bool; orientation: Orientation) 
   fraction[orientation.axis] = if before: 0'f32 else: 1'f32
   let site = hash((target, hash("dropMarker")))
   let place = placement(Handle(id: target).anchor(fraction), vec2(0.5, 0.5), pinned = true)
-  let marker = ui.overlayAt(site, place, [dropMarkerClass], [markerLength(size, orientation)])
+  let marker = ui.layerAt(site, place, [dropMarkerClass], [markerLength(size, orientation)])
   ui.closeBox(marker)
 
 
@@ -170,7 +170,7 @@ proc openDragPreview*(
     return
 
   let placement = at(ui.mouse.position + dragPreviewOffset)
-  ui.overlayAt(site, placement, withClass(dragPreviewClass, class), style)
+  ui.layerAt(site, placement, withClass(dragPreviewClass, class), style)
 
 
 proc closeDragPreview*(ui: var Ui; preview: Handle): Handle {.discardable.} =

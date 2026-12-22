@@ -38,7 +38,7 @@ proc openTooltip*(
   if not ui.tipVisible(target.id, delay):
     return
 
-  ui.overlayAt(site, placement, withClass(tooltipClass, class), style)
+  ui.layerAt(site, placement, withClass(tooltipClass, class), style)
 
 
 proc shown(tip: Handle): bool =
