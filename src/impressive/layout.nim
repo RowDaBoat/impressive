@@ -148,7 +148,7 @@ proc insetStart(style: ComputedStyle): Vec2 =
   vec2(style.padding.left + style.border, style.padding.top + style.border)
 
 
-proc insetTotal(style: ComputedStyle): Vec2 =
+proc insetTotal*(style: ComputedStyle): Vec2 =
   vec2(
     style.padding.left + style.padding.right + style.border * 2,
     style.padding.top + style.padding.bottom + style.border * 2

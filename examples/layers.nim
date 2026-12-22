@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/math
 import std/strutils
 import nglfw
@@ -381,3 +384,6 @@ while not window.windowShouldClose():
 
 window.destroyWindow()
 terminate()
+
+
+{.pop.}

@@ -168,6 +168,28 @@ type
     trap: Id
     target: Id
 
+  CullRecord = object
+    known: bool
+    held: bool
+    pinned: bool
+    size: Vec2
+    parentSize: Vec2
+    inner: Vec2
+    stops: seq[FocusStop]
+    ids: seq[Id]
+
+  CulledBox = object
+    id: Id
+    node: int
+
+  CulledFrame* = object
+    box: Handle
+    built: bool
+    dynamic: bool
+    firstNode: int
+    firstStop: int
+    firstCulled: int
+
   ScrollFrame* = object
     root: Handle
     body: Handle
@@ -175,6 +197,7 @@ type
     offset: Vec2
     content: Vec2
     view: Vec2
+    shift: Vec2
     horizontalBar: bool
     verticalBar: bool
 
@@ -447,6 +470,12 @@ type
     focusTraps: seq[Id]
     previousFocusTraps: seq[Id]
     focusReturns: seq[FocusReturn]
+    cullRecords: Table[Id, CullRecord]
+    culledBoxes: seq[CulledBox]
+    builtBoxes: seq[CulledBox]
+    scrollShift: Vec2
+    culledFrames: seq[CulledFrame]
+    placeholderInView: bool
     typingIds: HashSet[Id]
     textEdit: TextEdit
     drafts: Table[Id, string]
@@ -889,10 +918,9 @@ proc drawOutline(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   let spread = style.outlineOffset + style.outline
   let margin = vec2(spread, spread)
   let white = ui.atlas.whiteUv
-  ui.drawList.addQuad(
+  ui.drawList.addBorder(
     (position - margin) * ui.scale,
     (size + margin * 2) * ui.scale,
-    white,
     white,
     style.outlineColor,
     outlineRadii(style.radiiOf, spread) * ui.scale,
@@ -953,10 +981,9 @@ proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   ui.drawInnerShadow(position, size, style)
 
   if style.border > 0 and style.borderColor.a > 0:
-    ui.drawList.addQuad(
+    ui.drawList.addBorder(
       position * ui.scale,
       size * ui.scale,
-      white,
       white,
       style.borderColor,
       radii * ui.scale,
@@ -2264,6 +2291,11 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; tim
   ui.enterSpace(0)
   ui.used.clear()
   ui.scrollBars.clear()
+  ui.culledBoxes.setLen(0)
+  ui.builtBoxes.setLen(0)
+  ui.scrollShift = vec2(0, 0)
+  ui.culledFrames.setLen(0)
+  ui.placeholderInView = false
 
 
 proc clipped(clip, box: ClipRect; style: ComputedStyle): ClipRect =
@@ -2373,6 +2405,35 @@ proc nodeClip(ui: Ui; index: int; inherited: ClipRect): ClipRect =
   inherited
 
 
+proc carried(bounds: Bounds; shift: Vec2): Bounds =
+  result = bounds
+  result.position += shift
+  result.textPosition += shift
+
+
+proc carryBounds(ui: var Ui; culled: CulledBox) =
+  let shift = ui.nodes[culled.node].position - ui.previousBounds.getOrDefault(culled.id).position
+
+  for id in ui.cullRecords[culled.id].ids:
+    ui.previousBounds.withValue(id, bounds):
+      ui.currentBounds[id] = bounds[].carried(shift)
+
+  let node {.cursor.} = ui.nodes[culled.node]
+  let box = ClipRect(position: node.position, size: max(node.size, node.content))
+  ui.placeholderInView = ui.placeholderInView or not ui.currentBounds[culled.id].clip.intersect(box).isEmpty
+
+
+proc rememberCulledSizes(ui: var Ui) =
+  for built in ui.builtBoxes:
+    let node {.cursor.} = ui.nodes[built.node]
+    ui.cullRecords[built.id].inner = max(node.content - node.style.insetTotal, vec2(0, 0))
+
+
+proc carryCulledBounds(ui: var Ui) =
+  for culled in ui.culledBoxes:
+    ui.carryBounds(culled)
+
+
 proc recordBounds(ui: var Ui) =
   var clips = newSeq[ClipRect](ui.nodes.len)
   ui.beginSpaces()
@@ -2402,6 +2463,8 @@ proc recordBounds(ui: var Ui) =
       grip: node.grip,
       space: ui.nodeSpaces[index]
     )
+
+  ui.carryCulledBounds()
 
 
 proc lookup(ui: Ui; id: Id): Bounds =
@@ -2478,6 +2541,42 @@ proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
     )
 
 
+proc grown(area: ClipRect; margin: Vec2): ClipRect =
+  ClipRect(position: area.position - margin, size: area.size + margin * 2)
+
+
+proc covering(a, b: ClipRect): ClipRect =
+  let low = min(a.position, b.position)
+  let high = max(a.position + a.size, b.position + b.size)
+  ClipRect(position: low, size: high - low)
+
+
+proc shadowReach(shadow: Shadow): Vec2 =
+  if shadow.color.a <= 0:
+    return vec2(0, 0)
+
+  let spread = max(shadow.blur, 1) * 1.5'f32
+  abs(shadow.offset) + vec2(spread, spread)
+
+
+proc paintedArea(node: Node): ClipRect =
+  let edge = vec2(1, 1)
+  let box = ClipRect(position: node.position, size: node.size)
+  result = box.grown(node.style.shadow.shadowReach + edge)
+
+  if node.text.len > 0:
+    let slack = vec2(node.style.fontSize, node.style.fontSize)
+    result = result.covering(ClipRect(position: node.textPosition, size: node.textSize).grown(slack))
+
+
+proc paint(ui: var Ui; node: Node; clip: ClipRect) =
+  ui.drawList.clip = clip.scaled(ui.scale)
+  ui.drawBox(node.position, node.size, node.style)
+
+  if node.text.len > 0:
+    ui.drawText(node.textPosition, node)
+
+
 proc drawNode(ui: var Ui; index: int) =
   let node {.cursor.} = ui.nodes[index]
   let clip = ui.currentBounds[node.id].clip
@@ -2493,11 +2592,8 @@ proc drawNode(ui: var Ui; index: int) =
   if clip.isEmpty:
     return
 
-  ui.drawList.clip = clip.scaled(ui.scale)
-  ui.drawBox(node.position, node.size, node.style)
-
-  if node.text.len > 0:
-    ui.drawText(node.textPosition, node)
+  if not clip.intersect(node.paintedArea).isEmpty:
+    ui.paint(node, clip)
 
   if node.style.outline > 0:
     ui.outlined.add index
@@ -2842,6 +2938,7 @@ proc endFrame*(ui: var Ui): DrawList =
 
   ui.nodes.layout(ui.size)
   ui.layoutFloating()
+  ui.rememberCulledSizes()
   ui.nodes.snapToPixels(ui.scale)
   ui.recordBounds()
   ui.drawLayers()
@@ -2873,6 +2970,10 @@ proc endFrame*(ui: var Ui): DrawList =
   ui.drawList
 
 
+proc culledInView*(ui: Ui): bool =
+  ui.placeholderInView
+
+
 template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; body: untyped): DrawList =
   ui.beginFrame(events, size, scale)
 
@@ -2881,7 +2982,19 @@ template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; body
   finally:
     discard
 
-  ui.endFrame()
+  var drawList = ui.endFrame()
+
+  if ui.culledInView:
+    ui.beginFrame(@[], size, scale)
+
+    try:
+      body
+    finally:
+      discard
+
+    drawList = ui.endFrame()
+
+  drawList
 
 
 template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; time: float64; body: untyped): DrawList =
@@ -2892,7 +3005,19 @@ template frame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; time
   finally:
     discard
 
-  ui.endFrame()
+  var drawList = ui.endFrame()
+
+  if ui.culledInView:
+    ui.beginFrame(@[], size, scale, time)
+
+    try:
+      body
+    finally:
+      discard
+
+    drawList = ui.endFrame()
+
+  drawList
 
 
 {.pop.}

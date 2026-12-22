@@ -79,6 +79,8 @@ type
 const
   feather = 1'f32
   edgeTolerance = 0.01'f32
+  borderFade = 0.5'f32
+  smallestHole = 8'f32
 
 
 proc intersect*(a, b: ClipRect): ClipRect =
@@ -273,6 +275,49 @@ proc addQuad*(
   border = 0'f32
 ) =
   drawList.addPiece(position, size, uv0, uv1, color, radii, texture, vec2(0, 0), size, border = border)
+
+
+proc borderHole(position, size: Vec2; radii: Vec4; border: float32): tuple[low, high: Vec2] =
+  let topRadius = max(radii.x, radii.y)
+  let bottomRadius = max(radii.z, radii.w)
+  let cornersMeet = max(topRadius, bottomRadius) * 2 > size.x
+
+  if cornersMeet:
+    return
+
+  let top = max(border, topRadius) + borderFade
+  let bottom = max(border, bottomRadius) + borderFade
+  let side = border + borderFade
+  result.low = ceil(position + vec2(side, top))
+  result.high = floor(position + size - vec2(side, bottom))
+
+
+proc addBorder*(
+  drawList: DrawList;
+  position, size, uv: Vec2;
+  color: Color;
+  radii: Vec4;
+  texture: uint32;
+  border: float32
+) =
+  let hole = borderHole(position, size, radii, border)
+  let gap = hole.high - hole.low
+
+  if gap.x < smallestHole or gap.y < smallestHole:
+    drawList.addQuad(position, size, uv, uv, color, radii, texture, border)
+    return
+
+  let far = position + size
+  let strips = [
+    (corner: position, size: vec2(size.x, hole.low.y - position.y)),
+    (corner: vec2(position.x, hole.high.y), size: vec2(size.x, far.y - hole.high.y)),
+    (corner: vec2(position.x, hole.low.y), size: vec2(hole.low.x - position.x, gap.y)),
+    (corner: vec2(hole.high.x, hole.low.y), size: vec2(far.x - hole.high.x, gap.y))
+  ]
+
+  for strip in strips:
+    let local = strip.corner - position
+    drawList.addPiece(strip.corner, strip.size, uv, uv, color, radii, texture, local, size, border = border)
 
 
 proc addShadowQuad(

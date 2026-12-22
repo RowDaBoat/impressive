@@ -28,7 +28,18 @@ type
     matrix: Mat3
     bounds: ClipRect
 
+  OpenRun = object
+    columns: Slice[int]
+    top: int
+
   GlRenderer* = ref object
+    cache: Target
+    tiles: seq[uint64]
+    tileColumns: int
+    tileRows: int
+    dirty: ClipRect
+    restricted: bool
+    frame: uint64
     program: GLuint
     viewport: GLint
     origin: GLint
@@ -66,6 +77,9 @@ type
 const
   targetStep = 256
   oversizedLimit = 120
+  tileSize = 64
+  dirtyRectLimit = 24
+  hashMultiplier = 0x9E3779B97F4A7C15'u64
 
 
 proc compileShader(kind: GLenum; source: string): GLuint =
@@ -358,8 +372,15 @@ proc within(clip: ClipRect; surface: Surface): tuple[corner, size: IVec2] =
   (ivec2(low.x, surface.size.y - high.y), high - low)
 
 
+proc visible(renderer: GlRenderer; clip: ClipRect): ClipRect =
+  if renderer.restricted and renderer.surfaces.len == 1:
+    return clip.intersect(renderer.dirty)
+
+  clip
+
+
 proc scissor(renderer: GlRenderer; clip: ClipRect) =
-  let area = clip.within(renderer.surfaces[^1])
+  let area = renderer.visible(clip).within(renderer.surfaces[^1])
   glScissor(area.corner.x, area.corner.y, area.size.x, area.size.y)
 
 
@@ -439,6 +460,9 @@ proc endLayer(renderer: GlRenderer) =
 
 
 proc drawCommand(renderer: GlRenderer; command: Command) =
+  if renderer.visible(command.clip).isEmpty:
+    return
+
   renderer.scissor(command.clip)
   glBindTexture(GL_TEXTURE_2D, renderer.textures.getOrDefault(command.texture))
   glDrawElements(
@@ -465,36 +489,321 @@ proc run(renderer: GlRenderer; command: Command; shader: var ShaderKind) =
     renderer.useProgram(shader)
 
 
-proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
-  for update in drawList.textureUpdates:
-    renderer.update(update)
+proc beginDrawing(renderer: GlRenderer; drawList: DrawList) =
+  glEnable(GL_BLEND)
+  useStraightBlending()
+  renderer.uploadPieces(drawList)
+  glActiveTexture(GL_TEXTURE0)
+  glEnable(GL_SCISSOR_TEST)
+  glBindVertexArray(renderer.vertexArray)
 
   if drawList.indices.len == 0:
     return
 
-  renderer.surfaces = @[hostSurface(framebufferSize)]
-  glViewport(0, 0, framebufferSize.x.GLsizei, framebufferSize.y.GLsizei)
-  glEnable(GL_BLEND)
-  useStraightBlending()
-  renderer.uploadPieces(drawList)
-  var shader = boxShader
-  renderer.useProgram(shader)
-  glActiveTexture(GL_TEXTURE0)
-  glEnable(GL_SCISSOR_TEST)
-  glBindVertexArray(renderer.vertexArray)
   glBindBuffer(GL_ARRAY_BUFFER, renderer.vertexBuffer)
   glBufferData(GL_ARRAY_BUFFER, drawList.vertices.len * sizeof(Vertex), addr drawList.vertices[0], GL_STREAM_DRAW)
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer.elementBuffer)
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, drawList.indices.len * sizeof(uint32), addr drawList.indices[0], GL_STREAM_DRAW)
 
-  for command in drawList.commands:
-    renderer.run(command, shader)
 
+proc endDrawing(renderer: GlRenderer) =
   for target in renderer.targets.mitems:
     target.settle()
 
   glDisable(GL_SCISSOR_TEST)
   glBindVertexArray(0)
+
+
+proc mixed(hashed, word: uint64): uint64 =
+  result = (hashed xor word) * hashMultiplier
+  result = result xor (result shr 29)
+
+
+proc hashedBytes(start: pointer; length: int; seed: uint64): uint64 =
+  let words = cast[ptr UncheckedArray[uint64]](start)
+  let bytes = cast[ptr UncheckedArray[uint8]](start)
+  result = seed
+
+  for index in 0 ..< length div 8:
+    result = mixed(result, words[index])
+
+  for index in length div 8 * 8 ..< length:
+    result = mixed(result, bytes[index])
+
+
+proc hashed[T](value: T; seed: uint64): uint64 =
+  var copy = value
+  hashedBytes(addr copy, sizeof(T), seed)
+
+
+iterator quads(drawList: DrawList; command: Command): int =
+  var index = command.indexOffset.int
+
+  while index < int(command.indexOffset + command.indexCount):
+    yield drawList.indices[index].int
+    index += 6
+
+
+proc quadHash(renderer: GlRenderer; drawList: DrawList; command: Command; base: int): uint64 =
+  result = command.clip.hashed(uint64(command.texture) * 31 + uint64(command.shader.ord))
+  result = hashedBytes(addr drawList.vertices[base], 4 * sizeof(Vertex), result)
+
+  if command.texture in renderer.natives:
+    result = mixed(result, renderer.frame)
+
+  if command.shader == curveShader:
+    let first = int(drawList.vertices[base].radii.x) * 2
+    let count = int(drawList.vertices[base].radii.y) * 2
+    result = hashedBytes(addr drawList.pieces[first], count * sizeof(Vec4), result)
+
+
+proc quadArea(drawList: DrawList; command: Command; base: int): ClipRect =
+  let first = drawList.vertices[base].position
+  let last = drawList.vertices[base + 2].position
+  let low = min(first, last)
+  ClipRect(position: low, size: max(first, last) - low).intersect(command.clip)
+
+
+proc cover(command: Command): ClipRect =
+  let region = command.region
+  let extent = command.matrix.extent(region.position, region.position + region.size)
+
+  if not extent.bounded:
+    return command.bounds
+
+  let margin = vec2(1, 1)
+  ClipRect(position: extent.low - margin, size: extent.high - extent.low + margin * 2).intersect(command.bounds)
+
+
+proc layerEnd(commands: seq[Command]; start: int): int =
+  var depth = 0
+
+  for index in start ..< commands.len:
+    if commands[index].kind == CommandKind.beginLayer:
+      inc depth
+
+    if commands[index].kind == CommandKind.endLayer:
+      dec depth
+
+    if depth == 0:
+      return index
+
+  commands.high
+
+
+proc commandHash(renderer: GlRenderer; drawList: DrawList; command: Command; seed: uint64): uint64 =
+  result = mixed(seed, uint64(command.kind.ord))
+
+  case command.kind
+  of CommandKind.draw:
+    for base in drawList.quads(command):
+      result = mixed(result, renderer.quadHash(drawList, command, base))
+  of CommandKind.beginLayer:
+    result = command.region.hashed(result)
+    result = command.opacity.hashed(result)
+    result = command.matrix.hashed(result)
+    result = command.bounds.hashed(result)
+  of CommandKind.endLayer:
+    discard
+
+
+proc layerHash(renderer: GlRenderer; drawList: DrawList; first, last: int): uint64 =
+  for index in first .. last:
+    result = renderer.commandHash(drawList, drawList.commands[index], result)
+
+
+proc markTiles(renderer: GlRenderer; tiles: var seq[uint64]; area: ClipRect; hashed: uint64) =
+  if area.isEmpty:
+    return
+
+  let low = floor(area.position).ivec2
+  let high = ceil(area.position + area.size).ivec2 - ivec2(1, 1)
+  let columns = renderer.tileColumns
+
+  for row in max(low.y div tileSize, 0) .. min(high.y div tileSize, renderer.tileRows - 1):
+    for column in max(low.x div tileSize, 0) .. min(high.x div tileSize, columns - 1):
+      tiles[row * columns + column] = mixed(tiles[row * columns + column] * 31, hashed)
+
+
+proc hashCommand(renderer: GlRenderer; tiles: var seq[uint64]; drawList: DrawList; index: int): int =
+  let command = drawList.commands[index]
+
+  if command.kind == CommandKind.draw:
+    for base in drawList.quads(command):
+      renderer.markTiles(tiles, drawList.quadArea(command, base), renderer.quadHash(drawList, command, base))
+
+    return index + 1
+
+  let last = drawList.commands.layerEnd(index)
+  renderer.markTiles(tiles, command.cover, renderer.layerHash(drawList, index, last))
+  last + 1
+
+
+proc tileHashes(renderer: GlRenderer; drawList: DrawList): seq[uint64] =
+  result = newSeq[uint64](renderer.tileColumns * renderer.tileRows)
+  var index = 0
+
+  while index < drawList.commands.len:
+    index = renderer.hashCommand(result, drawList, index)
+
+
+proc rowRuns(dirty: seq[bool]; row, columns: int): seq[Slice[int]] =
+  var start = -1
+
+  for column in 0 .. columns:
+    let marked = column < columns and dirty[row * columns + column]
+
+    if marked and start < 0:
+      start = column
+
+    if not marked and start >= 0:
+      result.add start ..< column
+      start = -1
+
+
+proc tileRect(columns: Slice[int]; top, bottom: int): ClipRect =
+  ClipRect(
+    position: vec2(float32(columns.a * tileSize), float32(top * tileSize)),
+    size: vec2(float32(columns.len * tileSize), float32((bottom - top) * tileSize))
+  )
+
+
+proc topOf(open: seq[OpenRun]; columns: Slice[int]; row: int): int =
+  for run in open:
+    if run.columns == columns:
+      return run.top
+
+  row
+
+
+proc closeRuns(rects: var seq[ClipRect]; open: seq[OpenRun]; runs: seq[Slice[int]]; row: int) =
+  for run in open:
+    if run.columns notin runs:
+      rects.add tileRect(run.columns, run.top, row)
+
+
+proc dirtyRects(dirty: seq[bool]; columns, rows: int): seq[ClipRect] =
+  var open: seq[OpenRun]
+
+  for row in 0 .. rows:
+    let runs = if row < rows: dirty.rowRuns(row, columns) else: @[]
+    var continued: seq[OpenRun]
+    result.closeRuns(open, runs, row)
+
+    for run in runs:
+      continued.add OpenRun(columns: run, top: open.topOf(run, row))
+
+    open = continued
+
+
+proc reloadsTextures(drawList: DrawList): bool =
+  for update in drawList.textureUpdates:
+    if update.allocate or update.release or update.native:
+      return true
+
+
+proc fitCache(renderer: GlRenderer; size: IVec2): bool =
+  if renderer.cache.size == size:
+    return false
+
+  if renderer.cache.framebuffer != 0:
+    renderer.cache.release()
+
+  renderer.cache = newTarget(size)
+  renderer.tileColumns = (size.x + tileSize - 1) div tileSize
+  renderer.tileRows = (size.y + tileSize - 1) div tileSize
+  true
+
+
+proc changedRects(renderer: GlRenderer; drawList: DrawList; everything: bool): seq[ClipRect] =
+  let tiles = renderer.tileHashes(drawList)
+  let whole = ClipRect(position: vec2(0, 0), size: renderer.cache.size.vec2)
+  let stale = everything or tiles.len != renderer.tiles.len
+  var dirty = newSeq[bool](tiles.len)
+  var count = 0
+
+  for index in 0 ..< tiles.len:
+    dirty[index] = stale or tiles[index] != renderer.tiles[index]
+    count += dirty[index].ord
+
+  renderer.tiles = tiles
+
+  if count == 0:
+    return
+
+  result = dirtyRects(dirty, renderer.tileColumns, renderer.tileRows)
+
+  if stale or result.len > dirtyRectLimit or count * 2 > tiles.len:
+    result = @[whole]
+
+
+proc replayCommand(renderer: GlRenderer; drawList: DrawList; index: int; shader: var ShaderKind): int =
+  let command = drawList.commands[index]
+  let rooted = renderer.surfaces.len == 1
+
+  if command.kind == CommandKind.beginLayer and rooted and command.cover.intersect(renderer.dirty).isEmpty:
+    return drawList.commands.layerEnd(index) + 1
+
+  renderer.run(command, shader)
+  index + 1
+
+
+proc replay(renderer: GlRenderer; drawList: DrawList; area: ClipRect) =
+  var transparent = [0'f32, 0, 0, 0]
+  var shader = boxShader
+  var index = 0
+  renderer.dirty = area
+  renderer.scissor(area)
+  glClearBufferfv(GL_COLOR, 0, addr transparent[0])
+  renderer.useProgram(shader)
+
+  while index < drawList.commands.len:
+    index = renderer.replayCommand(drawList, index, shader)
+
+
+proc redraw(renderer: GlRenderer; drawList: DrawList; rects: seq[ClipRect]) =
+  if rects.len == 0:
+    return
+
+  renderer.surfaces = @[Surface(framebuffer: renderer.cache.framebuffer, size: renderer.cache.size)]
+  renderer.bindSurface()
+  renderer.beginDrawing(drawList)
+  renderer.restricted = true
+
+  for area in rects:
+    renderer.replay(drawList, area)
+
+  renderer.restricted = false
+  renderer.endDrawing()
+
+
+proc showCache(renderer: GlRenderer; host: Surface) =
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, host.framebuffer)
+  glViewport(0, 0, host.size.x, host.size.y)
+  glDisable(GL_SCISSOR_TEST)
+  glEnable(GL_BLEND)
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+  glActiveTexture(GL_TEXTURE0)
+  glBindTexture(GL_TEXTURE_2D, renderer.cache.texture)
+  glUseProgram(renderer.layerProgram)
+  glUniform1i(renderer.layerTexture, 0)
+  glUniform2i(renderer.layerOffset, 0, 0)
+  glUniform1f(renderer.layerOpacity, 1)
+  glBindVertexArray(renderer.vertexArray)
+  glDrawArrays(GL_TRIANGLES, 0, 3)
+  glBindVertexArray(0)
+  useStraightBlending()
+
+
+proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
+  for update in drawList.textureUpdates:
+    renderer.update(update)
+
+  let host = hostSurface(framebufferSize)
+  let resized = renderer.fitCache(framebufferSize)
+  inc renderer.frame
+  renderer.redraw(drawList, renderer.changedRects(drawList, resized or drawList.reloadsTextures))
+  renderer.showCache(host)
 
 
 {.pop.}

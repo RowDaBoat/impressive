@@ -99,6 +99,11 @@ proc openScrollFrame(
   result.offset = offset
   let moved = ui.revealed(viewport, offset) - ui.wheel(result.root, viewport)
   offset = clampOffset(moved, result.content, result.view).scrolled(rootStyle)
+
+  if viewport in ui.previousBounds:
+    result.shift = offset - previous.scroll
+
+  ui.scrollShift += result.shift
   result.horizontalBar = rootStyle.horizontalOverflow.visible(result.content.x > result.view.x)
   result.verticalBar = rootStyle.verticalOverflow.visible(result.content.y > result.view.y)
   result.body = ui.boxAt(hash("body"), "", [widgetBodyClass], [])
@@ -150,6 +155,7 @@ proc closeScrollBox*(ui: var Ui; frame: ScrollFrame; offset: var Vec2): Handle {
   var moved = clampOffset(offset, frame.content, frame.view).scrolled(rootStyle)
   var bar: Handle
   ui.closeBox(frame.viewport)
+  ui.scrollShift -= frame.shift
 
   if frame.verticalBar:
     bar = ui.scrollbarAt(hash("vertical"), moved.y, frame.content.y, frame.view.y, vertical, [], [])

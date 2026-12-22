@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import std/hashes
 import std/strutils
 import std/sequtils
@@ -1695,8 +1698,7 @@ type
 const fruits = ["Apple", "Banana", "Cherry", "Grape", "Pear"]
 
 
-var sectionOffsets: Table[string, Vec2]
-var sectionCounts: CountTable[string]
+var sectionOffsets: Table[Id, Vec2]
 
 
 let sectionOverflow = [
@@ -1711,15 +1713,16 @@ let fitOverflow = [
 
 
 template section(ui: var Ui; name: string; overflow: openArray[Property]; body: untyped) =
-  ui.box([card]):
-    ui.text(name, [cardTitle])
+  const site = instantiationInfo(-1, true)
+  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
+  let frame = ui.boxAt(id, "", [card], [])
+  ui.text(name, [cardTitle])
 
-    sectionCounts.inc name
-    let key = name & " " & $sectionCounts[name]
+  ui.scrollBox(sectionOffsets.mgetOrPut(frame.id, vec2(0, 0)), [sectionScroll], overflow):
+    ui.box([sectionContent]):
+      body
 
-    ui.scrollBox(sectionOffsets.mgetOrPut(key, vec2(0, 0)), [sectionScroll], overflow):
-      ui.box([sectionContent]):
-        body
+  ui.closeBox(frame)
 
 
 template section(ui: var Ui; name: string; body: untyped) =
@@ -3766,7 +3769,6 @@ proc resetLayout(state: var State) =
 
 proc showcase(ui: var Ui; state: var State) =
   state.dynamicText.tick()
-  sectionCounts.clear()
 
   ui.box([app]):
     ui.menuDemo(state)
@@ -3927,3 +3929,6 @@ while not window.windowShouldClose():
 
 window.destroyWindow()
 terminate()
+
+
+{.pop.}

@@ -62,7 +62,7 @@ type
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity,
     transform, transformOrigin, disable,
-    clickThrough, selectable, overlap, resizable, movable, modal, reorderable, focusable, trapFocus,
+    clickThrough, selectable, overlap, resizable, movable, modal, reorderable, focusable, trapFocus, dynamic,
     autoLink, underline, language,
     hover, active, focus, disabled, checked, front, selected, dragged, dropTarget
 
@@ -101,7 +101,7 @@ type
     of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough,
        PropertyKind.selectable, PropertyKind.overlap, PropertyKind.resizable, PropertyKind.movable,
        PropertyKind.modal, PropertyKind.reorderable, PropertyKind.focusable,
-       PropertyKind.trapFocus, PropertyKind.autoLink:
+       PropertyKind.trapFocus, PropertyKind.autoLink, PropertyKind.dynamic:
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.zOrder:
       count*: int
@@ -167,6 +167,7 @@ type
     reorderable*: bool
     focusable*: bool
     trapFocus*: bool
+    dynamic*: bool
     autoLink*: bool
     underline*: float32
     language*: string
@@ -615,6 +616,10 @@ proc focusable*(enabled: bool): Property =
   Property(kind: PropertyKind.focusable, enabled: enabled)
 
 
+proc dynamic*(enabled: bool): Property =
+  Property(kind: PropertyKind.dynamic, enabled: enabled)
+
+
 proc trapFocus*(enabled: bool): Property =
   Property(kind: PropertyKind.trapFocus, enabled: enabled)
 
@@ -687,6 +692,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.reorderable: computed.reorderable = property.enabled
     of PropertyKind.focusable: computed.focusable = property.enabled
     of PropertyKind.trapFocus: computed.trapFocus = property.enabled
+    of PropertyKind.dynamic: computed.dynamic = property.enabled
     of PropertyKind.autoLink: computed.autoLink = property.enabled
     of PropertyKind.underline: computed.underline = property.length
     of PropertyKind.language: computed.language = property.name

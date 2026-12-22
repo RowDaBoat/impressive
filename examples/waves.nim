@@ -1,3 +1,6 @@
+{.localPassC: "-O3".}
+{.push stackTrace: off, lineTrace: off.}
+
 import opengl
 import vmath
 
@@ -111,3 +114,6 @@ proc draw*(waves: var Waves; framebufferSize: IVec2; time, delta: float32; targe
   glDrawArrays(GL_TRIANGLES, 0, 3)
   glBindVertexArray(0)
   glUseProgram(0)
+
+
+{.pop.}

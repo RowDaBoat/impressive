@@ -27,6 +27,7 @@ import impressive/widgets/numberfields
 import impressive/widgets/dragnumbers
 import impressive/widgets/steppers
 import impressive/widgets/chips
+import impressive/widgets/culledboxes
 
 export core
 export labels
@@ -57,3 +58,4 @@ export numberfields
 export dragnumbers
 export steppers
 export chips
+export culledboxes

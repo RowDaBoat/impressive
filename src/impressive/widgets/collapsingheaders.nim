@@ -9,7 +9,9 @@ import std/importutils
 import ../style
 import ../core {.all.}
 import common {.all.}
+import culledboxes
 
+privateAccess(Ui)
 privateAccess(Handle)
 
 
@@ -42,12 +44,16 @@ proc openCollapsingHeader*(
   result.checked = open
 
   if open:
-    discard ui.boxAt(hash("body"), "", [collapsingBodyClass], [], open)
+    ui.culledFrames.add ui.openCulled(hash("body"), [collapsingBodyClass], [], open)
+
+
+proc buildsBody*(ui: Ui; header: Handle): bool =
+  header.checked and ui.culledFrames[^1].built
 
 
 proc closeCollapsingHeader*(ui: var Ui; header: Handle): Handle {.discardable.} =
   if header.checked:
-    ui.closeBox(Handle())
+    ui.closeCulled(ui.culledFrames.pop())
 
   ui.closeBox(header)
 
@@ -63,7 +69,7 @@ template collapsingHeaderAt*(
 ): Handle =
   let header = ui.openCollapsingHeader(site, open, label, class, style)
 
-  if header.checked:
+  if ui.buildsBody(header):
     body
 
   ui.closeCollapsingHeader(header)
