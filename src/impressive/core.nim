@@ -424,6 +424,7 @@ type
     horizontalScrollTarget: Id
     verticalScrollTarget: Id
     scrollGestureTime: float64
+    scrollGestureShift: bool
     scrollFolded: bool
     scrollDeciding: bool
     scrollHeld: Vec2
@@ -1933,10 +1934,14 @@ proc routeScroll(ui: var Ui) =
   if ui.scrollPixels == vec2(0, 0):
     return
 
-  if ui.time - ui.scrollGestureTime > scrollGestureGap:
+  let paused = ui.time - ui.scrollGestureTime > scrollGestureGap
+  let turned = ui.mouse.shift != ui.scrollGestureShift
+
+  if paused or turned:
     ui.beginScrollGesture()
 
   ui.scrollGestureTime = ui.time
+  ui.scrollGestureShift = ui.mouse.shift
 
   if ui.scrollDeciding:
     ui.decideScrollGesture()
@@ -2174,6 +2179,13 @@ proc pixelDelta(event: Event): Vec2 =
   event.delta * lineScroll
 
 
+proc turnedByShift(delta: Vec2; modifiers: set[Modifier]): Vec2 =
+  if shift notin modifiers:
+    return delta
+
+  vec2(delta.dominant, 0)
+
+
 proc apply(mouse: var Mouse; event: Event) =
   if event.kind != character:
     mouse.shift = shift in event.modifiers
@@ -2195,8 +2207,8 @@ proc apply(mouse: var Mouse; event: Event) =
     mouse.buttons[event.button].down = false
     mouse.buttons[event.button].released = true
   of mouseScroll:
-    mouse.scroll += event.delta
-    mouse.scrollPixels += event.pixelDelta
+    mouse.scroll += event.delta.turnedByShift(event.modifiers)
+    mouse.scrollPixels += event.pixelDelta.turnedByShift(event.modifiers)
   of keyDown, character:
     discard
 
