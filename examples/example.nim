@@ -125,6 +125,7 @@ const
   caption = class("caption")
   sample = class("sample")
   swatch = class("swatch")
+  frosted = class("frosted")
   outline = class("outline")
   filled = class("filled")
   nest = class("nest")
@@ -249,6 +250,16 @@ let theme = newTheme([
     justify Justify.center,
     align Align.center,
     fontSize 12
+  ]),
+  rule(frosted, [
+    width 200,
+    height 72,
+    radius 14,
+    border 1,
+    borderColor color(1, 1, 1, 0.3),
+    background color(0.12, 0.12, 0.16, 0.4),
+    justify Justify.center,
+    align Align.center
   ]),
   rule(swatch and outline, [
     background color(0, 0, 0, 0),
@@ -734,33 +745,34 @@ let theme = newTheme([
     padding 6,
     radius 6,
     background trackColor,
+    tint mutedColor,
     hover [
-      background edgeColor
+      background edgeColor,
+      tint white
     ],
     active [
       background accentPressed
+    ],
+    disabled [
+      tint edgeColor
+    ]
+  ]),
+  rule(iconButtonClass and danger, [
+    tint dangerColor,
+    hover [
+      tint white
+    ],
+    disabled [
+      tint edgeColor
     ]
   ]),
   rule(iconButtonClass > widgetIconClass, [
     width 16,
-    height 16,
-    tint mutedColor
-  ]),
-  rule(hover(iconButtonClass) > widgetIconClass, [
-    tint white
-  ]),
-  rule((iconButtonClass and danger) > widgetIconClass, [
-    tint dangerColor
-  ]),
-  rule(hover(iconButtonClass and danger) > widgetIconClass, [
-    tint white
+    height 16
   ]),
   rule((iconButtonClass and large) > widgetIconClass, [
     width 32,
     height 32
-  ]),
-  rule(disabled(iconButtonClass) > widgetIconClass, [
-    tint edgeColor
   ]),
 
   rule(sliderClass, [
@@ -1029,7 +1041,10 @@ let theme = newTheme([
     padding(4, 6),
     gap 6,
     radius(7, 7, 0, 0),
-    background trackColor
+    background trackColor,
+    checked [
+      radius 7
+    ]
   ]),
   rule(front(windowClass) > windowTitleClass, [
     background edgeColor
@@ -1441,6 +1456,8 @@ type
   LayoutExample = object
     window: WindowState
     boxesOpen: bool
+    backdropBlur: float32
+    backdropOpacity: float32
     slicesOpen: bool
     justifyOpen: bool
     growOpen: bool
@@ -1824,6 +1841,44 @@ proc shadows(ui: var Ui) =
       ui.box("inner glow", [swatch, outline], [
         innerShadow(vec2(0, 0), 16, accentColor)
       ]): discard
+
+
+proc behindGlass(ui: var Ui) =
+  ui.box([group], [gap 12]):
+    ui.box("red", [swatch], [background dangerColor]): discard
+    ui.box("blue", [swatch], [background accentColor]): discard
+    ui.box("white", [swatch], [
+      background white,
+      textColor panelColor
+    ]): discard
+    ui.box("outline", [swatch, outline]): discard
+
+
+proc frostedGlass(ui: var Ui; state: var LayoutExample) =
+  ui.section("Backdrop blur"):
+    ui.box([stack], [gap 12]):
+      ui.behindGlass()
+
+      ui.layer([frosted], [
+        margin(-52, 0, 0, 60),
+        opacity state.backdropOpacity,
+        backdropBlur state.backdropBlur
+      ]):
+        ui.text("frosted")
+
+      ui.box([group], [
+        gap 12,
+        align Align.center
+      ]):
+        ui.text("blur", [label])
+        ui.slider(state.backdropBlur, 0, 64)
+
+      ui.box([group], [
+        gap 12,
+        align Align.center
+      ]):
+        ui.text("opacity", [label])
+        ui.slider(state.backdropOpacity, 0, 1)
 
 
 proc justifyDemo(ui: var Ui) =
@@ -2442,6 +2497,9 @@ proc iconButtons(ui: var Ui; widgets: var Widgets) =
 
       if addTen.clicked:
         widgets.count += 10
+
+      let bookmark = ui.iconButton(checkIcon, [tint accentColor])
+      ui.tooltip(bookmark, "Tinted by the call")
 
       let locked = ui.iconButton(closeIcon, [disabled true])
       ui.tooltip(locked, "Disabled: shown anyway")
@@ -3083,6 +3141,8 @@ proc initialLayoutExample(): LayoutExample =
       size: vec2(720, 560)
     ),
     boxesOpen: true,
+    backdropBlur: 12,
+    backdropOpacity: 1,
     slicesOpen: true,
     justifyOpen: true,
     growOpen: true
@@ -3098,6 +3158,7 @@ proc layoutWindow(ui: var Ui; state: var State) =
       ui.box([stack], [gap 16]):
         ui.boxes()
         ui.shadows()
+        ui.frostedGlass(state.layout)
 
     ui.collapsingHeader(state.layout.slicesOpen, "9-slices", [foldout]):
       ui.sliceDemo()

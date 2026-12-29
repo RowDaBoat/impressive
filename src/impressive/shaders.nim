@@ -7,3 +7,6 @@ const
   layerFragmentGlsl* = staticRead("shaders/glsl/layer.frag")
   transformVertexGlsl* = staticRead("shaders/glsl/transform.vert")
   transformFragmentGlsl* = staticRead("shaders/glsl/transform.frag")
+  downsampleFragmentGlsl* = staticRead("shaders/glsl/downsample.frag")
+  blurFragmentGlsl* = staticRead("shaders/glsl/blur.frag")
+  backdropFragmentGlsl* = staticRead("shaders/glsl/backdrop.frag")

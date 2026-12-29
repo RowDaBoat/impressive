@@ -60,7 +60,7 @@ type
     minWidth, maxWidth, minHeight, maxHeight, minSize,
     padding, margin, border, borderColor, outline, outlineColor, outlineOffset, shadow, innerShadow,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity, backdropBlur,
     transform, transformOrigin, disable,
     clickThrough, selectable, overlap, resizable, movable, modal, reorderable, focusable, trapFocus, dynamic,
     autoLink, underline, language,
@@ -74,7 +74,8 @@ type
     of PropertyKind.width, PropertyKind.height, PropertyKind.fontSize, PropertyKind.border,
        PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight,
        PropertyKind.minSize, PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth,
-       PropertyKind.outline, PropertyKind.outlineOffset, PropertyKind.underline, PropertyKind.opacity:
+       PropertyKind.outline, PropertyKind.outlineOffset, PropertyKind.underline, PropertyKind.opacity,
+       PropertyKind.backdropBlur:
       length*: float32
     of PropertyKind.radius:
       radii*: Radii
@@ -155,6 +156,7 @@ type
     dash*: Dash
     zOrder*: int
     opacity*: float32 = 1
+    backdropBlur*: float32
     transform*: Mat3 = mat3()
     transformOrigin*: Vec2 = vec2(0.5, 0.5)
     disabled*: bool
@@ -509,6 +511,10 @@ proc opacity*(amount: float32): Property =
   Property(kind: PropertyKind.opacity, length: amount)
 
 
+proc backdropBlur*(blur: float32): Property =
+  Property(kind: PropertyKind.backdropBlur, length: max(blur, 0))
+
+
 proc transform*(matrix: Mat3): Property =
   Property(kind: PropertyKind.transform, matrix: matrix)
 
@@ -680,6 +686,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.dash: computed.dash = property.dash
     of PropertyKind.zOrder: computed.zOrder = property.count
     of PropertyKind.opacity: computed.opacity = property.length
+    of PropertyKind.backdropBlur: computed.backdropBlur = property.length
     of PropertyKind.transform: computed.transform = property.matrix
     of PropertyKind.transformOrigin: computed.transformOrigin = property.fraction
     of PropertyKind.disable: computed.disabled = property.enabled

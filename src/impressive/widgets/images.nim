@@ -73,7 +73,10 @@ template image*(ui: var Ui; source: Image; style: openArray[Property]): Handle =
 
 
 proc iconAt(ui: var Ui; image: Image) =
-  ui.imageAt(hash("icon"), image, [widgetIconClass], [])
+  let button = ui.stack[^1]
+  let icon = ui.imageAt(hash("icon"), image, [widgetIconClass], [])
+  let iconTint = ui.nodes[icon.node].style.tint
+  ui.nodes[icon.node].style.tint = iconTint.modulate(ui.nodes[button].style.tint)
 
 
 template iconButton*(ui: var Ui; image: Image; class: openArray[Class]; style: openArray[Property]): Handle =

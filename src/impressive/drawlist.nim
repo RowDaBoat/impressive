@@ -21,7 +21,7 @@ type
     size*: Vec2
 
   CommandKind* = enum
-    draw, beginLayer, endLayer
+    draw, beginLayer, endLayer, backdropBlur
 
   ShaderKind* = enum
     boxShader, curveShader, shadowShader
@@ -38,11 +38,13 @@ type
       texture*: uint32
       shader*: ShaderKind
       clip*: ClipRect
-    of beginLayer:
+    of beginLayer, backdropBlur:
       region*: ClipRect
       opacity*: float32
       matrix*: Mat3
       bounds*: ClipRect
+      radii*: Vec4
+      deviation*: float32
     of endLayer:
       discard
 
@@ -77,6 +79,7 @@ type
     layers: seq[OpenLayer]
 
 const
+  atlasTexture* = 1'u32
   feather = 1'f32
   edgeTolerance = 0.01'f32
   borderFade = 0.5'f32
@@ -144,6 +147,45 @@ proc composited(command: Command): ClipRect =
     return command.bounds
 
   ClipRect(position: extent.low, size: extent.high - extent.low).intersect(command.bounds)
+
+
+proc blurReach*(deviation: float32): float32 =
+  ceil(deviation * 4) + 2
+
+
+proc grown*(clip: ClipRect; margin: float32): ClipRect =
+  let spread = vec2(margin, margin)
+  ClipRect(position: clip.position - spread, size: clip.size + spread * 2)
+
+
+proc addBackdropBlur*(
+  drawList: DrawList;
+  box: ClipRect;
+  radii: Vec4;
+  deviation, opacity: float32;
+  matrix: Mat3;
+  bounds: ClipRect
+) =
+  if deviation <= 0 or opacity <= 0 or box.isEmpty:
+    return
+
+  let command = Command(
+    kind: backdropBlur,
+    region: box,
+    opacity: opacity,
+    matrix: matrix,
+    bounds: bounds,
+    radii: radii,
+    deviation: deviation
+  )
+  let covered = command.composited
+
+  if covered.isEmpty:
+    return
+
+  let reach = covered.grown(deviation.blurReach)
+  drawList.commands.add command
+  drawList.cover(reach.position, reach.position + reach.size)
 
 
 proc closeLayer*(drawList: DrawList) =

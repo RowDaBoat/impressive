@@ -100,14 +100,14 @@
 - [x] Number field with a fill bar
 
 ## More style
-- [ ] Tinted icons
+- [x] Tinted icons: `tint` on an icon button colors its icon
 - [x] Layer compositing: offscreen layers, in a parent's layout or floating, that nest
 - [x] Linear and Projection Transforms, on layers, windows and the base
   - Layers scaled above 1 are magnified, so their text softens; rendering them at a higher resolution remains.
-- [ ] Clipping (stencil)
-  - Clip to rounded corners, then drop the example's `radius(7, 7, 0, 0)` on `windowTitleClass` (collapsed windows still show square bottom corners).
-- [ ] Blur
-- [ ] Blur filter
+- [ ] Clipping (stencil), [IIP-17](issues/IIP-17%20-%20Clipping%20masks.md)
+- [x] Backdrop blur: `backdropBlur` on layers and windows blurs the UI and the app's drawing below them
+  - Inside a faded or transformed layer it only blurs that layer's content; reaching what is under the layer remains.
+- [ ] Blur filter, on a layer's own content
 - [x] Box shadows: `shadow(offset, blur, color)` outwards and `innerShadow(offset, blur, color)` inwards, on any box
 - [ ] Drop shadow, on layers, following the shape of their content
 - [ ] Gradients (four corners)

@@ -329,7 +329,7 @@ proc windowButton(ui: var Ui; site: string; class: Class; checked = false): bool
 
 
 proc titleBar(ui: var Ui; state: var WindowState; title: string; collapsible: bool): tuple[bar: Handle, closed: bool] =
-  result.bar = ui.boxAt(hash("title"), "", [windowTitleClass], [])
+  result.bar = ui.boxAt(hash("title"), "", [windowTitleClass], [], state.collapsed)
 
   if collapsible and ui.windowButton("collapse", windowCollapseClass, state.collapsed):
     state.collapsed = not state.collapsed

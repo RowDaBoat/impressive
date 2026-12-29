@@ -506,7 +506,6 @@ type
 
 const
   layerReach = 8192'f32
-  atlasTexture = 1'u32
   colorTexture = 2'u32
   lineSlop = 4'f32
   multiClickInterval = 0.5
@@ -2751,8 +2750,36 @@ proc inheritedOpacities(ui: Ui): seq[float32] =
     result[index] = inherited * own
 
 
+proc backdropNode(ui: Ui; index: int): int =
+  if ui.nodes[index].window:
+    return index + 1
+
+  index
+
+
+proc blurBackdrop(ui: var Ui; index: int; opacity: float32; transformed: bool) =
+  let node {.cursor.} = ui.nodes[ui.backdropNode(index)]
+  let covered = opacity >= 1 and node.style.background.a >= 1
+
+  if index == 0 or node.style.backdropBlur <= 0 or covered:
+    return
+
+  let space {.cursor.} = ui.spaces[ui.nodeSpaces[index]]
+  let matrix = if transformed: space.matrix else: mat3()
+  let bounds = if transformed: space.bounds else: ui.currentBounds[node.id].clip
+  ui.drawList.addBackdropBlur(
+    ClipRect(position: node.position, size: node.size).scaled(ui.scale),
+    node.style.radiiOf * ui.scale,
+    node.style.backdropBlur * ui.scale * 0.5,
+    opacity,
+    matrix.rescaled(ui.scale),
+    bounds.scaled(ui.scale)
+  )
+
+
 proc openLayer(ui: var Ui; index: int; opacity: float32) =
   let transformed = ui.hasOwnSpace(index)
+  ui.blurBackdrop(index, opacity, transformed)
   let composited = opacity < 1 or transformed
   ui.openLayers.add OpenLayer(firstOutline: ui.outlined.len, composited: composited)
 
