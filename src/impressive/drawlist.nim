@@ -20,6 +20,16 @@ type
     position*: Vec2
     size*: Vec2
 
+  LayerShadow* = object
+    offset*: Vec2
+    deviation*: float32
+    color*: Color
+
+  LayerEffects* = object
+    opacity*: float32
+    deviation*: float32
+    shadow*: LayerShadow
+
   CommandKind* = enum
     draw, beginLayer, endLayer, backdropBlur
 
@@ -45,6 +55,7 @@ type
       bounds*: ClipRect
       radii*: Vec4
       deviation*: float32
+      shadow*: LayerShadow
     of endLayer:
       discard
 
@@ -130,7 +141,7 @@ proc coverIndices(drawList: DrawList; offset, count: uint32) =
   drawList.cover(max(low, clip.position), min(high, clip.position + clip.size))
 
 
-proc openLayer*(drawList: DrawList; opacity, deviation: float32; matrix: Mat3; bounds: ClipRect) =
+proc openLayer*(drawList: DrawList; effects: LayerEffects; matrix: Mat3; bounds: ClipRect) =
   drawList.layers.add OpenLayer(
     command: drawList.commands.len,
     low: vec2(Inf, Inf),
@@ -138,10 +149,11 @@ proc openLayer*(drawList: DrawList; opacity, deviation: float32; matrix: Mat3; b
   )
   drawList.commands.add Command(
     kind: beginLayer,
-    opacity: opacity,
+    opacity: effects.opacity,
     matrix: matrix,
     bounds: bounds,
-    deviation: deviation
+    deviation: effects.deviation,
+    shadow: effects.shadow
   )
 
 
@@ -157,6 +169,20 @@ proc composited(command: Command): ClipRect =
 
 proc blurReach*(deviation: float32): float32 =
   ceil(deviation * 4) + 2
+
+
+proc reach(shadow: LayerShadow): float32 =
+  if shadow.color.a <= 0:
+    return
+
+  shadow.deviation.blurReach + ceil(max(abs(shadow.offset.x), abs(shadow.offset.y)))
+
+
+proc effectReach*(deviation: float32; shadow: LayerShadow): float32 =
+  result = shadow.reach
+
+  if deviation > 0:
+    result += deviation.blurReach
 
 
 proc grown*(clip: ClipRect; margin: float32): ClipRect =
@@ -202,8 +228,8 @@ proc closeLayer*(drawList: DrawList) =
     return
 
   let command = addr drawList.commands[layer.command]
-  let identity = command.matrix.isIdentity and command.deviation <= 0
-  let reach = if command.deviation > 0: command.deviation.blurReach else: 0'f32
+  let reach = effectReach(command.deviation, command.shadow)
+  let identity = command.matrix.isIdentity and reach <= 0
   let pad = if command.matrix.isTranslation: vec2(reach, reach) else: vec2(reach + 1, reach + 1)
   let low = floor(layer.low) - pad
   let high = ceil(layer.high) + pad

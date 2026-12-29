@@ -48,6 +48,7 @@ proc ribbonPixels(width, height, cap: int): seq[ColorRGBA] =
         else: rgba(60, 40, 30, 255)
 
 const
+  ringSize = 128
   iconSize = 64
   iconSamples = 4
 
@@ -87,6 +88,11 @@ proc playShape(x, y: float32): bool =
   x > 0.25 and x < 0.8 and abs(y - 0.5) < (0.8 - x) * 0.75
 
 
+proc ringShape(x, y: float32): bool =
+  let distance = hypot(x - 0.5, y - 0.5)
+  distance > 0.24 and distance < 0.48
+
+
 proc coverPixels(width, height: int): seq[ColorRGBA] =
   for y in 0 ..< height:
     for x in 0 ..< width:
@@ -105,6 +111,7 @@ const
   plusIcon = image(iconSize, iconSize, iconPixels(iconSize, plusShape))
   playIcon = image(iconSize, iconSize, iconPixels(iconSize, playShape))
   cover = image(240, 160, coverPixels(240, 160))
+  ring = image(ringSize, ringSize, iconPixels(ringSize, ringShape))
   liveSize = 256
 
 let liveView = nativeImage(liveSize, liveSize, flipped = true)
@@ -127,6 +134,7 @@ const
   swatch = class("swatch")
   frosted = class("frosted")
   secret = class("secret")
+  paper = class("paper")
   outline = class("outline")
   filled = class("filled")
   nest = class("nest")
@@ -261,6 +269,13 @@ let theme = newTheme([
     background color(0.12, 0.12, 0.16, 0.4),
     justify Justify.center,
     align Align.center
+  ]),
+  rule(paper, [
+    padding 24,
+    gap 28,
+    radius 8,
+    align Align.center,
+    background color(0.80, 0.82, 0.86)
   ]),
   rule(secret, [
     padding(8, 12),
@@ -1467,6 +1482,8 @@ type
     window: WindowState
     boxesOpen: bool
     blur: float32
+    dropBlur: float32
+    dropOffset: float32
     backdropBlur: float32
     backdropOpacity: float32
     slicesOpen: bool
@@ -1918,6 +1935,67 @@ proc blurredLayers(ui: var Ui; state: var LayoutExample) =
         ui.text("hover to reveal", [label])
         ui.layer([secret]):
           ui.text("The cake is a lie")
+
+
+proc shapes(ui: var Ui; dropped, glow: Property) =
+  ui.layer([], [dropped]):
+    ui.image(ring, [], [
+      width 64,
+      height 64,
+      tint dangerColor
+    ])
+
+  ui.layer([], [dropped]):
+    ui.text("Text", [], [
+      fontSize 40,
+      textColor white
+    ])
+
+  ui.layer([], [dropped]):
+    ui.text("🎉", [], [fontSize 48])
+
+  ui.layer([group], [dropped]):
+    ui.box([swatch], [
+      width 40,
+      background accentColor
+    ]): discard
+    ui.box([swatch], [
+      width 40,
+      radius 20,
+      background accentColor
+    ]): discard
+
+  ui.layer([], [glow]):
+    ui.image(plusIcon, [], [
+      width 48,
+      height 48
+    ])
+
+
+proc dropShadows(ui: var Ui; state: var LayoutExample) =
+  ui.section("Drop shadows"):
+    let offset = vec2(state.dropOffset, state.dropOffset)
+
+    ui.box([stack], [gap 12]):
+      ui.box([paper]):
+        ui.shapes(
+          dropShadow(offset, state.dropBlur, color(0, 0, 0, 0.6)),
+          dropShadow(vec2(0, 0), state.dropBlur, accentPressed)
+        )
+
+      ui.box([group], [
+        gap 12,
+        align Align.center
+      ]):
+        ui.text("blur", [label])
+        ui.slider(state.dropBlur, 0, 32)
+
+      ui.box([group], [
+        gap 12,
+        align Align.center
+      ]):
+        ui.text("offset", [label])
+        ui.slider(state.dropOffset, -20, 20)
 
 
 proc justifyDemo(ui: var Ui) =
@@ -3181,6 +3259,8 @@ proc initialLayoutExample(): LayoutExample =
     ),
     boxesOpen: true,
     blur: 4,
+    dropBlur: 8,
+    dropOffset: 6,
     backdropBlur: 12,
     backdropOpacity: 1,
     slicesOpen: true,
@@ -3200,6 +3280,7 @@ proc layoutWindow(ui: var Ui; state: var State) =
         ui.shadows()
         ui.frostedGlass(state.layout)
         ui.blurredLayers(state.layout)
+        ui.dropShadows(state.layout)
 
     ui.collapsingHeader(state.layout.slicesOpen, "9-slices", [foldout]):
       ui.sliceDemo()
@@ -3912,7 +3993,7 @@ loadExtensions()
 let renderer = newGlRenderer()
 let atlas = newAtlas(
   [sans, mono, karla, proggy],
-  images = [panel, ribbon, plusIcon, playIcon],
+  images = [panel, ribbon, plusIcon, playIcon, ring],
   emoji = twemoji,
   maxSize = renderer.maxTextureSize
 )

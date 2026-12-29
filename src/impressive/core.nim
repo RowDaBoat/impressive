@@ -2360,8 +2360,25 @@ proc limited(clip: ClipRect; length: float32): ClipRect =
   ClipRect(position: clip.position + (clip.size - size) / 2, size: size)
 
 
-proc blurDeviation(ui: Ui; node: Node): float32 =
-  node.style.blur * ui.scale * 0.5
+proc layerEffects(ui: Ui; node: Node; opacity: float32): LayerEffects =
+  let shadow = node.style.dropShadow
+  LayerEffects(
+    opacity: opacity,
+    deviation: node.style.blur * ui.scale * 0.5,
+    shadow: LayerShadow(
+      offset: shadow.offset * ui.scale,
+      deviation: shadow.blur * ui.scale * 0.5,
+      color: shadow.color
+    )
+  )
+
+
+proc effectReach(ui: Ui; node: Node): float32 =
+  if not node.layer:
+    return
+
+  let effects = ui.layerEffects(node, 1)
+  effectReach(effects.deviation, effects.shadow) / ui.scale
 
 
 proc visibleThrough(ui: Ui; space: Space; box: ClipRect; margin: float32): ClipRect =
@@ -2382,10 +2399,9 @@ proc addSpace(ui: var Ui; index: int; clip: ClipRect): int =
   let node {.cursor.} = ui.nodes[index]
   let parent = if node.floats: 0 else: ui.nodeSpaces[node.parent]
   let matrix = if node.layer: ui.spaceMatrix(index) else: mat3()
+  let reach = ui.effectReach(node)
 
-  let blurred = node.layer and node.style.blur > 0
-
-  if matrix.isIdentity and not blurred:
+  if matrix.isIdentity and reach <= 0:
     return parent
 
   let world = ui.spaces[parent].world * matrix
@@ -2395,7 +2411,6 @@ proc addSpace(ui: var Ui; index: int; clip: ClipRect): int =
   if space.invertible:
     space.inverse = world.inverse
 
-  let reach = if blurred: ui.blurDeviation(node).blurReach / ui.scale else: 0'f32
   space.content = ui.visibleThrough(space, ClipRect(position: node.position, size: node.size), reach)
   ui.spaces.add space
   ui.spaces.high
@@ -2795,8 +2810,7 @@ proc openLayer(ui: var Ui; index: int; opacity: float32) =
   if composited:
     let space = if transformed: ui.spaces[ui.nodeSpaces[index]] else: Space(matrix: mat3())
     ui.drawList.openLayer(
-      opacity,
-      ui.blurDeviation(ui.nodes[index]),
+      ui.layerEffects(ui.nodes[index], opacity),
       space.matrix.rescaled(ui.scale),
       space.bounds.scaled(ui.scale)
     )

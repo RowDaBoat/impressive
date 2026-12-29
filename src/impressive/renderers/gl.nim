@@ -29,6 +29,7 @@ type
     matrix: Mat3
     bounds: ClipRect
     deviation: float32
+    shadow: LayerShadow
 
   BackdropSource = object
     origin: IVec2
@@ -50,6 +51,9 @@ type
   BackdropUniforms = object
     matrix, region, size, origin, viewport: GLint
     image, imageSize, source, factor, radii, opacity, erase: GLint
+
+  DropShadowUniforms = object
+    image, imageSize, source, factor, offset, color: GLint
 
   OpenRun = object
     columns: Slice[int]
@@ -92,6 +96,8 @@ type
     blurUniforms: BlurUniforms
     backdropProgram: GLuint
     backdropUniforms: BackdropUniforms
+    dropShadowProgram: GLuint
+    dropShadowUniforms: DropShadowUniforms
     blurTargets: array[2, Target]
     glasses: seq[Glass]
     scene: Target
@@ -167,6 +173,11 @@ proc loadBlurPrograms(renderer: GlRenderer) =
     compileShader(GL_FRAGMENT_SHADER, backdropFragmentGlsl)
   )
 
+  renderer.dropShadowProgram = linkProgram(
+    compileShader(GL_VERTEX_SHADER, layerVertexGlsl),
+    compileShader(GL_FRAGMENT_SHADER, dropShadowFragmentGlsl)
+  )
+
   for name, location in renderer.downsampleUniforms.fieldPairs:
     location = glGetUniformLocation(renderer.downsampleProgram, name.cstring)
 
@@ -175,6 +186,9 @@ proc loadBlurPrograms(renderer: GlRenderer) =
 
   for name, location in renderer.backdropUniforms.fieldPairs:
     location = glGetUniformLocation(renderer.backdropProgram, name.cstring)
+
+  for name, location in renderer.dropShadowUniforms.fieldPairs:
+    location = glGetUniformLocation(renderer.dropShadowProgram, name.cstring)
 
 
 proc newGlRenderer*(): GlRenderer =
@@ -475,7 +489,8 @@ proc beginLayer(renderer: GlRenderer; command: Command) =
     opacity: command.opacity,
     matrix: command.matrix,
     bounds: command.bounds,
-    deviation: command.deviation
+    deviation: command.deviation,
+    shadow: command.shadow
   )
   renderer.bindSurface()
   renderer.scissor(command.region)
@@ -644,11 +659,38 @@ proc blurLayer(renderer: GlRenderer; layer: Surface) =
   ))
 
 
+proc showDropShadow(renderer: GlRenderer; layer: Surface; source: BackdropSource) =
+  let uniforms = renderer.dropShadowUniforms
+  let shadow = layer.shadow
+  renderer.bindSurface()
+  renderer.scissor(ClipRect(position: layer.origin.vec2, size: layer.size.vec2))
+  glBindTexture(GL_TEXTURE_2D, renderer.blurTargets[0].texture)
+  glUseProgram(renderer.dropShadowProgram)
+  glUniform1i(uniforms.image, 0)
+  glUniform2f(uniforms.imageSize, source.size.x.GLfloat, source.size.y.GLfloat)
+  glUniform2f(uniforms.source, source.origin.x.GLfloat, source.origin.y.GLfloat)
+  glUniform1f(uniforms.factor, source.factor.GLfloat)
+  glUniform2f(uniforms.offset, shadow.offset.x, -shadow.offset.y)
+  glUniform4f(uniforms.color, shadow.color.r, shadow.color.g, shadow.color.b, shadow.color.a)
+  glBlendFunc(GL_ONE_MINUS_DST_ALPHA, GL_ONE)
+  glDrawArrays(GL_TRIANGLES, 0, 3)
+
+
+proc dropShadow(renderer: GlRenderer; layer: Surface) =
+  let whole = ClipRect(position: layer.origin.vec2, size: layer.size.vec2)
+  let source = layer.backdropSource(whole, layer.shadow.deviation)
+  renderer.prepareBackdrop(source, layer.shadow.deviation)
+  renderer.showDropShadow(layer, source)
+
+
 proc endLayer(renderer: GlRenderer) =
   let layer = renderer.surfaces[^1]
 
   if layer.deviation > 0:
     renderer.blurLayer(layer)
+
+  if layer.shadow.color.a > 0:
+    renderer.dropShadow(layer)
 
   discard renderer.surfaces.pop()
   renderer.bindSurface()
@@ -801,6 +843,7 @@ proc commandHash(renderer: GlRenderer; drawList: DrawList; command: Command; see
     result = command.bounds.hashed(result)
     result = command.radii.hashed(result)
     result = command.deviation.hashed(result)
+    result = command.shadow.hashed(result)
   of CommandKind.endLayer:
     discard
 

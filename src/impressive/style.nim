@@ -58,7 +58,7 @@ type
   PropertyKind* {.pure.} = enum
     background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
     minWidth, maxWidth, minHeight, maxHeight, minSize,
-    padding, margin, border, borderColor, outline, outlineColor, outlineOffset, shadow, innerShadow,
+    padding, margin, border, borderColor, outline, outlineColor, outlineOffset, shadow, innerShadow, dropShadow,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity, blur, backdropBlur,
     transform, transformOrigin, disable,
@@ -97,7 +97,7 @@ type
       backgroundImage*: BackgroundImage
     of PropertyKind.gradient:
       gradient*: Gradient
-    of PropertyKind.shadow, PropertyKind.innerShadow:
+    of PropertyKind.shadow, PropertyKind.innerShadow, PropertyKind.dropShadow:
       shadow*: Shadow
     of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough,
        PropertyKind.selectable, PropertyKind.overlap, PropertyKind.resizable, PropertyKind.movable,
@@ -138,6 +138,7 @@ type
     outlineOffset*: float32
     shadow*: Shadow
     innerShadow*: Shadow
+    dropShadow*: Shadow
     direction*: Direction = row
     justify*: Justify = Justify.start
     align*: Align = stretch
@@ -623,6 +624,10 @@ proc innerShadow*(offset: Vec2; blur: float32; color: Color): Property =
   Property(kind: PropertyKind.innerShadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
 
 
+proc dropShadow*(offset: Vec2; blur: float32; color: Color): Property =
+  Property(kind: PropertyKind.dropShadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
+
+
 proc focusable*(enabled: bool): Property =
   Property(kind: PropertyKind.focusable, enabled: enabled)
 
@@ -667,6 +672,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.outlineOffset: computed.outlineOffset = property.length
     of PropertyKind.shadow: computed.shadow = property.shadow
     of PropertyKind.innerShadow: computed.innerShadow = property.shadow
+    of PropertyKind.dropShadow: computed.dropShadow = property.shadow
     of PropertyKind.direction: computed.direction = property.direction
     of PropertyKind.justify: computed.justify = property.justify
     of PropertyKind.align: computed.align = property.align

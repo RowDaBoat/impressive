@@ -111,7 +111,7 @@
 - [x] Opacity, on layers, windows and the base
 - [x] Min and max width and height
 - [x] Click-through
-- [ ] Drop shadow, on layers, following the shape of their content
+- [x] Drop shadow: `dropShadow(offset, blur, color)` on layers, windows and the base, following the shape of their content
 - [ ] Gradients (four corners)
 - [ ] Feathered edges
 - [ ] Border style: solid, dashed, dotted
