@@ -2360,7 +2360,11 @@ proc limited(clip: ClipRect; length: float32): ClipRect =
   ClipRect(position: clip.position + (clip.size - size) / 2, size: size)
 
 
-proc visibleThrough(ui: Ui; space: Space; box: ClipRect): ClipRect =
+proc blurDeviation(ui: Ui; node: Node): float32 =
+  node.style.blur * ui.scale * 0.5
+
+
+proc visibleThrough(ui: Ui; space: Space; box: ClipRect; margin: float32): ClipRect =
   result = ClipRect(position: box.position - ui.size, size: box.size + ui.size * 2)
 
   if space.invertible:
@@ -2368,7 +2372,8 @@ proc visibleThrough(ui: Ui; space: Space; box: ClipRect): ClipRect =
     let extent = space.matrix.inverse.extent(low, low + space.bounds.size)
 
     if extent.bounded:
-      result = result.intersect(ClipRect(position: extent.low, size: extent.high - extent.low))
+      let seen = ClipRect(position: extent.low, size: extent.high - extent.low)
+      result = result.intersect(seen.grown(margin))
 
   result = result.limited(layerReach / ui.scale)
 
@@ -2378,7 +2383,9 @@ proc addSpace(ui: var Ui; index: int; clip: ClipRect): int =
   let parent = if node.floats: 0 else: ui.nodeSpaces[node.parent]
   let matrix = if node.layer: ui.spaceMatrix(index) else: mat3()
 
-  if matrix.isIdentity:
+  let blurred = node.layer and node.style.blur > 0
+
+  if matrix.isIdentity and not blurred:
     return parent
 
   let world = ui.spaces[parent].world * matrix
@@ -2388,7 +2395,8 @@ proc addSpace(ui: var Ui; index: int; clip: ClipRect): int =
   if space.invertible:
     space.inverse = world.inverse
 
-  space.content = ui.visibleThrough(space, ClipRect(position: node.position, size: node.size))
+  let reach = if blurred: ui.blurDeviation(node).blurReach / ui.scale else: 0'f32
+  space.content = ui.visibleThrough(space, ClipRect(position: node.position, size: node.size), reach)
   ui.spaces.add space
   ui.spaces.high
 
@@ -2416,8 +2424,9 @@ proc nodeClip(ui: Ui; index: int; inherited: ClipRect): ClipRect =
   inherited
 
 
-proc carried(bounds: Bounds; shift: Vec2): Bounds =
+proc carried(bounds: Bounds; shift: Vec2; space: int): Bounds =
   result = bounds
+  result.space = space
   result.position += shift
   result.textPosition += shift
 
@@ -2427,7 +2436,7 @@ proc carryBounds(ui: var Ui; culled: CulledBox) =
 
   for id in ui.cullRecords[culled.id].ids:
     ui.previousBounds.withValue(id, bounds):
-      ui.currentBounds[id] = bounds[].carried(shift)
+      ui.currentBounds[id] = bounds[].carried(shift, ui.nodeSpaces[culled.node])
 
   let node {.cursor.} = ui.nodes[culled.node]
   let box = ClipRect(position: node.position, size: max(node.size, node.content))
@@ -2759,7 +2768,7 @@ proc backdropNode(ui: Ui; index: int): int =
 
 proc blurBackdrop(ui: var Ui; index: int; opacity: float32; transformed: bool) =
   let node {.cursor.} = ui.nodes[ui.backdropNode(index)]
-  let covered = opacity >= 1 and node.style.background.a >= 1
+  let covered = opacity >= 1 and node.style.background.a >= 1 and node.style.blur <= 0
 
   if index == 0 or node.style.backdropBlur <= 0 or covered:
     return
@@ -2785,7 +2794,12 @@ proc openLayer(ui: var Ui; index: int; opacity: float32) =
 
   if composited:
     let space = if transformed: ui.spaces[ui.nodeSpaces[index]] else: Space(matrix: mat3())
-    ui.drawList.openLayer(opacity, space.matrix.rescaled(ui.scale), space.bounds.scaled(ui.scale))
+    ui.drawList.openLayer(
+      opacity,
+      ui.blurDeviation(ui.nodes[index]),
+      space.matrix.rescaled(ui.scale),
+      space.bounds.scaled(ui.scale)
+    )
 
 
 proc drawFlowLayer(ui: var Ui; members, ends: seq[int]; first: int)

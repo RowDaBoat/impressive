@@ -60,7 +60,7 @@ type
     minWidth, maxWidth, minHeight, maxHeight, minSize,
     padding, margin, border, borderColor, outline, outlineColor, outlineOffset, shadow, innerShadow,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity, backdropBlur,
+    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity, blur, backdropBlur,
     transform, transformOrigin, disable,
     clickThrough, selectable, overlap, resizable, movable, modal, reorderable, focusable, trapFocus, dynamic,
     autoLink, underline, language,
@@ -75,7 +75,7 @@ type
        PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight,
        PropertyKind.minSize, PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth,
        PropertyKind.outline, PropertyKind.outlineOffset, PropertyKind.underline, PropertyKind.opacity,
-       PropertyKind.backdropBlur:
+       PropertyKind.blur, PropertyKind.backdropBlur:
       length*: float32
     of PropertyKind.radius:
       radii*: Radii
@@ -156,6 +156,7 @@ type
     dash*: Dash
     zOrder*: int
     opacity*: float32 = 1
+    blur*: float32
     backdropBlur*: float32
     transform*: Mat3 = mat3()
     transformOrigin*: Vec2 = vec2(0.5, 0.5)
@@ -511,6 +512,10 @@ proc opacity*(amount: float32): Property =
   Property(kind: PropertyKind.opacity, length: amount)
 
 
+proc blur*(amount: float32): Property =
+  Property(kind: PropertyKind.blur, length: max(amount, 0))
+
+
 proc backdropBlur*(blur: float32): Property =
   Property(kind: PropertyKind.backdropBlur, length: max(blur, 0))
 
@@ -686,6 +691,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.dash: computed.dash = property.dash
     of PropertyKind.zOrder: computed.zOrder = property.count
     of PropertyKind.opacity: computed.opacity = property.length
+    of PropertyKind.blur: computed.blur = property.length
     of PropertyKind.backdropBlur: computed.backdropBlur = property.length
     of PropertyKind.transform: computed.transform = property.matrix
     of PropertyKind.transformOrigin: computed.transformOrigin = property.fraction

@@ -36,6 +36,7 @@ type
     scale: float32 = 1
     opacity: float32 = 1
     blur: float32
+    backdropBlur: float32
 
   State = object
     controls: WindowState
@@ -240,7 +241,7 @@ proc initialState(): State =
     window: LayerControls(
       rotation: vec3(0, 25, 0),
       opacity: 0.9,
-      blur: 16
+      backdropBlur: 16
     ),
     card: LayerControls(
       rotation: vec3(0, 0, -3),
@@ -258,7 +259,12 @@ proc matrix(layer: LayerControls): Mat4 =
 
 
 proc effects(layer: LayerControls): seq[Property] =
-  @[opacity(layer.opacity), backdropBlur(layer.blur), transform(layer.matrix)]
+  @[
+    opacity(layer.opacity),
+    blur(layer.blur),
+    backdropBlur(layer.backdropBlur),
+    transform(layer.matrix)
+  ]
 
 
 proc valueSlider(ui: var Ui; name: string; value: var float32; low, high: float32; decimals = 0) =
@@ -279,7 +285,8 @@ proc layerControls(ui: var Ui; name: string; layer: var LayerControls) =
       ui.valueSlider("Rotation Z", layer.rotation.z, -180, 180)
       ui.valueSlider("Scale", layer.scale, 0.1, 3, 2)
       ui.valueSlider("Opacity", layer.opacity, 0, 1, 2)
-      ui.valueSlider("Backdrop blur", layer.blur, 0, 64)
+      ui.valueSlider("Blur", layer.blur, 0, 64)
+      ui.valueSlider("Backdrop blur", layer.backdropBlur, 0, 64)
 
       if ui.button("Reset").clicked:
         layer = LayerControls()

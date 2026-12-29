@@ -38,9 +38,9 @@
   - Text fields handle ctrl+a, c, x, v, z and ctrl+shift+z themselves; shortcuts for the app remain.
 - [x] Character input
 - [x] Double and triple click
-- [ ] Drag threshold
 - [x] Mouse cursor shapes
 - [x] Clipboard: get and set text through platform-provided hooks, also usable by the app
+- [ ] Drag threshold
 - [ ] Drag and drop: sources, targets, payloads, peek before accepting
 
 ## Text
@@ -104,31 +104,37 @@
 - [x] Layer compositing: offscreen layers, in a parent's layout or floating, that nest
 - [x] Linear and Projection Transforms, on layers, windows and the base
   - Layers scaled above 1 are magnified, so their text softens; rendering them at a higher resolution remains.
-- [ ] Clipping (stencil), [IIP-17](issues/IIP-17%20-%20Clipping%20masks.md)
 - [x] Backdrop blur: `backdropBlur` on layers and windows blurs the UI and the app's drawing below them
   - Inside a faded or transformed layer it only blurs that layer's content; reaching what is under the layer remains.
-- [ ] Blur filter, on a layer's own content
+- [x] Blur filter: `blur` on layers, windows and the base blurs their own content
 - [x] Box shadows: `shadow(offset, blur, color)` outwards and `innerShadow(offset, blur, color)` inwards, on any box
+- [x] Opacity, on layers, windows and the base
+- [x] Min and max width and height
+- [x] Click-through
 - [ ] Drop shadow, on layers, following the shape of their content
 - [ ] Gradients (four corners)
 - [ ] Feathered edges
 - [ ] Border style: solid, dashed, dotted
-- [x] Opacity, on layers, windows and the base
 - [ ] Transitions
 - [ ] Text alignment and line height
-- [x] Min and max width and height
 - [ ] Percentage sizes
 - [ ] Aspect ratio
 - [ ] Absolute positioning with anchors
 - [ ] Cursor property
-- [x] Click-through
+- [ ] Clipping (stencil), [IIP-17](issues/IIP-17%20-%20Clipping%20masks.md)
+- [ ] Docking
+  - [ ] Remove the speical "central area" case
+  - [ ] Double click on separators creates a space between them
+  - [ ] Make sure multiple windows can pass panels to each other
 
 ## Even More widgets
-- [ ] Custom drawing: lines, rects, quads and images inside a box
-- [ ] Background and foreground draw layers
 - [ ] Gizmos
 - [ ] Node editor
+- [ ] Background and foreground draw layers
 - [ ] Plots: line, shaded, bars, legends, axes
+- [ ] Custom drawing: lines, rects, quads and images inside a box
+- [ ] Add support for creating windows for menus overflowing the main window.
+- [ ] Add support for dragging and dropping form and to the OS.
 
 ## Later
 - [ ] Test harness: find nodes by text, simulate input

@@ -126,6 +126,7 @@ const
   sample = class("sample")
   swatch = class("swatch")
   frosted = class("frosted")
+  secret = class("secret")
   outline = class("outline")
   filled = class("filled")
   nest = class("nest")
@@ -260,6 +261,15 @@ let theme = newTheme([
     background color(0.12, 0.12, 0.16, 0.4),
     justify Justify.center,
     align Align.center
+  ]),
+  rule(secret, [
+    padding(8, 12),
+    radius 8,
+    background trackColor,
+    blur 10,
+    hover [
+      blur 0
+    ]
   ]),
   rule(swatch and outline, [
     background color(0, 0, 0, 0),
@@ -1456,6 +1466,7 @@ type
   LayoutExample = object
     window: WindowState
     boxesOpen: bool
+    blur: float32
     backdropBlur: float32
     backdropOpacity: float32
     slicesOpen: bool
@@ -1879,6 +1890,34 @@ proc frostedGlass(ui: var Ui; state: var LayoutExample) =
       ]):
         ui.text("opacity", [label])
         ui.slider(state.backdropOpacity, 0, 1)
+
+
+proc blurredLayers(ui: var Ui; state: var LayoutExample) =
+  ui.section("Blur"):
+    ui.box([stack], [
+      gap 12,
+      padding(0, 0, 16, 0)
+    ]):
+      ui.layer([group], [
+        padding 8,
+        blur state.blur
+      ]):
+        ui.behindGlass()
+
+      ui.box([group], [
+        gap 12,
+        align Align.center
+      ]):
+        ui.text("blur", [label])
+        ui.slider(state.blur, 0, 64)
+
+      ui.box([group], [
+        gap 12,
+        align Align.center
+      ]):
+        ui.text("hover to reveal", [label])
+        ui.layer([secret]):
+          ui.text("The cake is a lie")
 
 
 proc justifyDemo(ui: var Ui) =
@@ -3141,6 +3180,7 @@ proc initialLayoutExample(): LayoutExample =
       size: vec2(720, 560)
     ),
     boxesOpen: true,
+    blur: 4,
     backdropBlur: 12,
     backdropOpacity: 1,
     slicesOpen: true,
@@ -3159,6 +3199,7 @@ proc layoutWindow(ui: var Ui; state: var State) =
         ui.boxes()
         ui.shadows()
         ui.frostedGlass(state.layout)
+        ui.blurredLayers(state.layout)
 
     ui.collapsingHeader(state.layout.slicesOpen, "9-slices", [foldout]):
       ui.sliceDemo()

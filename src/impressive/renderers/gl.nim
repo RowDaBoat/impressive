@@ -28,6 +28,7 @@ type
     opacity: float32
     matrix: Mat3
     bounds: ClipRect
+    deviation: float32
 
   BackdropSource = object
     origin: IVec2
@@ -473,7 +474,8 @@ proc beginLayer(renderer: GlRenderer; command: Command) =
     size: size,
     opacity: command.opacity,
     matrix: command.matrix,
-    bounds: command.bounds
+    bounds: command.bounds,
+    deviation: command.deviation
   )
   renderer.bindSurface()
   renderer.scissor(command.region)
@@ -506,20 +508,6 @@ proc projectLayer(renderer: GlRenderer; layer: Surface) =
   glUniform2f(renderer.transformViewport, surface.size.x.GLfloat, surface.size.y.GLfloat)
   glUniform1f(renderer.transformOpacity, layer.opacity)
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-
-
-proc endLayer(renderer: GlRenderer) =
-  let layer = renderer.surfaces.pop()
-  renderer.bindSurface()
-  glBindTexture(GL_TEXTURE_2D, renderer.targets[renderer.surfaces.high].texture)
-  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-
-  if layer.matrix.isTranslation:
-    renderer.copyLayer(layer)
-  else:
-    renderer.projectLayer(layer)
-
-  useStraightBlending()
 
 
 proc cover(command: Command): ClipRect =
@@ -642,6 +630,37 @@ proc blurBackdrop(renderer: GlRenderer; command: Command) =
   let source = surface.backdropSource(area, command.deviation)
   renderer.prepareBackdrop(source, command.deviation)
   renderer.showBackdrop(command, source)
+
+
+proc blurLayer(renderer: GlRenderer; layer: Surface) =
+  let whole = ClipRect(position: layer.origin.vec2, size: layer.size.vec2)
+  renderer.blurBackdrop(Command(
+    kind: CommandKind.backdropBlur,
+    region: whole.grown(2),
+    opacity: 1,
+    matrix: mat3(),
+    bounds: whole,
+    deviation: layer.deviation
+  ))
+
+
+proc endLayer(renderer: GlRenderer) =
+  let layer = renderer.surfaces[^1]
+
+  if layer.deviation > 0:
+    renderer.blurLayer(layer)
+
+  discard renderer.surfaces.pop()
+  renderer.bindSurface()
+  glBindTexture(GL_TEXTURE_2D, renderer.targets[renderer.surfaces.high].texture)
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+
+  if layer.matrix.isTranslation:
+    renderer.copyLayer(layer)
+  else:
+    renderer.projectLayer(layer)
+
+  useStraightBlending()
 
 
 proc drawCommand(renderer: GlRenderer; command: Command) =

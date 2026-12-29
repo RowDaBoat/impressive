@@ -130,13 +130,19 @@ proc coverIndices(drawList: DrawList; offset, count: uint32) =
   drawList.cover(max(low, clip.position), min(high, clip.position + clip.size))
 
 
-proc openLayer*(drawList: DrawList; opacity: float32; matrix: Mat3; bounds: ClipRect) =
+proc openLayer*(drawList: DrawList; opacity, deviation: float32; matrix: Mat3; bounds: ClipRect) =
   drawList.layers.add OpenLayer(
     command: drawList.commands.len,
     low: vec2(Inf, Inf),
     high: vec2(-Inf, -Inf)
   )
-  drawList.commands.add Command(kind: beginLayer, opacity: opacity, matrix: matrix, bounds: bounds)
+  drawList.commands.add Command(
+    kind: beginLayer,
+    opacity: opacity,
+    matrix: matrix,
+    bounds: bounds,
+    deviation: deviation
+  )
 
 
 proc composited(command: Command): ClipRect =
@@ -196,8 +202,9 @@ proc closeLayer*(drawList: DrawList) =
     return
 
   let command = addr drawList.commands[layer.command]
-  let identity = command.matrix.isIdentity
-  let pad = if command.matrix.isTranslation: vec2(0, 0) else: vec2(1, 1)
+  let identity = command.matrix.isIdentity and command.deviation <= 0
+  let reach = if command.deviation > 0: command.deviation.blurReach else: 0'f32
+  let pad = if command.matrix.isTranslation: vec2(reach, reach) else: vec2(reach + 1, reach + 1)
   let low = floor(layer.low) - pad
   let high = ceil(layer.high) + pad
   command.region = ClipRect(position: low, size: high - low)
