@@ -56,13 +56,18 @@ type
     blur*: float32
     color*: Color = color(0, 0, 0, 0)
 
+  BackdropBlur* = object
+    blur*: float32
+    offset*: Vec2
+
   PropertyKind* {.pure.} = enum
     background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
     minWidth, maxWidth, minHeight, maxHeight, minSize,
-    padding, margin, border, borderColor, outline, outlineColor, outlineOffset, shadow, innerShadow, dropShadow,
+    padding, margin, border, borderColor, outline, outlineColor, outlineOffset,
+    boxShadow, innerBoxShadow, contentShadow, innerContentShadow,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity, blur, backdropBlur,
-    transform, transformOrigin, disable,
+    backdropMask, transform, transformOrigin, disable,
     clickThrough, selectable, overlap, resizable, movable, modal, reorderable, focusable, trapFocus, dynamic,
     autoLink, underline, language,
     hover, active, focus, disabled, checked, front, selected, dragged, dropTarget
@@ -76,8 +81,12 @@ type
        PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight,
        PropertyKind.minSize, PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth,
        PropertyKind.outline, PropertyKind.outlineOffset, PropertyKind.underline, PropertyKind.opacity,
-       PropertyKind.blur, PropertyKind.backdropBlur:
+       PropertyKind.blur:
       length*: float32
+    of PropertyKind.backdropBlur:
+      backdropBlur*: BackdropBlur
+    of PropertyKind.backdropMask:
+      mask*: ImageId
     of PropertyKind.radius:
       radii*: Radii
     of PropertyKind.font:
@@ -98,7 +107,8 @@ type
       backgroundImage*: BackgroundImage
     of PropertyKind.gradient:
       gradient*: Gradient
-    of PropertyKind.shadow, PropertyKind.innerShadow, PropertyKind.dropShadow:
+    of PropertyKind.boxShadow, PropertyKind.innerBoxShadow,
+       PropertyKind.contentShadow, PropertyKind.innerContentShadow:
       shadow*: Shadow
     of PropertyKind.wrap, PropertyKind.ellipsis, PropertyKind.disable, PropertyKind.clickThrough,
        PropertyKind.selectable, PropertyKind.overlap, PropertyKind.resizable, PropertyKind.movable,
@@ -122,6 +132,7 @@ type
 
   ComputedStyle* = object
     background*: Color = color(0, 0, 0, 0)
+    backgroundSet*: bool
     backgroundImage*: BackgroundImage
     gradient*: Gradient
     width*, height*: float32
@@ -137,9 +148,10 @@ type
     outline*: float32
     outlineColor*: Color = color(0, 0, 0, 0)
     outlineOffset*: float32
-    shadow*: Shadow
-    innerShadow*: Shadow
-    dropShadow*: Shadow
+    boxShadow*: Shadow
+    innerBoxShadow*: Shadow
+    contentShadow*: Shadow
+    innerContentShadow*: Shadow
     direction*: Direction = row
     justify*: Justify = Justify.start
     align*: Align = stretch
@@ -159,7 +171,8 @@ type
     zOrder*: int
     opacity*: float32 = 1
     blur*: float32
-    backdropBlur*: float32
+    backdropBlur*: BackdropBlur
+    backdropMask*: ImageId
     transform*: Mat3 = mat3()
     transformOrigin*: Vec2 = vec2(0.5, 0.5)
     disabled*: bool
@@ -525,8 +538,12 @@ proc blur*(amount: float32): Property =
   Property(kind: PropertyKind.blur, length: max(amount, 0))
 
 
-proc backdropBlur*(blur: float32): Property =
-  Property(kind: PropertyKind.backdropBlur, length: max(blur, 0))
+proc backdropBlur*(blur: float32; offset = vec2(0, 0)): Property =
+  Property(kind: PropertyKind.backdropBlur, backdropBlur: BackdropBlur(blur: max(blur, 0), offset: offset))
+
+
+proc backdropMask*(image: Image): Property =
+  Property(kind: PropertyKind.backdropMask, mask: image.id)
 
 
 proc transform*(matrix: Mat3): Property =
@@ -624,16 +641,20 @@ proc outlineOffset*(offset: float32): Property =
   Property(kind: PropertyKind.outlineOffset, length: offset)
 
 
-proc shadow*(offset: Vec2; blur: float32; color: Color): Property =
-  Property(kind: PropertyKind.shadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
+proc boxShadow*(offset: Vec2; blur: float32; color: Color): Property =
+  Property(kind: PropertyKind.boxShadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
 
 
-proc innerShadow*(offset: Vec2; blur: float32; color: Color): Property =
-  Property(kind: PropertyKind.innerShadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
+proc innerBoxShadow*(offset: Vec2; blur: float32; color: Color): Property =
+  Property(kind: PropertyKind.innerBoxShadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
 
 
-proc dropShadow*(offset: Vec2; blur: float32; color: Color): Property =
-  Property(kind: PropertyKind.dropShadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
+proc contentShadow*(offset: Vec2; blur: float32; color: Color): Property =
+  Property(kind: PropertyKind.contentShadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
+
+
+proc innerContentShadow*(offset: Vec2; blur: float32; color: Color): Property =
+  Property(kind: PropertyKind.innerContentShadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
 
 
 proc focusable*(enabled: bool): Property =
@@ -659,7 +680,9 @@ proc underline*(thickness: float32): Property =
 proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
   for property in properties:
     case property.kind
-    of PropertyKind.background: computed.background = property.value
+    of PropertyKind.background:
+      computed.background = property.value
+      computed.backgroundSet = true
     of PropertyKind.textColor: computed.textColor = property.value
     of PropertyKind.borderColor: computed.borderColor = property.value
     of PropertyKind.font: computed.font = property.font
@@ -678,9 +701,10 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.outline: computed.outline = property.length
     of PropertyKind.outlineColor: computed.outlineColor = property.value
     of PropertyKind.outlineOffset: computed.outlineOffset = property.length
-    of PropertyKind.shadow: computed.shadow = property.shadow
-    of PropertyKind.innerShadow: computed.innerShadow = property.shadow
-    of PropertyKind.dropShadow: computed.dropShadow = property.shadow
+    of PropertyKind.boxShadow: computed.boxShadow = property.shadow
+    of PropertyKind.innerBoxShadow: computed.innerBoxShadow = property.shadow
+    of PropertyKind.contentShadow: computed.contentShadow = property.shadow
+    of PropertyKind.innerContentShadow: computed.innerContentShadow = property.shadow
     of PropertyKind.direction: computed.direction = property.direction
     of PropertyKind.justify: computed.justify = property.justify
     of PropertyKind.align: computed.align = property.align
@@ -706,7 +730,8 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.zOrder: computed.zOrder = property.count
     of PropertyKind.opacity: computed.opacity = property.length
     of PropertyKind.blur: computed.blur = property.length
-    of PropertyKind.backdropBlur: computed.backdropBlur = property.length
+    of PropertyKind.backdropBlur: computed.backdropBlur = property.backdropBlur
+    of PropertyKind.backdropMask: computed.backdropMask = property.mask
     of PropertyKind.transform: computed.transform = property.matrix
     of PropertyKind.transformOrigin: computed.transformOrigin = property.fraction
     of PropertyKind.disable: computed.disabled = property.enabled

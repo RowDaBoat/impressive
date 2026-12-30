@@ -59,8 +59,8 @@ let
   accentHover = color(0.45, 0.70, 1.00)
   mutedColor = color(0.60, 0.60, 0.68)
   white = color(1, 1, 1)
-  windowShadow = shadow(vec2(0, 8), 24, color(0, 0, 0, 0.5))
-  popupShadow = shadow(vec2(0, 4), 12, color(0, 0, 0, 0.4))
+  windowShadow = boxShadow(vec2(0, 8), 24, color(0, 0, 0, 0.5))
+  popupShadow = boxShadow(vec2(0, 4), 12, color(0, 0, 0, 0.4))
 
 let theme = newTheme([
   rule(group, [

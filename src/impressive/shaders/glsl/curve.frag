@@ -8,7 +8,11 @@ in vec4 vTile;
 
 uniform samplerBuffer pieces;
 
-out vec4 fragColor;
+const float nearlyStraight = 0.15;
+const int refiningSteps = 3;
+
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 maskColor;
 
 float dot2(vec2 v) {
   return dot(v, v);
@@ -22,9 +26,29 @@ float segmentDistance(vec2 point, vec2 start, vec2 finish) {
 }
 
 
+float refinedDistance(vec2 point, vec2 start, vec2 finish, vec2 a, vec2 b) {
+  vec2 chord = finish - start;
+  float t = clamp(dot(point - start, chord) / max(dot2(chord), 1e-12), 0.0, 1.0);
+
+  for (int index = 0; index < refiningSteps; index++) {
+    vec2 offset = start - point + (2.0 * a + b * t) * t;
+    vec2 velocity = 2.0 * (a + b * t);
+    t = clamp(t - dot(offset, velocity) / max(dot2(velocity), 1e-12), 0.0, 1.0);
+  }
+
+  return length(start - point + (2.0 * a + b * t) * t);
+}
+
+
 float quadraticDistance(vec2 point, vec2 start, vec2 control, vec2 finish) {
   vec2 a = control - start;
   vec2 b = start - 2.0 * control + finish;
+  float refined = refinedDistance(point, start, finish, a, b);
+
+  if (dot2(b) < nearlyStraight * nearlyStraight * dot2(a)) {
+    return refined;
+  }
+
   vec2 c = a * 2.0;
   vec2 d = start - point;
   float kk = 1.0 / dot2(b);
@@ -40,15 +64,16 @@ float quadraticDistance(vec2 point, vec2 start, vec2 control, vec2 finish) {
     vec2 x = (vec2(h, -h) - q) * 0.5;
     vec2 roots = sign(x) * pow(abs(x), vec2(1.0 / 3.0));
     float t = clamp(roots.x + roots.y - kx, 0.0, 1.0);
-    return sqrt(dot2(d + (c + b * t) * t));
+    return min(refined, length(d + (c + b * t) * t));
   }
 
   float z = sqrt(-p);
-  float v = acos(q / (p * z * 2.0)) / 3.0;
+  float v = acos(clamp(q / (p * z * 2.0), -1.0, 1.0)) / 3.0;
   float m = cos(v);
   float n = sin(v) * 1.732050808;
   vec2 t = clamp(vec2(m + m, -n - m) * z - kx, 0.0, 1.0);
-  return sqrt(min(dot2(d + (c + b * t.x) * t.x), dot2(d + (c + b * t.y) * t.y)));
+  float nearest = min(dot2(d + (c + b * t.x) * t.x), dot2(d + (c + b * t.y) * t.y));
+  return min(refined, sqrt(nearest));
 }
 
 
@@ -114,4 +139,5 @@ void main() {
 
   float coverage = clamp(0.5 - edgeDistance(vLocal, first, count, distance, halfWidth), 0.0, 1.0);
   fragColor = vec4(vColor.rgb, vColor.a * coverage * fade);
+  maskColor = vec4(1.0, 1.0, 1.0, coverage * fade);
 }

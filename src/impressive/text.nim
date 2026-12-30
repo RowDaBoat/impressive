@@ -115,7 +115,7 @@ type
     freeImages: seq[int]
     addedImages*: seq[int]
     removedImages*: seq[int]
-    attachedImages*: seq[(int, uint64)]
+    attachedImages*: seq[(int, uint64, bool)]
 
   LineMetrics* = object
     ascent*, descent*, lineGap*: float32
@@ -321,10 +321,10 @@ proc remove*(atlas: Atlas; image: Image) =
   atlas.removedImages.add index
 
 
-proc attach*(atlas: Atlas; image: Image; handle: uint64) =
+proc attach*(atlas: Atlas; image: Image; handle: uint64; animated = true) =
   assert image.native
   atlas.add(image)
-  atlas.attachedImages.add (atlas.imageIndices[image.id], handle)
+  atlas.attachedImages.add (atlas.imageIndices[image.id], handle, animated)
 
 
 proc newAtlas*(

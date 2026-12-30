@@ -7,7 +7,8 @@ in vec4 vRadii;
 in float vBorder;
 in vec4 vTile;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 maskColor;
 
 const int slabs = 12;
 
@@ -81,4 +82,5 @@ void main() {
     : clamp(0.5 - shadowDistance, 0.0, 1.0);
   float shade = inner ? 1.0 - coverage : coverage;
   fragColor = vec4(vColor.rgb, vColor.a * shade * visible);
+  maskColor = vec4(0.0);
 }

@@ -306,7 +306,8 @@ proc dragWindowOverDock(ui: var Ui; key: string; title: Handle) =
 proc styleLayer(ui: var Ui; frame: Handle; style: ComputedStyle) =
   ui.nodes[frame.node].style.opacity = style.opacity
   ui.nodes[frame.node].style.blur = style.blur
-  ui.nodes[frame.node].style.dropShadow = style.dropShadow
+  ui.nodes[frame.node].style.contentShadow = style.contentShadow
+  ui.nodes[frame.node].style.innerContentShadow = style.innerContentShadow
   ui.nodes[frame.node].style.transform = style.transform
   ui.nodes[frame.node].style.transformOrigin = style.transformOrigin
 

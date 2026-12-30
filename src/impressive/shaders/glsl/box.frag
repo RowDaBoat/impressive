@@ -10,7 +10,8 @@ in vec4 vTile;
 
 uniform sampler2D atlas;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 maskColor;
 
 float roundedBoxDistance(vec2 p, vec2 halfSize, vec4 radii) {
   float radius = p.x < 0.0
@@ -38,4 +39,5 @@ void main() {
   vec2 uv = vTile.z > 0.0 ? vTile.xy + clamp(fract(inside) * vTile.zw, halfTexel, vTile.zw - halfTexel) : inside;
   vec4 texel = texture(atlas, uv);
   fragColor = vec4(vColor.rgb * texel.rgb, vColor.a * coverage * texel.a);
+  maskColor = vec4(1.0, 1.0, 1.0, coverage * texel.a);
 }

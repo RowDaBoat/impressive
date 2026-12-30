@@ -29,6 +29,11 @@ type
     opacity*: float32
     deviation*: float32
     shadow*: LayerShadow
+    innerShadow*: LayerShadow
+
+  BackdropMask* = object
+    texture*: uint32
+    flipped*: bool
 
   CommandKind* = enum
     draw, beginLayer, endLayer, backdropBlur
@@ -55,7 +60,10 @@ type
       bounds*: ClipRect
       radii*: Vec4
       deviation*: float32
+      offset*: Vec2
+      mask*: BackdropMask
       shadow*: LayerShadow
+      innerShadow*: LayerShadow
     of endLayer:
       discard
 
@@ -73,12 +81,20 @@ type
     allocate*: bool
     release*: bool
     native*: bool
+    animated*: bool
     handle*: uint64
     region*: TextureRegion
+
+  CurveBox = tuple[low, high: Vec2]
+
+  CurveStrip = object
+    box: CurveBox
+    first, count: int
 
   OpenLayer = object
     command: int
     low, high: Vec2
+    reach: float32
 
   DrawList* = ref object
     vertices*: seq[Vertex]
@@ -95,6 +111,8 @@ const
   edgeTolerance = 0.01'f32
   borderFade = 0.5'f32
   smallestHole = 8'f32
+  curveStripLength = 64'f32
+  curveStripLimit = 64
 
 
 proc intersect*(a, b: ClipRect): ClipRect =
@@ -141,11 +159,34 @@ proc coverIndices(drawList: DrawList; offset, count: uint32) =
   drawList.cover(max(low, clip.position), min(high, clip.position + clip.size))
 
 
+proc blurReach*(deviation: float32): float32 =
+  ceil(deviation * 4) + 2
+
+
+proc farthest(offset: Vec2): float32 =
+  ceil(max(abs(offset.x), abs(offset.y)))
+
+
+proc reach(shadow: LayerShadow): float32 =
+  if shadow.color.a <= 0:
+    return
+
+  shadow.deviation.blurReach + shadow.offset.farthest
+
+
+proc effectReach*(effects: LayerEffects): float32 =
+  result = max(effects.shadow.reach, effects.innerShadow.reach)
+
+  if effects.deviation > 0:
+    result += effects.deviation.blurReach
+
+
 proc openLayer*(drawList: DrawList; effects: LayerEffects; matrix: Mat3; bounds: ClipRect) =
   drawList.layers.add OpenLayer(
     command: drawList.commands.len,
     low: vec2(Inf, Inf),
-    high: vec2(-Inf, -Inf)
+    high: vec2(-Inf, -Inf),
+    reach: effects.effectReach
   )
   drawList.commands.add Command(
     kind: beginLayer,
@@ -153,7 +194,8 @@ proc openLayer*(drawList: DrawList; effects: LayerEffects; matrix: Mat3; bounds:
     matrix: matrix,
     bounds: bounds,
     deviation: effects.deviation,
-    shadow: effects.shadow
+    shadow: effects.shadow,
+    innerShadow: effects.innerShadow
   )
 
 
@@ -167,22 +209,8 @@ proc composited(command: Command): ClipRect =
   ClipRect(position: extent.low, size: extent.high - extent.low).intersect(command.bounds)
 
 
-proc blurReach*(deviation: float32): float32 =
-  ceil(deviation * 4) + 2
-
-
-proc reach(shadow: LayerShadow): float32 =
-  if shadow.color.a <= 0:
-    return
-
-  shadow.deviation.blurReach + ceil(max(abs(shadow.offset.x), abs(shadow.offset.y)))
-
-
-proc effectReach*(deviation: float32; shadow: LayerShadow): float32 =
-  result = shadow.reach
-
-  if deviation > 0:
-    result += deviation.blurReach
+proc backdropReach*(command: Command): float32 =
+  command.deviation.blurReach + command.offset.farthest
 
 
 proc grown*(clip: ClipRect; margin: float32): ClipRect =
@@ -196,9 +224,13 @@ proc addBackdropBlur*(
   radii: Vec4;
   deviation, opacity: float32;
   matrix: Mat3;
-  bounds: ClipRect
+  bounds: ClipRect;
+  offset = vec2(0, 0);
+  mask = BackdropMask()
 ) =
-  if deviation <= 0 or opacity <= 0 or box.isEmpty:
+  let unchanged = deviation <= 0 and offset == vec2(0, 0)
+
+  if unchanged or opacity <= 0 or box.isEmpty:
     return
 
   let command = Command(
@@ -208,14 +240,16 @@ proc addBackdropBlur*(
     matrix: matrix,
     bounds: bounds,
     radii: radii,
-    deviation: deviation
+    deviation: deviation,
+    offset: offset,
+    mask: mask
   )
   let covered = command.composited
 
   if covered.isEmpty:
     return
 
-  let reach = covered.grown(deviation.blurReach)
+  let reach = covered.grown(command.backdropReach)
   drawList.commands.add command
   drawList.cover(reach.position, reach.position + reach.size)
 
@@ -228,7 +262,7 @@ proc closeLayer*(drawList: DrawList) =
     return
 
   let command = addr drawList.commands[layer.command]
-  let reach = effectReach(command.deviation, command.shadow)
+  let reach = layer.reach
   let identity = command.matrix.isIdentity and reach <= 0
   let pad = if command.matrix.isTranslation: vec2(reach, reach) else: vec2(reach + 1, reach + 1)
   let low = floor(layer.low) - pad
@@ -451,13 +485,13 @@ proc addShadowQuad(
   drawList.addCommand(indexOffset, 6, 0, shadowShader)
 
 
-proc addShadow*(drawList: DrawList; position, size, offset: Vec2; blur: float32; color: Color; radii: Vec4) =
+proc addBoxShadow*(drawList: DrawList; position, size, offset: Vec2; blur: float32; color: Color; radii: Vec4) =
   let reach = max(blur, 1) * 1.5'f32 + feather
   let margin = vec2(reach, reach)
   drawList.addShadowQuad(position, size, offset, -margin, size + margin, blur, color, radii, 0)
 
 
-proc addInnerShadow*(drawList: DrawList; position, size, offset: Vec2; blur: float32; color: Color; radii: Vec4) =
+proc addInnerBoxShadow*(drawList: DrawList; position, size, offset: Vec2; blur: float32; color: Color; radii: Vec4) =
   let margin = vec2(feather, feather)
   drawList.addShadowQuad(position, size, offset, -offset - margin, size - offset + margin, blur, color, radii, 1)
 
@@ -499,7 +533,7 @@ proc addPieces(drawList: DrawList; pieces: openArray[CurvePiece]; scale: float32
     drawList.pieces.add vec4(finish.x, finish.y, straight, 0)
 
 
-proc piecesBounds(pieces: openArray[CurvePiece]): tuple[low, high: Vec2] =
+proc piecesBounds(pieces: openArray[CurvePiece]): CurveBox =
   result.low = pieces[0].start
   result.high = pieces[0].start
 
@@ -507,6 +541,84 @@ proc piecesBounds(pieces: openArray[CurvePiece]): tuple[low, high: Vec2] =
     for point in [piece.start, piece.control, piece.finish]:
       result.low = min(result.low, point)
       result.high = max(result.high, point)
+
+
+proc pieceBoxes(pieces: openArray[CurvePiece]; scale, reach: float32): seq[CurveBox] =
+  let padding = vec2(reach, reach)
+
+  for piece in pieces:
+    let bounds = [piece].piecesBounds
+    result.add (bounds.low * scale - padding, bounds.high * scale + padding)
+
+
+proc joined(boxes: openArray[CurveBox]): CurveBox =
+  result = boxes[0]
+
+  for box in boxes:
+    result.low = min(result.low, box.low)
+    result.high = max(result.high, box.high)
+
+
+proc cover(strip: var CurveStrip; box: CurveBox; index: int) =
+  if strip.count == 0:
+    strip = CurveStrip(box: box, first: index)
+
+  strip.count = index - strip.first + 1
+  strip.box = [strip.box, box].joined
+
+
+proc curveStrip(boxes: openArray[CurveBox]; axis: int; start, finish: float32): CurveStrip =
+  for index, box in boxes:
+    if box.high[axis] > start and box.low[axis] < finish:
+      result.cover(box, index)
+
+  result.box.low[axis] = start
+  result.box.high[axis] = finish
+
+
+proc curveStrips(boxes: openArray[CurveBox]; splits: bool): seq[CurveStrip] =
+  let whole = boxes.joined
+  let size = whole.high - whole.low
+  let axis = if size.x >= size.y: 0 else: 1
+  let start = floor(whole.low[axis])
+  let length = max(ceil(size[axis] / curveStripLimit), curveStripLength)
+  let count = clamp(ceil((whole.high[axis] - start) / length).int, 1, curveStripLimit + 1)
+
+  if not splits or boxes.len == 1 or count == 1:
+    return @[CurveStrip(box: whole, count: boxes.len)]
+
+  for index in 0 ..< count:
+    let low = start + index.float32 * length
+    let strip = boxes.curveStrip(axis, low, low + length)
+
+    if strip.count > 0:
+      result.add strip
+
+
+proc addCurveQuad(
+  drawList: DrawList;
+  box: CurveBox;
+  color: Color;
+  parameters, tangents: Vec4;
+  roundness: float32
+) =
+  let base = drawList.vertices.len.uint32
+  let indexOffset = drawList.indices.len.uint32
+
+  for corner in [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)]:
+    let position = mix(box.low, box.high, corner)
+    drawList.vertices.add Vertex(
+      position: position,
+      color: color.rgba,
+      local: position,
+      size: box.high - box.low,
+      radii: parameters,
+      border: roundness,
+      tile: tangents
+    )
+
+  drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
+  drawList.addCommand(indexOffset, 6, 0, curveShader)
 
 
 proc addCurve*(
@@ -523,32 +635,15 @@ proc addCurve*(
   let pixelWidth = width * scale
   let halfWidth = max(pixelWidth, 1) * 0.5
   let fade = min(pixelWidth, 1)
-  let first = (drawList.pieces.len div 2).float32
+  let first = drawList.pieces.len div 2
   drawList.addPieces(pieces, scale)
-  let bounds = pieces.piecesBounds
   let reach = if roundness < 0: halfWidth else: halfWidth * 1.5'f32
-  let padding = vec2(reach + 1, reach + 1)
-  let low = bounds.low * scale - padding
-  let high = bounds.high * scale + padding
-  let base = drawList.vertices.len.uint32
-  let indexOffset = drawList.indices.len.uint32
-  let parameters = vec4(first, pieces.len.float32, halfWidth, fade)
+  let boxes = pieces.pieceBoxes(scale, reach + 1)
   let tangents = vec4(startTangent.x, startTangent.y, finishTangent.x, finishTangent.y)
 
-  for corner in [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)]:
-    let position = mix(low, high, corner)
-    drawList.vertices.add Vertex(
-      position: position,
-      color: color.rgba,
-      local: position,
-      size: high - low,
-      radii: parameters,
-      border: roundness,
-      tile: tangents
-    )
-
-  drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
-  drawList.addCommand(indexOffset, 6, 0, curveShader)
+  for strip in boxes.curveStrips(splits = roundness < 0):
+    let parameters = vec4(float32(first + strip.first), strip.count.float32, halfWidth, fade)
+    drawList.addCurveQuad(strip.box, color, parameters, tangents, roundness)
 
 
 {.pop.}

@@ -104,14 +104,15 @@
 - [x] Layer compositing: offscreen layers, in a parent's layout or floating, that nest
 - [x] Linear and Projection Transforms, on layers, windows and the base
   - Layers scaled above 1 are magnified, so their text softens; rendering them at a higher resolution remains.
-- [x] Backdrop blur: `backdropBlur` on layers and windows blurs the UI and the app's drawing below them
+- [x] Backdrop blur: `backdropBlur` on layers and windows blurs the UI and the app's drawing below them, with an optional offset that shifts what is seen through
+  - `backdropMask(image)` limits it to an image's alpha, for any shape.
   - Inside a faded or transformed layer it only blurs that layer's content; reaching what is under the layer remains.
 - [x] Blur filter: `blur` on layers, windows and the base blurs their own content
-- [x] Box shadows: `shadow(offset, blur, color)` outwards and `innerShadow(offset, blur, color)` inwards, on any box
+- [x] Box shadows: `boxShadow(offset, blur, color)` outwards and `innerBoxShadow(offset, blur, color)` inwards, on any box
 - [x] Opacity, on layers, windows and the base
 - [x] Min and max width and height
 - [x] Click-through
-- [x] Drop shadow: `dropShadow(offset, blur, color)` on layers, windows and the base, following the shape of their content
+- [x] Content shadows: `contentShadow(offset, blur, color)` outwards and `innerContentShadow(offset, blur, color)` inwards, on layers, windows and the base, following the shape of their content
 - [x] Gradients (four corners): `gradient(topLeft, topRight, bottomRight, bottomLeft)` on any box
 - [ ] Feathered edges
 - [ ] Border style: solid, dashed, dotted

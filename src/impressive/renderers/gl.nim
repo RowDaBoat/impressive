@@ -16,6 +16,7 @@ type
   Target = object
     framebuffer: GLuint
     texture: GLuint
+    coverage: GLuint
     size: IVec2
     needed: IVec2
     oversizedDraws: int
@@ -23,6 +24,7 @@ type
   Surface = object
     framebuffer: GLuint
     texture: GLuint
+    coverage: GLuint
     origin: IVec2
     size: IVec2
     opacity: float32
@@ -30,6 +32,7 @@ type
     bounds: ClipRect
     deviation: float32
     shadow: LayerShadow
+    innerShadow: LayerShadow
 
   BackdropSource = object
     origin: IVec2
@@ -42,6 +45,12 @@ type
     region: ClipRect
     below: Target
 
+  Retained = object
+    key: uint64
+    first, last: int
+    steady: bool
+    picture: Target
+
   DownsampleUniforms = object
     surface, source, surfaceSize, factor: GLint
 
@@ -50,10 +59,11 @@ type
 
   BackdropUniforms = object
     matrix, region, size, origin, viewport: GLint
-    image, imageSize, source, factor, radii, opacity, erase: GLint
+    image, imageSize, source, factor, offset, radii, opacity, erase: GLint
+    mask, masked, maskFlipped: GLint
 
-  DropShadowUniforms = object
-    image, imageSize, source, factor, offset, color: GLint
+  ContentShadowUniforms = object
+    image, mask, imageSize, source, factor, offset, color, inner: GLint
 
   OpenRun = object
     columns: Slice[int]
@@ -83,10 +93,12 @@ type
     gradientOrigin: GLint
     layerProgram: GLuint
     layerTexture: GLint
+    layerCoverage: GLint
     layerOffset: GLint
     layerOpacity: GLint
     transformProgram: GLuint
     transformTexture: GLint
+    transformCoverage: GLint
     transformMatrix: GLint
     transformRegion: GLint
     transformSize: GLint
@@ -99,8 +111,8 @@ type
     blurUniforms: BlurUniforms
     backdropProgram: GLuint
     backdropUniforms: BackdropUniforms
-    dropShadowProgram: GLuint
-    dropShadowUniforms: DropShadowUniforms
+    contentShadowProgram: GLuint
+    contentShadowUniforms: ContentShadowUniforms
     blurTargets: array[2, Target]
     glasses: seq[Glass]
     scene: Target
@@ -110,6 +122,9 @@ type
     pieceTexture: GLuint
     textures: Table[uint32, GLuint]
     natives: HashSet[uint32]
+    animated: HashSet[uint32]
+    retained: seq[Retained]
+    retaining: int
     maxTextureSize*: int
     vertexArray: GLuint
     vertexBuffer: GLuint
@@ -120,9 +135,11 @@ const
   oversizedLimit = 120
   tileSize = 64
   dirtyRectLimit = 24
+  maskUnit = 2
   largestFactor = 32
   smallestDeviation = 3'f32
   hashMultiplier = 0x9E3779B97F4A7C15'u64
+  retainedScreens = 4
 
 
 proc compileShader(kind: GLenum; source: string): GLuint =
@@ -176,9 +193,9 @@ proc loadBlurPrograms(renderer: GlRenderer) =
     compileShader(GL_FRAGMENT_SHADER, backdropFragmentGlsl)
   )
 
-  renderer.dropShadowProgram = linkProgram(
+  renderer.contentShadowProgram = linkProgram(
     compileShader(GL_VERTEX_SHADER, layerVertexGlsl),
-    compileShader(GL_FRAGMENT_SHADER, dropShadowFragmentGlsl)
+    compileShader(GL_FRAGMENT_SHADER, contentShadowFragmentGlsl)
   )
 
   for name, location in renderer.downsampleUniforms.fieldPairs:
@@ -190,8 +207,8 @@ proc loadBlurPrograms(renderer: GlRenderer) =
   for name, location in renderer.backdropUniforms.fieldPairs:
     location = glGetUniformLocation(renderer.backdropProgram, name.cstring)
 
-  for name, location in renderer.dropShadowUniforms.fieldPairs:
-    location = glGetUniformLocation(renderer.dropShadowProgram, name.cstring)
+  for name, location in renderer.contentShadowUniforms.fieldPairs:
+    location = glGetUniformLocation(renderer.contentShadowProgram, name.cstring)
 
 
 proc newGlRenderer*(): GlRenderer =
@@ -230,6 +247,7 @@ proc newGlRenderer*(): GlRenderer =
     compileShader(GL_FRAGMENT_SHADER, layerFragmentGlsl)
   )
   result.layerTexture = glGetUniformLocation(result.layerProgram, "layer")
+  result.layerCoverage = glGetUniformLocation(result.layerProgram, "coverage")
   result.layerOffset = glGetUniformLocation(result.layerProgram, "offset")
   result.layerOpacity = glGetUniformLocation(result.layerProgram, "opacity")
   result.transformProgram = linkProgram(
@@ -237,6 +255,7 @@ proc newGlRenderer*(): GlRenderer =
     compileShader(GL_FRAGMENT_SHADER, transformFragmentGlsl)
   )
   result.transformTexture = glGetUniformLocation(result.transformProgram, "layer")
+  result.transformCoverage = glGetUniformLocation(result.transformProgram, "coverage")
   result.transformMatrix = glGetUniformLocation(result.transformProgram, "matrix")
   result.transformRegion = glGetUniformLocation(result.transformProgram, "region")
   result.transformSize = glGetUniformLocation(result.transformProgram, "size")
@@ -296,13 +315,17 @@ proc release(renderer: GlRenderer; texture: uint32) =
     glDeleteTextures(1, addr name)
 
   renderer.natives.excl texture
+  renderer.animated.excl texture
   renderer.textures.del texture
 
 
-proc attach(renderer: GlRenderer; texture: uint32; handle: uint64) =
+proc attach(renderer: GlRenderer; texture: uint32; handle: uint64; animated: bool) =
   renderer.release(texture)
   renderer.textures[texture] = GLuint(handle)
   renderer.natives.incl texture
+
+  if animated:
+    renderer.animated.incl texture
 
 
 proc update(renderer: GlRenderer; update: TextureUpdate) =
@@ -311,7 +334,7 @@ proc update(renderer: GlRenderer; update: TextureUpdate) =
     return
 
   if update.native:
-    renderer.attach(update.texture, update.handle)
+    renderer.attach(update.texture, update.handle, update.animated)
     return
 
   let allocate = update.allocate or update.texture notin renderer.textures
@@ -394,7 +417,22 @@ proc newTarget(size: IVec2): Target =
 proc release(target: var Target) =
   glDeleteFramebuffers(1, addr target.framebuffer)
   glDeleteTextures(1, addr target.texture)
+  glDeleteTextures(1, addr target.coverage)
   target = Target()
+
+
+proc retainCoverage(target: var Target) =
+  if target.coverage != 0:
+    return
+
+  glGenTextures(1, addr target.coverage)
+  glBindTexture(GL_TEXTURE_2D, target.coverage)
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR.GLint)
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR.GLint)
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8.GLint, target.size.x, target.size.y,
+    0, GL_RGBA, GL_UNSIGNED_BYTE, nil)
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer)
+  glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, target.coverage, 0)
 
 
 proc stepped(length: int32): int32 =
@@ -475,6 +513,22 @@ proc bindSurface(renderer: GlRenderer) =
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, surface.framebuffer)
   glViewport(0, 0, surface.size.x, surface.size.y)
 
+  if surface.texture != 0:
+    var buffers = [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1]
+    let count = if surface.coverage != 0: 2 else: 1
+    glDrawBuffers(count.GLsizei, addr buffers[0])
+
+
+proc fillOnly(renderer: GlRenderer) =
+  if renderer.surfaces[^1].texture != 0:
+    glDrawBuffer(GL_COLOR_ATTACHMENT0)
+
+
+proc useCoverage(texture: GLuint) =
+  glActiveTexture(GLenum(GL_TEXTURE0.int + maskUnit))
+  glBindTexture(GL_TEXTURE_2D, texture)
+  glActiveTexture(GL_TEXTURE0)
+
 
 proc newSurface(target: Target): Surface =
   Surface(framebuffer: target.framebuffer, texture: target.texture, size: target.size)
@@ -494,21 +548,32 @@ proc beginLayer(renderer: GlRenderer; command: Command) =
     renderer.targets.add Target()
 
   renderer.targets[depth].fit(size)
+  let masked = renderer.surfaces[^1].coverage != 0 or command.shadow.color.a > 0 or
+    command.innerShadow.color.a > 0
+
+  if masked:
+    renderer.targets[depth].retainCoverage()
+
   renderer.surfaces.add Surface(
     framebuffer: renderer.targets[depth].framebuffer,
     texture: renderer.targets[depth].texture,
+    coverage: (if masked: renderer.targets[depth].coverage else: 0),
     origin: command.region.position.ivec2,
     size: size,
     opacity: command.opacity,
     matrix: command.matrix,
     bounds: command.bounds,
     deviation: command.deviation,
-    shadow: command.shadow
+    shadow: command.shadow,
+    innerShadow: command.innerShadow
   )
   renderer.bindSurface()
   renderer.scissor(command.region)
   var transparent = [0'f32, 0, 0, 0]
   glClearBufferfv(GL_COLOR, 0, addr transparent[0])
+
+  if masked:
+    glClearBufferfv(GL_COLOR, 1, addr transparent[0])
 
 
 proc copyLayer(renderer: GlRenderer; layer: Surface) =
@@ -518,6 +583,7 @@ proc copyLayer(renderer: GlRenderer; layer: Surface) =
   renderer.scissor(region.intersect(layer.bounds))
   glUseProgram(renderer.layerProgram)
   glUniform1i(renderer.layerTexture, 0)
+  glUniform1i(renderer.layerCoverage, maskUnit)
   glUniform2i(renderer.layerOffset, area.corner.x, area.corner.y)
   glUniform1f(renderer.layerOpacity, layer.opacity)
   glDrawArrays(GL_TRIANGLES, 0, 3)
@@ -529,6 +595,7 @@ proc projectLayer(renderer: GlRenderer; layer: Surface) =
   renderer.scissor(layer.bounds)
   glUseProgram(renderer.transformProgram)
   glUniform1i(renderer.transformTexture, 0)
+  glUniform1i(renderer.transformCoverage, maskUnit)
   glUniformMatrix3fv(renderer.transformMatrix, 1, GL_FALSE, cast[ptr GLfloat](addr matrix))
   glUniform2f(renderer.transformRegion, layer.origin.x.GLfloat, layer.origin.y.GLfloat)
   glUniform2f(renderer.transformSize, layer.size.x.GLfloat, layer.size.y.GLfloat)
@@ -565,10 +632,10 @@ proc remainingDeviation(deviation: float32; factor: int): float32 =
   sqrt(deviation * deviation - averaging - magnifying) / float32(factor)
 
 
-proc backdropSource(surface: Surface; area: ClipRect; deviation: float32): BackdropSource =
+proc backdropSource(surface: Surface; area: ClipRect; deviation, reach: float32): BackdropSource =
   let factor = deviation.downsampleFactor
   let whole = ClipRect(position: surface.origin.vec2, size: surface.size.vec2)
-  let read = area.grown(deviation.blurReach).intersect(whole).within(surface)
+  let read = area.grown(reach).intersect(whole).within(surface)
   let step = float32(factor)
   let low = floor(read.corner.vec2 / step).ivec2
   let high = ceil((read.corner + read.size).vec2 / step).ivec2
@@ -603,7 +670,7 @@ proc blurAlong(renderer: GlRenderer; source: BackdropSource; axis, deviation: fl
   renderer.blurTargets[1 - first].drawOver(source.size, renderer.blurTargets[first].texture)
 
 
-proc prepareBackdrop(renderer: GlRenderer; source: BackdropSource; deviation: float32) =
+proc prepareBackdrop(renderer: GlRenderer; source: BackdropSource; deviation: float32; texture = 0'u32) =
   let remaining = deviation.remainingDeviation(source.factor)
 
   for target in renderer.blurTargets.mitems:
@@ -611,11 +678,31 @@ proc prepareBackdrop(renderer: GlRenderer; source: BackdropSource; deviation: fl
 
   glDisable(GL_BLEND)
   glDisable(GL_SCISSOR_TEST)
-  renderer.downsample(renderer.surfaces[^1], source)
+  var surface = renderer.surfaces[^1]
+
+  if texture != 0:
+    surface.texture = texture
+
+  renderer.downsample(surface, source)
   renderer.blurAlong(source, 0, remaining)
   renderer.blurAlong(source, 1, remaining)
   glEnable(GL_SCISSOR_TEST)
   glEnable(GL_BLEND)
+
+
+proc useMask(renderer: GlRenderer; mask: BackdropMask) =
+  let uniforms = renderer.backdropUniforms
+  let masked = mask.texture != 0
+  glUniform1i(uniforms.masked, GLint(masked))
+  glUniform1i(uniforms.mask, if masked: maskUnit else: 0)
+
+  if not masked:
+    return
+
+  glUniform1i(uniforms.maskFlipped, GLint(mask.flipped))
+  glActiveTexture(GLenum(GL_TEXTURE0.int + maskUnit))
+  glBindTexture(GL_TEXTURE_2D, renderer.textures.getOrDefault(mask.texture))
+  glActiveTexture(GL_TEXTURE0)
 
 
 proc showBackdrop(renderer: GlRenderer; command: Command; source: BackdropSource) =
@@ -624,6 +711,7 @@ proc showBackdrop(renderer: GlRenderer; command: Command; source: BackdropSource
   let region = command.region
   var matrix = command.matrix
   renderer.bindSurface()
+  renderer.fillOnly()
   renderer.scissor(command.cover)
   glBindTexture(GL_TEXTURE_2D, renderer.blurTargets[0].texture)
   glUseProgram(renderer.backdropProgram)
@@ -636,8 +724,10 @@ proc showBackdrop(renderer: GlRenderer; command: Command; source: BackdropSource
   glUniform2f(uniforms.imageSize, source.size.x.GLfloat, source.size.y.GLfloat)
   glUniform2f(uniforms.source, source.origin.x.GLfloat, source.origin.y.GLfloat)
   glUniform1f(uniforms.factor, source.factor.GLfloat)
+  glUniform2f(uniforms.offset, command.offset.x, -command.offset.y)
   glUniform4f(uniforms.radii, command.radii.x, command.radii.y, command.radii.z, command.radii.w)
   glUniform1f(uniforms.opacity, command.opacity)
+  renderer.useMask(command.mask)
   glUniform1i(uniforms.erase, 1)
   glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA)
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
@@ -655,9 +745,10 @@ proc blurBackdrop(renderer: GlRenderer; command: Command) =
   if area.isEmpty:
     return
 
-  let source = surface.backdropSource(area, command.deviation)
+  let source = surface.backdropSource(area, command.deviation, command.backdropReach)
   renderer.prepareBackdrop(source, command.deviation)
   renderer.showBackdrop(command, source)
+  renderer.bindSurface()
 
 
 proc blurLayer(renderer: GlRenderer; layer: Surface) =
@@ -672,42 +763,76 @@ proc blurLayer(renderer: GlRenderer; layer: Surface) =
   ))
 
 
-proc showDropShadow(renderer: GlRenderer; layer: Surface; source: BackdropSource) =
-  let uniforms = renderer.dropShadowUniforms
-  let shadow = layer.shadow
+proc showContentShadow(
+  renderer: GlRenderer;
+  layer: Surface;
+  shadow: LayerShadow;
+  source: BackdropSource;
+  inner: bool
+) =
+  let uniforms = renderer.contentShadowUniforms
   renderer.bindSurface()
+  renderer.fillOnly()
   renderer.scissor(ClipRect(position: layer.origin.vec2, size: layer.size.vec2))
   glBindTexture(GL_TEXTURE_2D, renderer.blurTargets[0].texture)
-  glUseProgram(renderer.dropShadowProgram)
+  glUseProgram(renderer.contentShadowProgram)
   glUniform1i(uniforms.image, 0)
+  glUniform1i(uniforms.mask, maskUnit)
+  useCoverage(layer.coverage)
   glUniform2f(uniforms.imageSize, source.size.x.GLfloat, source.size.y.GLfloat)
   glUniform2f(uniforms.source, source.origin.x.GLfloat, source.origin.y.GLfloat)
   glUniform1f(uniforms.factor, source.factor.GLfloat)
   glUniform2f(uniforms.offset, shadow.offset.x, -shadow.offset.y)
   glUniform4f(uniforms.color, shadow.color.r, shadow.color.g, shadow.color.b, shadow.color.a)
-  glBlendFunc(GL_ONE_MINUS_DST_ALPHA, GL_ONE)
+  glUniform1i(uniforms.inner, GLint(inner))
+
+  if inner:
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+  else:
+    glBlendFunc(GL_ONE_MINUS_DST_ALPHA, GL_ONE)
+
   glDrawArrays(GL_TRIANGLES, 0, 3)
 
 
-proc dropShadow(renderer: GlRenderer; layer: Surface) =
+proc contentShadow(renderer: GlRenderer; layer: Surface; shadow: LayerShadow; inner: bool) =
+  if shadow.color.a <= 0:
+    return
+
   let whole = ClipRect(position: layer.origin.vec2, size: layer.size.vec2)
-  let source = layer.backdropSource(whole, layer.shadow.deviation)
-  renderer.prepareBackdrop(source, layer.shadow.deviation)
-  renderer.showDropShadow(layer, source)
+  let source = layer.backdropSource(whole, shadow.deviation, shadow.deviation.blurReach)
+  renderer.prepareBackdrop(source, shadow.deviation, layer.coverage)
+  renderer.showContentShadow(layer, shadow, source, inner)
 
 
-proc endLayer(renderer: GlRenderer) =
-  let layer = renderer.surfaces[^1]
+proc copyPixels(source: Surface; target: var Target; region: ClipRect) =
+  let area = region.within(source)
+  let high = area.corner + area.size
+  var reading: GLint
+  target.fit(area.size)
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, addr reading)
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, source.framebuffer)
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer)
+  glDisable(GL_SCISSOR_TEST)
+  glBlitFramebuffer(
+    area.corner.x,
+    area.corner.y,
+    high.x,
+    high.y,
+    0,
+    0,
+    area.size.x,
+    area.size.y,
+    GL_COLOR_BUFFER_BIT,
+    GL_NEAREST.GLenum
+  )
+  glEnable(GL_SCISSOR_TEST)
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, reading.GLuint)
 
-  if layer.deviation > 0:
-    renderer.blurLayer(layer)
 
-  if layer.shadow.color.a > 0:
-    renderer.dropShadow(layer)
-
-  discard renderer.surfaces.pop()
+proc showLayer(renderer: GlRenderer; layer: Surface) =
   renderer.bindSurface()
-  glBindTexture(GL_TEXTURE_2D, renderer.targets[renderer.surfaces.high].texture)
+  glBindTexture(GL_TEXTURE_2D, layer.texture)
+  useCoverage(if layer.coverage != 0: layer.coverage else: layer.texture)
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
 
   if layer.matrix.isTranslation:
@@ -716,6 +841,28 @@ proc endLayer(renderer: GlRenderer) =
     renderer.projectLayer(layer)
 
   useStraightBlending()
+
+
+proc retain(renderer: GlRenderer; layer: Surface) =
+  if renderer.retaining < 0 or renderer.surfaces.len != 2:
+    return
+
+  let whole = ClipRect(position: layer.origin.vec2, size: layer.size.vec2)
+  layer.copyPixels(renderer.retained[renderer.retaining].picture, whole)
+  renderer.retaining = -1
+
+
+proc endLayer(renderer: GlRenderer) =
+  let layer = renderer.surfaces[^1]
+
+  if layer.deviation > 0:
+    renderer.blurLayer(layer)
+
+  renderer.contentShadow(layer, layer.innerShadow, inner = true)
+  renderer.contentShadow(layer, layer.shadow, inner = false)
+  renderer.retain(layer)
+  discard renderer.surfaces.pop()
+  renderer.showLayer(layer)
 
 
 proc drawCommand(renderer: GlRenderer; command: Command) =
@@ -807,10 +954,18 @@ iterator quads(drawList: DrawList; command: Command): int =
 
 
 proc quadHash(renderer: GlRenderer; drawList: DrawList; command: Command; base: int): uint64 =
-  result = command.clip.hashed(uint64(command.texture) * 31 + uint64(command.shader.ord))
-  result = hashedBytes(addr drawList.vertices[base], 4 * sizeof(Vertex), result)
+  var corners: array[4, Vertex]
 
-  if command.texture in renderer.natives:
+  for index in 0 ..< corners.len:
+    corners[index] = drawList.vertices[base + index]
+
+    if command.shader == curveShader:
+      corners[index].radii.x = 0
+
+  result = command.clip.hashed(uint64(command.texture) * 31 + uint64(command.shader.ord))
+  result = hashedBytes(addr corners[0], sizeof(corners), result)
+
+  if command.texture in renderer.animated:
     result = mixed(result, renderer.frame)
 
   if command.shader == curveShader:
@@ -842,6 +997,13 @@ proc layerEnd(commands: seq[Command]; start: int): int =
   commands.high
 
 
+proc maskHash(renderer: GlRenderer; mask: BackdropMask; seed: uint64): uint64 =
+  result = mixed(seed, uint64(mask.texture) * 2 + uint64(mask.flipped))
+
+  if mask.texture in renderer.animated:
+    result = mixed(result, renderer.frame)
+
+
 proc commandHash(renderer: GlRenderer; drawList: DrawList; command: Command; seed: uint64): uint64 =
   result = mixed(seed, uint64(command.kind.ord))
 
@@ -856,7 +1018,10 @@ proc commandHash(renderer: GlRenderer; drawList: DrawList; command: Command; see
     result = command.bounds.hashed(result)
     result = command.radii.hashed(result)
     result = command.deviation.hashed(result)
+    result = command.offset.hashed(result)
+    result = renderer.maskHash(command.mask, result)
     result = command.shadow.hashed(result)
+    result = command.innerShadow.hashed(result)
   of CommandKind.endLayer:
     discard
 
@@ -979,7 +1144,7 @@ proc aligned(area: ClipRect): ClipRect =
 
 
 proc blurRegion(command: Command; whole: ClipRect): ClipRect =
-  command.cover.grown(command.deviation.blurReach).aligned.intersect(whole)
+  command.cover.grown(command.backdropReach).aligned.intersect(whole)
 
 
 proc blurredRegions(drawList: DrawList; whole: ClipRect): seq[ClipRect] =
@@ -1178,31 +1343,6 @@ proc changedRects(
   result.coverBlurs(drawList.blurredRegions(whole))
 
 
-proc copyPixels(source: Surface; target: var Target; region: ClipRect) =
-  let area = region.within(source)
-  let high = area.corner + area.size
-  var reading: GLint
-  target.fit(area.size)
-  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, addr reading)
-  glBindFramebuffer(GL_READ_FRAMEBUFFER, source.framebuffer)
-  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer)
-  glDisable(GL_SCISSOR_TEST)
-  glBlitFramebuffer(
-    area.corner.x,
-    area.corner.y,
-    high.x,
-    high.y,
-    0,
-    0,
-    area.size.x,
-    area.size.y,
-    GL_COLOR_BUFFER_BIT,
-    GL_NEAREST.GLenum
-  )
-  glEnable(GL_SCISSOR_TEST)
-  glBindFramebuffer(GL_READ_FRAMEBUFFER, reading.GLuint)
-
-
 proc clearAlpha(renderer: GlRenderer; region: ClipRect) =
   var transparent = [0'f32, 0, 0, 0]
   renderer.scissor(region)
@@ -1221,6 +1361,86 @@ proc replayGlass(renderer: GlRenderer; glass: var Glass; command: Command; shade
   renderer.clearAlpha(glass.region)
 
 
+proc contentHash(renderer: GlRenderer; drawList: DrawList; first, last: int): uint64 =
+  let layer = drawList.commands[first]
+  result = layer.region.hashed(layer.deviation.hashed(0))
+  result = layer.shadow.hashed(result)
+  result = layer.innerShadow.hashed(result)
+
+  for index in first + 1 .. last:
+    result = renderer.commandHash(drawList, drawList.commands[index], result)
+
+
+proc hasShadow(command: Command): bool =
+  command.kind == CommandKind.beginLayer and (command.shadow.color.a > 0 or command.innerShadow.color.a > 0)
+
+
+proc castsShadow(drawList: DrawList; first, last: int): bool =
+  for index in first .. last:
+    if drawList.commands[index].hasShadow:
+      return true
+
+
+proc takeRetained(renderer: GlRenderer; layer: var Retained) =
+  for previous in renderer.retained.mitems:
+    if previous.key == layer.key:
+      layer.steady = true
+      swap(layer.picture, previous.picture)
+      previous.key = 0
+      return
+
+
+proc retainable(renderer: GlRenderer; drawList: DrawList): seq[Retained] =
+  var index = 0
+  var room = renderer.cache.size.x.int * renderer.cache.size.y.int * retainedScreens
+
+  while index < drawList.commands.len:
+    let last = drawList.commands.layerEnd(index)
+    let shadowed = drawList.castsShadow(index, last)
+
+    if shadowed:
+      let size = drawList.commands[index].region.size.ivec2
+      room -= size.x.stepped.int * size.y.stepped.int
+
+    if shadowed and room >= 0:
+      result.add Retained(key: renderer.contentHash(drawList, index, last), first: index, last: last)
+
+    index = last + 1
+
+
+proc findRetained(renderer: GlRenderer; drawList: DrawList; everything: bool) =
+  var layers = renderer.retainable(drawList)
+
+  if not everything:
+    for layer in layers.mitems:
+      renderer.takeRetained(layer)
+
+  for previous in renderer.retained.mitems:
+    if previous.picture.framebuffer != 0:
+      previous.picture.release()
+
+  renderer.retained = layers
+
+
+proc retainedAt(renderer: GlRenderer; index: int): int =
+  for position, layer in renderer.retained:
+    if layer.first == index:
+      return position
+
+  -1
+
+
+proc showRetained(renderer: GlRenderer; layer: Retained; command: Command) =
+  renderer.showLayer(Surface(
+    texture: layer.picture.texture,
+    origin: command.region.position.ivec2,
+    size: command.region.size.ivec2,
+    opacity: command.opacity,
+    matrix: command.matrix,
+    bounds: command.bounds
+  ))
+
+
 proc glassAt(renderer: GlRenderer; index: int): int =
   for position, glass in renderer.glasses:
     if glass.command == index:
@@ -1235,6 +1455,16 @@ proc replayCommand(renderer: GlRenderer; drawList: DrawList; index: int; shader:
 
   if command.kind == CommandKind.beginLayer and rooted and command.cover.intersect(renderer.dirty).isEmpty:
     return drawList.commands.layerEnd(index) + 1
+
+  let retained = if rooted: renderer.retainedAt(index) else: -1
+
+  if retained >= 0 and renderer.retained[retained].picture.framebuffer != 0:
+    renderer.showRetained(renderer.retained[retained], command)
+    renderer.useProgram(shader)
+    return renderer.retained[retained].last + 1
+
+  if retained >= 0 and renderer.retained[retained].steady:
+    renderer.retaining = retained
 
   let glass = if rooted: renderer.glassAt(index) else: -1
 
@@ -1359,6 +1589,8 @@ proc draw*(renderer: GlRenderer; drawList: DrawList; framebufferSize: IVec2) =
   inc renderer.frame
   let uncovered = renderer.findGlasses(drawList)
   let everything = resized or drawList.reloadsTextures
+  renderer.findRetained(drawList, everything)
+  renderer.retaining = -1
   renderer.redraw(drawList, renderer.changedRects(drawList, everything, uncovered))
   renderer.showScene(drawList, host)
   renderer.showCache(host)

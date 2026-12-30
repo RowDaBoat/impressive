@@ -4,7 +4,7 @@ author        = "RowDaBoat, Arkl1te"
 description   = "Impressive examples"
 license       = "ISC"
 srcDir        = "."
-bin           = @["example", "layers"]
+bin           = @["example", "layers", "shards"]
 
 requires "nim >= 2.2.10"
 requires "https://github.com/RowDaBoat/nglfw"

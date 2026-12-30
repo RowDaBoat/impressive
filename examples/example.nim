@@ -16,7 +16,7 @@ import impressive/platforms/glfw
 import waves
 
 const
-  sans = font(staticRead("fonts/Roboto-Medium.ttf"), 12, 14, 16, 32)
+  sans = font(staticRead("fonts/Roboto-Medium.ttf"), 12, 14, 16, 32, 48, 80, 144)
   mono = font(staticRead("fonts/JetBrainsMono-Regular.ttf"), 12, 13, 16, 24)
   karla = font(staticRead("fonts/Karla-Regular.ttf"), 18, 24)
   proggy = font(staticRead("fonts/ProggyClean.ttf"), 13)
@@ -186,9 +186,9 @@ let
   mutedColor = color(0.60, 0.60, 0.68)
   goldColor = color(0.95, 0.75, 0.25)
   leafColor = color(0.30, 0.70, 0.40)
-  windowShadow = shadow(vec2(0, 8), 24, color(0, 0, 0, 0.5))
-  popupShadow = shadow(vec2(0, 4), 12, color(0, 0, 0, 0.4))
-  noShadow = shadow(vec2(0, 0), 0, color(0, 0, 0, 0))
+  windowShadow = boxShadow(vec2(0, 8), 24, color(0, 0, 0, 0.5))
+  popupShadow = boxShadow(vec2(0, 4), 12, color(0, 0, 0, 0.4))
+  noShadow = boxShadow(vec2(0, 0), 0, color(0, 0, 0, 0))
   white = color(1, 1, 1)
 
 let theme = newTheme([
@@ -302,10 +302,10 @@ let theme = newTheme([
   ]),
   rule(swatch and raised, [
     radius 10,
-    shadow(vec2(0, 2), 6, color(0, 0, 0, 0.5)),
+    boxShadow(vec2(0, 2), 6, color(0, 0, 0, 0.5)),
     hover [
       background edgeColor,
-      shadow(vec2(0, 8), 20, color(0, 0, 0, 0.7))
+      boxShadow(vec2(0, 8), 20, color(0, 0, 0, 0.7))
     ]
   ]),
   rule(nest, [
@@ -1484,8 +1484,8 @@ type
     window: WindowState
     boxesOpen: bool
     blur: float32
-    dropBlur: float32
-    dropOffset: float32
+    shadowBlur: float32
+    shadowOffset: float32
     backdropBlur: float32
     backdropOpacity: float32
     slicesOpen: bool
@@ -1857,8 +1857,8 @@ proc boxes(ui: var Ui) =
         ]): discard
 
 
-proc shadows(ui: var Ui) =
-  ui.section("Shadows"):
+proc boxShadows(ui: var Ui) =
+  ui.section("Box shadows"):
     ui.box([group], [
       gap 24,
       padding(8, 12, 20, 12)
@@ -1866,21 +1866,21 @@ proc shadows(ui: var Ui) =
       ui.box("hover me", [swatch, raised]): discard
       ui.box("blur 0", [swatch], [
         radius(0, 20, 0, 20),
-        shadow(vec2(6, 6), 0, accentPressed)
+        boxShadow(vec2(6, 6), 0, accentPressed)
       ]): discard
       ui.box("corners", [swatch], [
         radius(0, 20, 0, 20),
-        shadow(vec2(0, 6), 12, dangerColor)
+        boxShadow(vec2(0, 6), 12, dangerColor)
       ]): discard
       ui.box("glow", [swatch, outline], [
-        shadow(vec2(0, 0), 16, accentColor)
+        boxShadow(vec2(0, 0), 16, accentColor)
       ]): discard
       ui.box("inner", [swatch], [
         radius 10,
-        innerShadow(vec2(0, 4), 10, color(0, 0, 0, 0.8))
+        innerBoxShadow(vec2(0, 4), 10, color(0, 0, 0, 0.8))
       ]): discard
       ui.box("inner glow", [swatch, outline], [
-        innerShadow(vec2(0, 0), 16, accentColor)
+        innerBoxShadow(vec2(0, 0), 16, accentColor)
       ]): discard
 
 
@@ -1950,24 +1950,24 @@ proc blurredLayers(ui: var Ui; state: var LayoutExample) =
           ui.text("The cake is a lie")
 
 
-proc shapes(ui: var Ui; dropped, glow: Property) =
-  ui.layer([], [dropped]):
+proc shapes(ui: var Ui; shaded, glow: Property) =
+  ui.layer([], [shaded]):
     ui.image(ring, [], [
       width 64,
       height 64,
       tint dangerColor
     ])
 
-  ui.layer([], [dropped]):
+  ui.layer([], [shaded]):
     ui.text("Text", [], [
       fontSize 40,
       textColor white
     ])
 
-  ui.layer([], [dropped]):
+  ui.layer([], [shaded]):
     ui.text("🎉", [], [fontSize 48])
 
-  ui.layer([group], [dropped]):
+  ui.layer([group], [shaded]):
     ui.box([swatch], [
       width 40,
       background accentColor
@@ -1985,30 +1985,50 @@ proc shapes(ui: var Ui; dropped, glow: Property) =
     ])
 
 
-proc dropShadows(ui: var Ui; state: var LayoutExample) =
-  ui.section("Drop shadows"):
-    let offset = vec2(state.dropOffset, state.dropOffset)
+proc engraved(ui: var Ui) =
+  ui.layer([], [
+    innerContentShadow(vec2(0, 2), 3, color(0, 0, 0, 0.7)),
+    contentShadow(vec2(0, 1), 0, color(1, 1, 1, 0.6))
+  ]):
+    ui.text("Engraved", [], [
+      fontSize 72,
+      textColor accentColor
+    ])
+
+
+proc contentShadows(ui: var Ui; state: var LayoutExample) =
+  ui.section("Content shadows"):
+    let offset = vec2(state.shadowOffset, state.shadowOffset)
 
     ui.box([stack], [gap 12]):
       ui.box([paper]):
         ui.shapes(
-          dropShadow(offset, state.dropBlur, color(0, 0, 0, 0.6)),
-          dropShadow(vec2(0, 0), state.dropBlur, accentPressed)
+          contentShadow(offset, state.shadowBlur, color(0, 0, 0, 0.6)),
+          contentShadow(vec2(0, 0), state.shadowBlur, accentPressed)
         )
+
+      ui.box([paper]):
+        ui.shapes(
+          innerContentShadow(offset, state.shadowBlur, color(0, 0, 0, 0.6)),
+          innerContentShadow(vec2(0, 0), state.shadowBlur, accentPressed)
+        )
+
+      ui.box([paper]):
+        ui.engraved()
 
       ui.box([group], [
         gap 12,
         align Align.center
       ]):
         ui.text("blur", [label])
-        ui.slider(state.dropBlur, 0, 32)
+        ui.slider(state.shadowBlur, 0, 32)
 
       ui.box([group], [
         gap 12,
         align Align.center
       ]):
         ui.text("offset", [label])
-        ui.slider(state.dropOffset, -20, 20)
+        ui.slider(state.shadowOffset, -20, 20)
 
 
 proc justifyDemo(ui: var Ui) =
@@ -3272,8 +3292,8 @@ proc initialLayoutExample(): LayoutExample =
     ),
     boxesOpen: true,
     blur: 4,
-    dropBlur: 8,
-    dropOffset: 6,
+    shadowBlur: 8,
+    shadowOffset: 6,
     backdropBlur: 12,
     backdropOpacity: 1,
     slicesOpen: true,
@@ -3290,10 +3310,10 @@ proc layoutWindow(ui: var Ui; state: var State) =
     ui.collapsingHeader(state.layout.boxesOpen, "Boxes", [foldout]):
       ui.box([stack], [gap 16]):
         ui.boxes()
-        ui.shadows()
+        ui.boxShadows()
         ui.frostedGlass(state.layout)
         ui.blurredLayers(state.layout)
-        ui.dropShadows(state.layout)
+        ui.contentShadows(state.layout)
 
     ui.collapsingHeader(state.layout.slicesOpen, "9-slices", [foldout]):
       ui.sliceDemo()

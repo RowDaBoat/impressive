@@ -7,7 +7,8 @@ in vec2 vSize;
 in vec4 vRadii;
 in vec4 vTile;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 maskColor;
 
 
 float roundedBoxDistance(vec2 p, vec2 halfSize, vec4 radii) {
@@ -26,4 +27,5 @@ void main() {
   float crease = min(vUv.x, vUv.y) * (1.0 - max(vUv.x, vUv.y));
   vec4 color = vColor - vTile * crease;
   fragColor = vec4(color.rgb, color.a * coverage);
+  maskColor = vec4(1.0, 1.0, 1.0, coverage);
 }

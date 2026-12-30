@@ -778,7 +778,7 @@ proc drawSlices(ui: var Ui; position, size: Vec2; slice: BackgroundImage; tint: 
   if index < 0:
     return
 
-  let image = ui.atlas.images[index]
+  let image {.cursor.} = ui.atlas.images[index]
   let pixels = vec2(image.width.float32, image.height.float32)
   let slices = slice.slices
   let origin = position * ui.scale
@@ -837,7 +837,7 @@ proc drawFitted(ui: var Ui; position, size: Vec2; slice: BackgroundImage; fit: F
   if index < 0:
     return
 
-  let image = ui.atlas.images[index]
+  let image {.cursor.} = ui.atlas.images[index]
   let pixels = vec2(image.width.float32, image.height.float32)
 
   if pixels.x <= 0 or pixels.y <= 0 or size.x <= 0 or size.y <= 0:
@@ -870,9 +870,6 @@ proc drawFitted(ui: var Ui; position, size: Vec2; slice: BackgroundImage; fit: F
 
 proc drawImage(ui: var Ui; position, size: Vec2; style: ComputedStyle; radii: Vec4) =
   let tint = style.backgroundImage.tint.modulate(style.tint)
-
-  if tint.a <= 0:
-    return
 
   if style.fit == fill or style.backgroundImage.slices.isSliced:
     ui.drawSlices(position, size, style.backgroundImage, tint, radii)
@@ -940,33 +937,33 @@ proc drawOutline(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   )
 
 
-proc drawShadow(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
-  if style.shadow.color.a <= 0 or size.x <= 0 or size.y <= 0:
+proc drawBoxShadow(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
+  if style.boxShadow.color.a <= 0 or size.x <= 0 or size.y <= 0:
     return
 
-  ui.drawList.addShadow(
+  ui.drawList.addBoxShadow(
     position * ui.scale,
     size * ui.scale,
-    style.shadow.offset * ui.scale,
-    style.shadow.blur * ui.scale,
-    style.shadow.color,
+    style.boxShadow.offset * ui.scale,
+    style.boxShadow.blur * ui.scale,
+    style.boxShadow.color,
     style.radiiOf * ui.scale
   )
 
 
-proc drawInnerShadow(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
+proc drawInnerBoxShadow(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   let border = vec2(style.border, style.border)
   let inside = size - border * 2
 
-  if style.innerShadow.color.a <= 0 or inside.x <= 0 or inside.y <= 0:
+  if style.innerBoxShadow.color.a <= 0 or inside.x <= 0 or inside.y <= 0:
     return
 
-  ui.drawList.addInnerShadow(
+  ui.drawList.addInnerBoxShadow(
     (position + border) * ui.scale,
     inside * ui.scale,
-    style.innerShadow.offset * ui.scale,
-    style.innerShadow.blur * ui.scale,
-    style.innerShadow.color,
+    style.innerBoxShadow.offset * ui.scale,
+    style.innerBoxShadow.blur * ui.scale,
+    style.innerBoxShadow.color,
     max(style.radiiOf - style.border, vec4(0, 0, 0, 0)) * ui.scale
   )
 
@@ -974,9 +971,9 @@ proc drawInnerShadow(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
 proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   let white = ui.atlas.whiteUv
   let radii = style.radiiOf
-  ui.drawShadow(position, size, style)
+  ui.drawBoxShadow(position, size, style)
 
-  if style.background.a > 0:
+  if style.backgroundSet or style.background.a > 0:
     ui.drawList.addQuad(
       position * ui.scale,
       size * ui.scale,
@@ -989,9 +986,9 @@ proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
 
   ui.drawImage(position, size, style, radii * ui.scale)
   ui.drawGradient(position, size, style.gradient, radii * ui.scale)
-  ui.drawInnerShadow(position, size, style)
+  ui.drawInnerBoxShadow(position, size, style)
 
-  if style.border > 0 and style.borderColor.a > 0:
+  if style.border > 0:
     ui.drawList.addBorder(
       position * ui.scale,
       size * ui.scale,
@@ -2371,16 +2368,16 @@ proc limited(clip: ClipRect; length: float32): ClipRect =
   ClipRect(position: clip.position + (clip.size - size) / 2, size: size)
 
 
+proc layerShadow(ui: Ui; shadow: Shadow): LayerShadow =
+  LayerShadow(offset: shadow.offset * ui.scale, deviation: shadow.blur * ui.scale * 0.5, color: shadow.color)
+
+
 proc layerEffects(ui: Ui; node: Node; opacity: float32): LayerEffects =
-  let shadow = node.style.dropShadow
   LayerEffects(
     opacity: opacity,
     deviation: node.style.blur * ui.scale * 0.5,
-    shadow: LayerShadow(
-      offset: shadow.offset * ui.scale,
-      deviation: shadow.blur * ui.scale * 0.5,
-      color: shadow.color
-    )
+    shadow: ui.layerShadow(node.style.contentShadow),
+    innerShadow: ui.layerShadow(node.style.innerContentShadow)
   )
 
 
@@ -2389,7 +2386,7 @@ proc effectReach(ui: Ui; node: Node): float32 =
     return
 
   let effects = ui.layerEffects(node, 1)
-  effectReach(effects.deviation, effects.shadow) / ui.scale
+  effects.effectReach / ui.scale
 
 
 proc visibleThrough(ui: Ui; space: Space; box: ClipRect; margin: float32): ClipRect =
@@ -2565,7 +2562,7 @@ proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
     space: ui.currentBounds[node.id].space
   )
 
-  if clip.isEmpty or node.style.stroke.a <= 0:
+  if clip.isEmpty:
     return
 
   ui.drawList.clip = clip.scaled(ui.scale)
@@ -2608,7 +2605,7 @@ proc shadowReach(shadow: Shadow): Vec2 =
 proc paintedArea(node: Node): ClipRect =
   let edge = vec2(1, 1)
   let box = ClipRect(position: node.position, size: node.size)
-  result = box.grown(node.style.shadow.shadowReach + edge)
+  result = box.grown(node.style.boxShadow.shadowReach + edge)
 
   if node.text.len > 0:
     let slack = vec2(node.style.fontSize, node.style.fontSize)
@@ -2792,11 +2789,22 @@ proc backdropNode(ui: Ui; index: int): int =
   index
 
 
+proc backdropMask(ui: Ui; id: ImageId): BackdropMask =
+  let index = ui.atlas.imageIndex(id)
+
+  if index < 0:
+    return
+
+  BackdropMask(texture: imageTexture(index), flipped: ui.atlas.images[index].flipped)
+
+
 proc blurBackdrop(ui: var Ui; index: int; opacity: float32; transformed: bool) =
   let node {.cursor.} = ui.nodes[ui.backdropNode(index)]
   let covered = opacity >= 1 and node.style.background.a >= 1 and node.style.blur <= 0
+  let mask = ui.backdropMask(node.style.backdropMask)
+  let maskMissing = node.style.backdropMask != ImageId(0) and mask.texture == 0
 
-  if index == 0 or node.style.backdropBlur <= 0 or covered:
+  if index == 0 or covered or maskMissing:
     return
 
   let space {.cursor.} = ui.spaces[ui.nodeSpaces[index]]
@@ -2805,10 +2813,12 @@ proc blurBackdrop(ui: var Ui; index: int; opacity: float32; transformed: bool) =
   ui.drawList.addBackdropBlur(
     ClipRect(position: node.position, size: node.size).scaled(ui.scale),
     node.style.radiiOf * ui.scale,
-    node.style.backdropBlur * ui.scale * 0.5,
+    node.style.backdropBlur.blur * ui.scale * 0.5,
     opacity,
     matrix.rescaled(ui.scale),
-    bounds.scaled(ui.scale)
+    bounds.scaled(ui.scale),
+    node.style.backdropBlur.offset * ui.scale,
+    mask
   )
 
 
@@ -2910,7 +2920,7 @@ proc uploadPage(ui: var Ui; page: Page; texture: uint32; format: TextureFormat) 
 
 
 proc uploadImage(ui: var Ui; index: int) =
-  let image = ui.atlas.images[index]
+  let image {.cursor.} = ui.atlas.images[index]
 
   if image.pixels.len == 0:
     return
@@ -2932,8 +2942,13 @@ proc uploadImages(ui: var Ui) =
   for index in ui.atlas.addedImages:
     ui.uploadImage(index)
 
-  for (index, handle) in ui.atlas.attachedImages:
-    ui.drawList.textureUpdates.add TextureUpdate(texture: imageTexture(index), native: true, handle: handle)
+  for (index, handle, animated) in ui.atlas.attachedImages:
+    ui.drawList.textureUpdates.add TextureUpdate(
+      texture: imageTexture(index),
+      native: true,
+      animated: animated,
+      handle: handle
+    )
 
   ui.atlas.removedImages.setLen(0)
   ui.atlas.addedImages.setLen(0)

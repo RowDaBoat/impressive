@@ -10,5 +10,5 @@ const
   downsampleFragmentGlsl* = staticRead("shaders/glsl/downsample.frag")
   blurFragmentGlsl* = staticRead("shaders/glsl/blur.frag")
   backdropFragmentGlsl* = staticRead("shaders/glsl/backdrop.frag")
-  dropShadowFragmentGlsl* = staticRead("shaders/glsl/dropshadow.frag")
+  contentShadowFragmentGlsl* = staticRead("shaders/glsl/contentshadow.frag")
   gradientFragmentGlsl* = staticRead("shaders/glsl/gradient.frag")
