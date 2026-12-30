@@ -34,7 +34,7 @@ type
     draw, beginLayer, endLayer, backdropBlur
 
   ShaderKind* = enum
-    boxShader, curveShader, shadowShader
+    boxShader, curveShader, shadowShader, gradientShader
 
   CurvePiece* = object
     start*, control*, finish*: Vec2
@@ -350,6 +350,35 @@ proc addQuad*(
   border = 0'f32
 ) =
   drawList.addPiece(position, size, uv0, uv1, color, radii, texture, vec2(0, 0), size, border = border)
+
+
+proc channels(color: ColorRGBA): Vec4 =
+  vec4(color.r.float32, color.g.float32, color.b.float32, color.a.float32) / 255
+
+
+proc addCornerGradient*(drawList: DrawList; position, size: Vec2; colors: array[4, Color]; radii: Vec4) =
+  if size.x <= 0 or size.y <= 0:
+    return
+
+  let base = drawList.vertices.len.uint32
+  let indexOffset = drawList.indices.len.uint32
+  let margin = vec2(feather, feather)
+  let extent = size + margin * 2
+  let twist = colors[0].rgba.channels - colors[1].rgba.channels + colors[2].rgba.channels - colors[3].rgba.channels
+
+  for index, corner in [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)]:
+    drawList.vertices.add Vertex(
+      position: position - margin + corner * extent,
+      uv: corner,
+      color: colors[index].rgba,
+      local: corner * extent - margin,
+      size: size,
+      radii: radii,
+      tile: twist
+    )
+
+  drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
+  drawList.addCommand(indexOffset, 6, 0, gradientShader)
 
 
 proc borderHole(position, size: Vec2; radii: Vec4; border: float32): tuple[low, high: Vec2] =

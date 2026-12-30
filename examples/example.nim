@@ -184,6 +184,8 @@ let
   accentPressed = color(0.20, 0.45, 0.85)
   dangerColor = color(0.85, 0.30, 0.30)
   mutedColor = color(0.60, 0.60, 0.68)
+  goldColor = color(0.95, 0.75, 0.25)
+  leafColor = color(0.30, 0.70, 0.40)
   windowShadow = shadow(vec2(0, 8), 24, color(0, 0, 0, 0.5))
   popupShadow = shadow(vec2(0, 4), 12, color(0, 0, 0, 0.4))
   noShadow = shadow(vec2(0, 0), 0, color(0, 0, 0, 0))
@@ -1816,6 +1818,17 @@ proc boxes(ui: var Ui) =
       ui.box("corners", [swatch], [radius(0, 20, 0, 20)]): discard
       ui.box("border", [swatch, outline]): discard
       ui.box("both", [swatch, filled]): discard
+
+    ui.box([group], [gap 12]):
+      ui.box("4 colors", [swatch], [gradient(dangerColor, goldColor, accentColor, leafColor)]): discard
+      ui.box("opposite", [swatch], [gradient(accentColor, dangerColor, accentColor, dangerColor)]): discard
+      ui.box("fade", [swatch], [
+        gradient(accentColor, accentColor, color(0.30, 0.60, 1.00, 0), accentColor)
+      ]): discard
+      ui.box("rounded", [swatch], [
+        radius 14,
+        gradient(goldColor, dangerColor, accentPressed, dangerColor)
+      ]): discard
 
     ui.box([group], [gap 12]):
       ui.box([nest], [padding 12]):

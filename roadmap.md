@@ -112,7 +112,7 @@
 - [x] Min and max width and height
 - [x] Click-through
 - [x] Drop shadow: `dropShadow(offset, blur, color)` on layers, windows and the base, following the shape of their content
-- [ ] Gradients (four corners)
+- [x] Gradients (four corners): `gradient(topLeft, topRight, bottomRight, bottomLeft)` on any box
 - [ ] Feathered edges
 - [ ] Border style: solid, dashed, dotted
 - [ ] Transitions

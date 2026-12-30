@@ -882,7 +882,18 @@ proc drawImage(ui: var Ui; position, size: Vec2; style: ComputedStyle; radii: Ve
 
 
 proc drawGradient(ui: var Ui; position, size: Vec2; gradient: Gradient; radii: Vec4) =
-  let stops = gradient.colors.len
+  let colors {.cursor.} = gradient.colors
+
+  if gradient.corners:
+    ui.drawList.addCornerGradient(
+      position * ui.scale,
+      size * ui.scale,
+      [colors[0], colors[1], colors[2], colors[3]],
+      radii
+    )
+    return
+
+  let stops = colors.len
 
   if stops == 0:
     return
@@ -894,16 +905,16 @@ proc drawGradient(ui: var Ui; position, size: Vec2; gradient: Gradient; radii: V
   let segments = max(stops - 1, 1)
 
   for index in 0 ..< segments:
-    let first = gradient.colors[index]
-    let last = gradient.colors[min(index + 1, stops - 1)]
+    let first = colors[index]
+    let last = colors[min(index + 1, stops - 1)]
     var start = vec2(0, 0)
     var span = extent
     start[axis] = extent[axis] * index.float32 / segments.float32
     span[axis] = extent[axis] / segments.float32
-    let colors =
+    let cornerColors =
       if axis == 0: [first, last, last, first]
       else: [first, first, last, last]
-    ui.drawList.addShaded(origin + start, span, white, white, colors, radii, atlasTexture, start, extent)
+    ui.drawList.addShaded(origin + start, span, white, white, cornerColors, radii, atlasTexture, start, extent)
 
 
 proc outlineRadii(radii: Vec4; spread: float32): Vec4 =

@@ -78,6 +78,9 @@ type
     shadowProgram: GLuint
     shadowViewport: GLint
     shadowOrigin: GLint
+    gradientProgram: GLuint
+    gradientViewport: GLint
+    gradientOrigin: GLint
     layerProgram: GLuint
     layerTexture: GLint
     layerOffset: GLint
@@ -216,6 +219,12 @@ proc newGlRenderer*(): GlRenderer =
   )
   result.shadowViewport = glGetUniformLocation(result.shadowProgram, "viewport")
   result.shadowOrigin = glGetUniformLocation(result.shadowProgram, "origin")
+  result.gradientProgram = linkProgram(
+    compileShader(GL_VERTEX_SHADER, boxVertexGlsl),
+    compileShader(GL_FRAGMENT_SHADER, gradientFragmentGlsl)
+  )
+  result.gradientViewport = glGetUniformLocation(result.gradientProgram, "viewport")
+  result.gradientOrigin = glGetUniformLocation(result.gradientProgram, "origin")
   result.layerProgram = linkProgram(
     compileShader(GL_VERTEX_SHADER, layerVertexGlsl),
     compileShader(GL_FRAGMENT_SHADER, layerFragmentGlsl)
@@ -437,6 +446,10 @@ proc useProgram(renderer: GlRenderer; shader: ShaderKind) =
     glUseProgram(renderer.shadowProgram)
     glUniform2f(renderer.shadowViewport, surface.size.x.GLfloat, surface.size.y.GLfloat)
     glUniform2f(renderer.shadowOrigin, surface.origin.x.GLfloat, surface.origin.y.GLfloat)
+  of gradientShader:
+    glUseProgram(renderer.gradientProgram)
+    glUniform2f(renderer.gradientViewport, surface.size.x.GLfloat, surface.size.y.GLfloat)
+    glUniform2f(renderer.gradientOrigin, surface.origin.x.GLfloat, surface.origin.y.GLfloat)
 
 
 proc within(clip: ClipRect; surface: Surface): tuple[corner, size: IVec2] =

@@ -47,6 +47,7 @@ type
     fill*: Fill = Fill.stretch
 
   Gradient* = object
+    corners*: bool
     direction*: Direction
     colors*: seq[Color]
 
@@ -336,6 +337,13 @@ proc backgroundImage*(image: Image; slices: Sides; tint = color(1, 1, 1, 1); fil
 
 proc gradient*(direction: Direction; colors: openArray[Color]): Property =
   Property(kind: PropertyKind.gradient, gradient: Gradient(direction: direction, colors: @colors))
+
+
+proc gradient*(topLeft, topRight, bottomRight, bottomLeft: Color): Property =
+  Property(
+    kind: PropertyKind.gradient,
+    gradient: Gradient(corners: true, colors: @[topLeft, topRight, bottomRight, bottomLeft])
+  )
 
 
 proc textColor*(color: Color): Property =
