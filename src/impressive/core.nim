@@ -228,6 +228,7 @@ type
     tabs*: seq[string]
     active*: string
     central*: bool
+    gap*: bool
 
   DockLayout* = object
     root*: DockNode
@@ -298,6 +299,7 @@ type
     list: Handle
 
   DockLeaf = object
+    gap: bool
     path: seq[int]
     box: Id
     keys: seq[string]
@@ -316,6 +318,32 @@ type
     position: Vec2
     size: Vec2
 
+  DockBorder = object
+    path: seq[int]
+    section: seq[int]
+
+  DockPoint = object
+    side: int
+    whole: bool
+
+  DockGapChange = object
+    found: bool
+    removes: bool
+    partial: bool
+    path: seq[int]
+    section: seq[int]
+    orientation: Orientation
+    side: int
+
+  DockGrip = object
+    handle: Handle
+    bar: Id
+    node: int
+    path: seq[int]
+    edge: DockEdge
+    orientation: Orientation
+    idle: ComputedStyle
+
   DockFrame = object
     id: Id
     root: Handle
@@ -323,6 +351,8 @@ type
     target: DockDrop
     dropped: DockDrop
     undocked: seq[string]
+    gapChanges: seq[DockGapChange]
+    grips: seq[DockGrip]
     ghost: string
     boxes: Table[seq[int], int]
     splitters: Table[seq[int], int]

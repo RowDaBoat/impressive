@@ -289,6 +289,8 @@ const
   dockLeafClass* = class("dockLeaf")
   dockTabClass* = class("dockTab")
   dockCentralClass* = class("dockCentral")
+  dockGapClass* = class("dockGap")
+  dockEdgeClass* = class("dockEdge")
   dockTargetClass* = class("dockTarget")
   dockMarkerClass* = class("dockMarker")
   dockGhostClass* = class("dockGhost")

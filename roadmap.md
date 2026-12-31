@@ -125,7 +125,7 @@
 - [ ] Clipping (stencil), [IIP-17](issues/IIP-17%20-%20Clipping%20masks.md)
 - [ ] Docking
   - [ ] Remove the special "central area" case
-  - [ ] Double click on separators creates a space between them
+  - [x] Double click on separators, or on the edges of the layout, creates a space between them, for the full line on the outer side, or for one panel on the inner side
   - [ ] Make sure multiple windows can pass panels to each other
 - [ ] Unify fill bars with progress bars.
 - [ ] Some vector and matrix fields are not draggable, is that optional?

@@ -35,7 +35,8 @@ proc toJson(node: DockNode): JsonNode =
     return %*{
       "tabs": node.tabs,
       "active": node.active,
-      "central": node.central
+      "central": node.central,
+      "gap": node.gap
     }
 
   %*{
@@ -66,7 +67,8 @@ proc toDockNode(node: JsonNode): DockNode =
       kind: dockTabsKind,
       tabs: node{"tabs"}.toTabs,
       active: node{"active"}.getStr,
-      central: node{"central"}.getBool
+      central: node{"central"}.getBool,
+      gap: node{"gap"}.getBool
     )
 
   DockNode(
@@ -177,7 +179,10 @@ proc sameNode(first, second: DockNode): bool =
     return false
 
   if first.kind == dockTabsKind:
-    return first.tabs == second.tabs and first.active == second.active and first.central == second.central
+    return first.tabs == second.tabs and
+      first.active == second.active and
+      first.central == second.central and
+      first.gap == second.gap
 
   first.orientation == second.orientation and
     first.ratio == second.ratio and

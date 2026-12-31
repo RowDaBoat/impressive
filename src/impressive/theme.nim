@@ -455,6 +455,10 @@ let builtinRules = @[
     minWidth 60,
     minHeight 60
   ]),
+  rule(dockGapClass, [
+    minWidth 8,
+    minHeight 8
+  ]),
   rule(dockLeafClass > tabPanelClass, [
     direction Direction.column,
     align Align.stretch
