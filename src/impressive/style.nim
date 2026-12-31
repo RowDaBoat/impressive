@@ -64,7 +64,7 @@ type
     background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
     minWidth, maxWidth, minHeight, maxHeight, minSize,
     padding, margin, border, borderColor, outline, outlineColor, outlineOffset,
-    boxShadow, innerBoxShadow, contentShadow, innerContentShadow,
+    boxShadow, innerBoxShadow, contentShadow, innerContentShadow, feather, contentFeather,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity, blur, backdropBlur,
     backdropMask, transform, transformOrigin, disable,
@@ -91,7 +91,7 @@ type
       radii*: Radii
     of PropertyKind.font:
       font*: FontId
-    of PropertyKind.padding, PropertyKind.margin:
+    of PropertyKind.padding, PropertyKind.margin, PropertyKind.feather, PropertyKind.contentFeather:
       sides*: Sides
     of PropertyKind.direction:
       direction*: Direction
@@ -152,6 +152,8 @@ type
     innerBoxShadow*: Shadow
     contentShadow*: Shadow
     innerContentShadow*: Shadow
+    feather*: Sides
+    contentFeather*: Sides
     direction*: Direction = row
     justify*: Justify = Justify.start
     align*: Align = stretch
@@ -657,6 +659,34 @@ proc innerContentShadow*(offset: Vec2; blur: float32; color: Color): Property =
   Property(kind: PropertyKind.innerContentShadow, shadow: Shadow(offset: offset, blur: max(blur, 0), color: color))
 
 
+proc fadeSides(top, right, bottom, left: float32): Sides =
+  sides(max(top, 0), max(right, 0), max(bottom, 0), max(left, 0))
+
+
+proc feather*(all: float32): Property =
+  Property(kind: PropertyKind.feather, sides: fadeSides(all, all, all, all))
+
+
+proc feather*(vertical, horizontal: float32): Property =
+  Property(kind: PropertyKind.feather, sides: fadeSides(vertical, horizontal, vertical, horizontal))
+
+
+proc feather*(top, right, bottom, left: float32): Property =
+  Property(kind: PropertyKind.feather, sides: fadeSides(top, right, bottom, left))
+
+
+proc contentFeather*(all: float32): Property =
+  Property(kind: PropertyKind.contentFeather, sides: fadeSides(all, all, all, all))
+
+
+proc contentFeather*(vertical, horizontal: float32): Property =
+  Property(kind: PropertyKind.contentFeather, sides: fadeSides(vertical, horizontal, vertical, horizontal))
+
+
+proc contentFeather*(top, right, bottom, left: float32): Property =
+  Property(kind: PropertyKind.contentFeather, sides: fadeSides(top, right, bottom, left))
+
+
 proc focusable*(enabled: bool): Property =
   Property(kind: PropertyKind.focusable, enabled: enabled)
 
@@ -705,6 +735,8 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.innerBoxShadow: computed.innerBoxShadow = property.shadow
     of PropertyKind.contentShadow: computed.contentShadow = property.shadow
     of PropertyKind.innerContentShadow: computed.innerContentShadow = property.shadow
+    of PropertyKind.feather: computed.feather = property.sides
+    of PropertyKind.contentFeather: computed.contentFeather = property.sides
     of PropertyKind.direction: computed.direction = property.direction
     of PropertyKind.justify: computed.justify = property.justify
     of PropertyKind.align: computed.align = property.align

@@ -1486,6 +1486,8 @@ type
     blur: float32
     shadowBlur: float32
     shadowOffset: float32
+    feather: float32
+    featherOffset: Vec2
     backdropBlur: float32
     backdropOpacity: float32
     slicesOpen: bool
@@ -1994,6 +1996,92 @@ proc engraved(ui: var Ui) =
       fontSize 72,
       textColor accentColor
     ])
+
+
+proc featheredBoxes(ui: var Ui; amount: float32) =
+  ui.box([group], [
+    gap 24,
+    padding(8, 12, 8, 12)
+  ]):
+    ui.box("all", [swatch], [
+      background accentColor,
+      feather amount
+    ]): discard
+    ui.box("sides", [swatch], [
+      background accentColor,
+      feather(0, amount)
+    ]): discard
+    ui.box("bottom", [swatch], [
+      background accentColor,
+      radius 14,
+      feather(0, 0, amount, 0)
+    ]): discard
+    ui.box("gradient", [swatch], [
+      radius 20,
+      gradient(dangerColor, goldColor, accentColor, leafColor),
+      feather amount
+    ]): discard
+    ui.box("shadow", [swatch], [
+      radius 14,
+      background goldColor,
+      textColor panelColor,
+      boxShadow(vec2(0, 0), 16, dangerColor),
+      feather amount
+    ]): discard
+
+
+const
+  fadingRows = 16
+  fadingRowHeight = 24'f32
+  fadingView = 140'f32
+
+
+proc fadingList(ui: var Ui; offset: var Vec2; amount: float32) =
+  let hidden = fadingRows * fadingRowHeight - fadingView
+  let above = min(amount, offset.y)
+  let below = min(amount, hidden - offset.y)
+
+  ui.layer([], [contentFeather(above, 0, below, 0)]):
+    ui.scrollBox(offset, [], [
+      width 160,
+      height fadingView
+    ]):
+      ui.box([stack], [
+        gap 0,
+        grow 1
+      ]):
+        for row in 1 .. fadingRows:
+          ui.box("Row " & $row, [], [height fadingRowHeight]): discard
+
+
+proc featheredGlass(ui: var Ui; amount: float32) =
+  ui.box([stack], [gap 12]):
+    ui.behindGlass()
+
+    ui.layer([frosted], [
+      margin(-60, 0, 0, 60),
+      border 0,
+      backdropBlur 12,
+      contentFeather amount
+    ]):
+      ui.text("soft glass")
+
+
+proc featheredEdges(ui: var Ui; state: var LayoutExample) =
+  ui.section("Feathered edges"):
+    ui.box([stack], [gap 12]):
+      ui.featheredBoxes(state.feather)
+
+      ui.box([group], [gap 24]):
+        ui.fadingList(state.featherOffset, state.feather)
+        ui.featheredGlass(state.feather)
+
+      ui.box([group], [
+        gap 12,
+        align Align.center
+      ]):
+        ui.text("feather", [label])
+        ui.slider(state.feather, 0, 40)
 
 
 proc contentShadows(ui: var Ui; state: var LayoutExample) =
@@ -3294,6 +3382,7 @@ proc initialLayoutExample(): LayoutExample =
     blur: 4,
     shadowBlur: 8,
     shadowOffset: 6,
+    feather: 16,
     backdropBlur: 12,
     backdropOpacity: 1,
     slicesOpen: true,
@@ -3314,6 +3403,7 @@ proc layoutWindow(ui: var Ui; state: var State) =
         ui.frostedGlass(state.layout)
         ui.blurredLayers(state.layout)
         ui.contentShadows(state.layout)
+        ui.featheredEdges(state.layout)
 
     ui.collapsingHeader(state.layout.slicesOpen, "9-slices", [foldout]):
       ui.sliceDemo()

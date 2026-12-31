@@ -33,6 +33,7 @@ type
     deviation: float32
     shadow: LayerShadow
     innerShadow: LayerShadow
+    feather: Feather
 
   BackdropSource = object
     origin: IVec2
@@ -64,6 +65,13 @@ type
 
   ContentShadowUniforms = object
     image, mask, imageSize, source, factor, offset, color, inner: GLint
+
+  FeatherUniforms = object
+    viewport, origin, featherPosition, featherSize, featherRadii, featherWidths: GLint
+
+  FeatheredProgram = object
+    program: GLuint
+    uniforms: FeatherUniforms
 
   OpenRun = object
     columns: Slice[int]
@@ -113,6 +121,9 @@ type
     backdropUniforms: BackdropUniforms
     contentShadowProgram: GLuint
     contentShadowUniforms: ContentShadowUniforms
+    featheredPrograms: array[featheredBoxShader .. featheredGradientShader, FeatheredProgram]
+    contentFeatherProgram: FeatheredProgram
+    backdropFeather: FeatherUniforms
     blurTargets: array[2, Target]
     glasses: seq[Glass]
     scene: Target
@@ -177,6 +188,26 @@ proc linkProgram(vertex, fragment: GLuint): GLuint =
 proc attribute(index: GLuint; count: GLint; kind: GLenum; normalized: bool; offset: int) =
   glEnableVertexAttribArray(index)
   glVertexAttribPointer(index, count, kind, normalized, sizeof(Vertex).GLsizei, cast[pointer](offset))
+
+
+proc featherUniforms(program: GLuint): FeatherUniforms =
+  for name, location in result.fieldPairs:
+    location = glGetUniformLocation(program, name.cstring)
+
+
+proc featheredProgram(vertex, fragment: string): FeatheredProgram =
+  let program = linkProgram(compileShader(GL_VERTEX_SHADER, vertex), compileShader(GL_FRAGMENT_SHADER, fragment))
+  FeatheredProgram(program: program, uniforms: program.featherUniforms)
+
+
+proc loadFeatheredPrograms(renderer: GlRenderer) =
+  renderer.featheredPrograms = [
+    featheredProgram(boxVertexGlsl, featheredBoxFragmentGlsl),
+    featheredProgram(boxVertexGlsl, featheredShadowFragmentGlsl),
+    featheredProgram(boxVertexGlsl, featheredGradientFragmentGlsl)
+  ]
+  renderer.contentFeatherProgram = featheredProgram(layerVertexGlsl, contentFeatherFragmentGlsl)
+  renderer.backdropFeather = renderer.backdropProgram.featherUniforms
 
 
 proc loadBlurPrograms(renderer: GlRenderer) =
@@ -263,6 +294,7 @@ proc newGlRenderer*(): GlRenderer =
   result.transformViewport = glGetUniformLocation(result.transformProgram, "viewport")
   result.transformOpacity = glGetUniformLocation(result.transformProgram, "opacity")
   result.loadBlurPrograms()
+  result.loadFeatheredPrograms()
   glGenBuffers(1, addr result.pieceBuffer)
   glGenTextures(1, addr result.pieceTexture)
   glGenVertexArrays(1, addr result.vertexArray)
@@ -466,6 +498,21 @@ proc settle(target: var Target) =
     target.release()
 
 
+proc useSurface(uniforms: FeatherUniforms; surface: Surface) =
+  glUniform2f(uniforms.viewport, surface.size.x.GLfloat, surface.size.y.GLfloat)
+  glUniform2f(uniforms.origin, surface.origin.x.GLfloat, surface.origin.y.GLfloat)
+
+
+proc useFeather(uniforms: FeatherUniforms; feather: Feather) =
+  let area = feather.area
+  let radii = feather.radii
+  let widths = feather.widths
+  glUniform2f(uniforms.featherPosition, area.position.x, area.position.y)
+  glUniform2f(uniforms.featherSize, area.size.x, area.size.y)
+  glUniform4f(uniforms.featherRadii, radii.x, radii.y, radii.z, radii.w)
+  glUniform4f(uniforms.featherWidths, widths.x, widths.y, widths.z, widths.w)
+
+
 proc useProgram(renderer: GlRenderer; shader: ShaderKind) =
   let surface = renderer.surfaces[^1]
 
@@ -488,6 +535,9 @@ proc useProgram(renderer: GlRenderer; shader: ShaderKind) =
     glUseProgram(renderer.gradientProgram)
     glUniform2f(renderer.gradientViewport, surface.size.x.GLfloat, surface.size.y.GLfloat)
     glUniform2f(renderer.gradientOrigin, surface.origin.x.GLfloat, surface.origin.y.GLfloat)
+  of featheredBoxShader .. featheredGradientShader:
+    glUseProgram(renderer.featheredPrograms[shader].program)
+    renderer.featheredPrograms[shader].uniforms.useSurface(surface)
 
 
 proc within(clip: ClipRect; surface: Surface): tuple[corner, size: IVec2] =
@@ -565,7 +615,8 @@ proc beginLayer(renderer: GlRenderer; command: Command) =
     bounds: command.bounds,
     deviation: command.deviation,
     shadow: command.shadow,
-    innerShadow: command.innerShadow
+    innerShadow: command.innerShadow,
+    feather: command.contentFeather
   )
   renderer.bindSurface()
   renderer.scissor(command.region)
@@ -728,6 +779,7 @@ proc showBackdrop(renderer: GlRenderer; command: Command; source: BackdropSource
   glUniform4f(uniforms.radii, command.radii.x, command.radii.y, command.radii.z, command.radii.w)
   glUniform1f(uniforms.opacity, command.opacity)
   renderer.useMask(command.mask)
+  renderer.backdropFeather.useFeather(command.contentFeather)
   glUniform1i(uniforms.erase, 1)
   glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA)
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
@@ -761,6 +813,17 @@ proc blurLayer(renderer: GlRenderer; layer: Surface) =
     bounds: whole,
     deviation: layer.deviation
   ))
+
+
+proc featherLayer(renderer: GlRenderer; layer: Surface) =
+  let uniforms = renderer.contentFeatherProgram.uniforms
+  renderer.scissor(ClipRect(position: layer.origin.vec2, size: layer.size.vec2))
+  glUseProgram(renderer.contentFeatherProgram.program)
+  uniforms.useSurface(layer)
+  uniforms.useFeather(layer.feather)
+  glBlendFunc(GL_ZERO, GL_SRC_COLOR)
+  glDrawArrays(GL_TRIANGLES, 0, 3)
+  useStraightBlending()
 
 
 proc showContentShadow(
@@ -858,6 +921,9 @@ proc endLayer(renderer: GlRenderer) =
   if layer.deviation > 0:
     renderer.blurLayer(layer)
 
+  if layer.feather.fades:
+    renderer.featherLayer(layer)
+
   renderer.contentShadow(layer, layer.innerShadow, inner = true)
   renderer.contentShadow(layer, layer.shadow, inner = false)
   renderer.retain(layer)
@@ -885,6 +951,9 @@ proc run(renderer: GlRenderer; command: Command; shader: var ShaderKind) =
     if command.shader != shader:
       shader = command.shader
       renderer.useProgram(shader)
+
+    if shader in featheredShaders:
+      renderer.featheredPrograms[shader].uniforms.useFeather(command.feather)
 
     renderer.drawCommand(command)
   of CommandKind.beginLayer:
@@ -965,6 +1034,9 @@ proc quadHash(renderer: GlRenderer; drawList: DrawList; command: Command; base: 
   result = command.clip.hashed(uint64(command.texture) * 31 + uint64(command.shader.ord))
   result = hashedBytes(addr corners[0], sizeof(corners), result)
 
+  if command.shader in featheredShaders:
+    result = command.feather.hashed(result)
+
   if command.texture in renderer.animated:
     result = mixed(result, renderer.frame)
 
@@ -1022,6 +1094,7 @@ proc commandHash(renderer: GlRenderer; drawList: DrawList; command: Command; see
     result = renderer.maskHash(command.mask, result)
     result = command.shadow.hashed(result)
     result = command.innerShadow.hashed(result)
+    result = command.contentFeather.hashed(result)
   of CommandKind.endLayer:
     discard
 
@@ -1366,6 +1439,7 @@ proc contentHash(renderer: GlRenderer; drawList: DrawList; first, last: int): ui
   result = layer.region.hashed(layer.deviation.hashed(0))
   result = layer.shadow.hashed(result)
   result = layer.innerShadow.hashed(result)
+  result = layer.contentFeather.hashed(result)
 
   for index in first + 1 .. last:
     result = renderer.commandHash(drawList, drawList.commands[index], result)

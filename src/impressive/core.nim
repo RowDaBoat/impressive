@@ -968,9 +968,23 @@ proc drawInnerBoxShadow(ui: var Ui; position, size: Vec2; style: ComputedStyle) 
   )
 
 
+proc isEmpty(sides: Sides): bool =
+  sides == Sides()
+
+
+proc feathering(ui: Ui; position, size: Vec2; radii: Vec4; sides: Sides): Feather =
+  if sides.isEmpty:
+    return
+
+  let widths = vec4(sides.top, sides.right, sides.bottom, sides.left)
+  let area = ClipRect(position: position * ui.scale, size: size * ui.scale)
+  feathered(area, radii * ui.scale, widths * ui.scale)
+
+
 proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
   let white = ui.atlas.whiteUv
   let radii = style.radiiOf
+  ui.drawList.feather = ui.feathering(position, size, radii, style.feather)
   ui.drawBoxShadow(position, size, style)
 
   if style.backgroundSet or style.background.a > 0:
@@ -998,6 +1012,8 @@ proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
       atlasTexture,
       style.border * ui.scale
     )
+
+  ui.drawList.feather = Feather()
 
 
 proc shape(ui: Ui; text: string; style: ComputedStyle): TextShape =
@@ -2372,6 +2388,18 @@ proc layerShadow(ui: Ui; shadow: Shadow): LayerShadow =
   LayerShadow(offset: shadow.offset * ui.scale, deviation: shadow.blur * ui.scale * 0.5, color: shadow.color)
 
 
+proc backdropNode(ui: Ui; index: int): int =
+  if ui.nodes[index].window:
+    return index + 1
+
+  index
+
+
+proc contentFeather(ui: Ui; index: int): Feather =
+  let node {.cursor.} = ui.nodes[ui.backdropNode(index)]
+  ui.feathering(node.position, node.size, node.style.radiiOf, ui.nodes[index].style.contentFeather)
+
+
 proc layerEffects(ui: Ui; node: Node; opacity: float32): LayerEffects =
   LayerEffects(
     opacity: opacity,
@@ -2782,13 +2810,6 @@ proc inheritedOpacities(ui: Ui): seq[float32] =
     result[index] = inherited * own
 
 
-proc backdropNode(ui: Ui; index: int): int =
-  if ui.nodes[index].window:
-    return index + 1
-
-  index
-
-
 proc backdropMask(ui: Ui; id: ImageId): BackdropMask =
   let index = ui.atlas.imageIndex(id)
 
@@ -2800,7 +2821,9 @@ proc backdropMask(ui: Ui; id: ImageId): BackdropMask =
 
 proc blurBackdrop(ui: var Ui; index: int; opacity: float32; transformed: bool) =
   let node {.cursor.} = ui.nodes[ui.backdropNode(index)]
-  let covered = opacity >= 1 and node.style.background.a >= 1 and node.style.blur <= 0
+  let feather = ui.contentFeather(index)
+  let faded = opacity < 1 or feather.fades or not node.style.feather.isEmpty
+  let covered = not faded and node.style.background.a >= 1 and node.style.blur <= 0
   let mask = ui.backdropMask(node.style.backdropMask)
   let maskMissing = node.style.backdropMask != ImageId(0) and mask.texture == 0
 
@@ -2818,20 +2841,23 @@ proc blurBackdrop(ui: var Ui; index: int; opacity: float32; transformed: bool) =
     matrix.rescaled(ui.scale),
     bounds.scaled(ui.scale),
     node.style.backdropBlur.offset * ui.scale,
-    mask
+    mask,
+    feather
   )
 
 
 proc openLayer(ui: var Ui; index: int; opacity: float32) =
   let transformed = ui.hasOwnSpace(index)
   ui.blurBackdrop(index, opacity, transformed)
-  let composited = opacity < 1 or transformed
+  var effects = ui.layerEffects(ui.nodes[index], opacity)
+  effects.feather = ui.contentFeather(index)
+  let composited = opacity < 1 or transformed or effects.feather.fades
   ui.openLayers.add OpenLayer(firstOutline: ui.outlined.len, composited: composited)
 
   if composited:
     let space = if transformed: ui.spaces[ui.nodeSpaces[index]] else: Space(matrix: mat3())
     ui.drawList.openLayer(
-      ui.layerEffects(ui.nodes[index], opacity),
+      effects,
       space.matrix.rescaled(ui.scale),
       space.bounds.scaled(ui.scale)
     )

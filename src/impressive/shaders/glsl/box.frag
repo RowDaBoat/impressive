@@ -33,6 +33,10 @@ void main() {
     coverage *= clamp(0.5 + innerDistance, 0.0, 1.0);
   }
 
+#ifdef FEATHERED
+  coverage *= featherCoverage(drawnPoint());
+#endif
+
   vec2 outside = vLocal - clamp(vLocal, vec2(0.5), max(vSize - 0.5, vec2(0.5)));
   vec2 inside = vBorder < 0.0 ? vUv : vUv - outside * vec2(dFdx(vUv.x), dFdy(vUv.y));
   vec2 halfTexel = 0.5 / vec2(textureSize(atlas, 0));

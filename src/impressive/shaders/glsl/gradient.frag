@@ -24,6 +24,11 @@ void main() {
   vec2 halfSize = vSize * 0.5;
   float edgeDistance = roundedBoxDistance(vLocal - halfSize, halfSize, vRadii);
   float coverage = clamp(0.5 - edgeDistance, 0.0, 1.0);
+
+#ifdef FEATHERED
+  coverage *= featherCoverage(drawnPoint());
+#endif
+
   float crease = min(vUv.x, vUv.y) * (1.0 - max(vUv.x, vUv.y));
   vec4 color = vColor - vTile * crease;
   fragColor = vec4(color.rgb, color.a * coverage);

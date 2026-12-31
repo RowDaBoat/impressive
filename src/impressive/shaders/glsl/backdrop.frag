@@ -47,6 +47,7 @@ void main() {
   float edgeDistance = roundedBoxDistance(vLocal - halfSize, halfSize, radii);
   float slope = max(length(vec2(dFdx(edgeDistance), dFdy(edgeDistance))), 1e-4);
   float coverage = clamp(0.5 - edgeDistance / slope, 0.0, 1.0) * opacity * maskCoverage();
+  coverage *= featherCoverage(featherPosition + vLocal);
   vec2 displaced = (gl_FragCoord.xy - offset - source) / factor;
   vec2 point = clamp(mirrored(displaced), vec2(0.5), imageSize - 0.5);
   vec4 blurred = texture(image, point / vec2(textureSize(image, 0)));

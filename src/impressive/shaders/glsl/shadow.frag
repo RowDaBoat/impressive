@@ -70,7 +70,13 @@ void main() {
   bool inner = vTile.z > 0.0;
   float boxDistance = roundedBoxDistance(p + vTile.xy, halfSize, vRadii);
   float shadowDistance = roundedBoxDistance(p, halfSize, vRadii);
-  float visible = clamp(0.5 + (inner ? -boxDistance : boxDistance), 0.0, 1.0);
+  float shape = clamp(0.5 - boxDistance, 0.0, 1.0);
+
+#ifdef FEATHERED
+  shape *= featherCoverage(drawnPoint());
+#endif
+
+  float visible = inner ? shape : 1.0 - shape;
   bool unshaded = inner && shadowDistance < -1.5 * max(vBorder, 1.0);
 
   if (visible <= 0.0 || unshaded) {

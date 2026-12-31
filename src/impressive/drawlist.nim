@@ -25,11 +25,17 @@ type
     deviation*: float32
     color*: Color
 
+  Feather* = object
+    area*: ClipRect
+    radii*: Vec4
+    widths*: Vec4
+
   LayerEffects* = object
     opacity*: float32
     deviation*: float32
     shadow*: LayerShadow
     innerShadow*: LayerShadow
+    feather*: Feather
 
   BackdropMask* = object
     texture*: uint32
@@ -39,7 +45,8 @@ type
     draw, beginLayer, endLayer, backdropBlur
 
   ShaderKind* = enum
-    boxShader, curveShader, shadowShader, gradientShader
+    boxShader, curveShader, shadowShader, gradientShader,
+    featheredBoxShader, featheredShadowShader, featheredGradientShader
 
   CurvePiece* = object
     start*, control*, finish*: Vec2
@@ -53,6 +60,7 @@ type
       texture*: uint32
       shader*: ShaderKind
       clip*: ClipRect
+      feather*: Feather
     of beginLayer, backdropBlur:
       region*: ClipRect
       opacity*: float32
@@ -64,6 +72,7 @@ type
       mask*: BackdropMask
       shadow*: LayerShadow
       innerShadow*: LayerShadow
+      contentFeather*: Feather
     of endLayer:
       discard
 
@@ -103,10 +112,12 @@ type
     textureUpdates*: seq[TextureUpdate]
     pieces*: seq[Vec4]
     clip*: ClipRect
+    feather*: Feather
     layers: seq[OpenLayer]
 
 const
   atlasTexture* = 1'u32
+  featheredShaders* = {featheredBoxShader, featheredShadowShader, featheredGradientShader}
   feather = 1'f32
   edgeTolerance = 0.01'f32
   borderFade = 0.5'f32
@@ -125,6 +136,23 @@ proc isEmpty*(clip: ClipRect): bool =
   clip.size.x <= 0 or clip.size.y <= 0
 
 
+proc fades*(feather: Feather): bool =
+  feather.widths != vec4(0, 0, 0, 0)
+
+
+proc fitted(first, second, length: float32): float32 =
+  if first + second <= length:
+    return 1
+
+  max(length, 0) / (first + second)
+
+
+proc feathered*(area: ClipRect; radii, widths: Vec4): Feather =
+  let vertical = fitted(widths[0], widths[2], area.size.y)
+  let horizontal = fitted(widths[1], widths[3], area.size.x)
+  Feather(area: area, radii: radii, widths: widths * vec4(vertical, horizontal, vertical, horizontal))
+
+
 proc clear*(drawList: DrawList) =
   drawList.vertices.setLen(0)
   drawList.indices.setLen(0)
@@ -132,6 +160,7 @@ proc clear*(drawList: DrawList) =
   drawList.textureUpdates.setLen(0)
   drawList.pieces.setLen(0)
   drawList.layers.setLen(0)
+  drawList.feather = Feather()
 
 
 proc cover(drawList: DrawList; low, high: Vec2) =
@@ -195,7 +224,8 @@ proc openLayer*(drawList: DrawList; effects: LayerEffects; matrix: Mat3; bounds:
     bounds: bounds,
     deviation: effects.deviation,
     shadow: effects.shadow,
-    innerShadow: effects.innerShadow
+    innerShadow: effects.innerShadow,
+    contentFeather: effects.feather
   )
 
 
@@ -226,7 +256,8 @@ proc addBackdropBlur*(
   matrix: Mat3;
   bounds: ClipRect;
   offset = vec2(0, 0);
-  mask = BackdropMask()
+  mask = BackdropMask();
+  feather = Feather()
 ) =
   let unchanged = deviation <= 0 and offset == vec2(0, 0)
 
@@ -242,7 +273,8 @@ proc addBackdropBlur*(
     radii: radii,
     deviation: deviation,
     offset: offset,
-    mask: mask
+    mask: mask,
+    contentFeather: feather
   )
   let covered = command.composited
 
@@ -282,13 +314,26 @@ proc closeLayer*(drawList: DrawList) =
   drawList.cover(covered.position, covered.position + covered.size)
 
 
-proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32; shader = boxShader) =
+proc withFeather(shader: ShaderKind): ShaderKind =
+  case shader
+  of boxShader: featheredBoxShader
+  of shadowShader: featheredShadowShader
+  of gradientShader: featheredGradientShader
+  else: shader
+
+
+proc sharesFeather(drawList: DrawList; command: Command): bool =
+  command.shader notin featheredShaders or command.feather == drawList.feather
+
+
+proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32; plain = boxShader) =
+  let shader = if drawList.feather.fades: plain.withFeather else: plain
   drawList.coverIndices(indexOffset, indexCount)
 
   if drawList.commands.len > 0:
     let last = addr drawList.commands[^1]
     let mergeable = last.kind == CommandKind.draw and last.texture == texture and
-      last.shader == shader and last.clip == drawList.clip
+      last.shader == shader and last.clip == drawList.clip and drawList.sharesFeather(last[])
 
     if mergeable and last.indexOffset + last.indexCount == indexOffset:
       last.indexCount += indexCount
@@ -300,7 +345,8 @@ proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32; sh
     indexCount: indexCount,
     texture: texture,
     shader: shader,
-    clip: drawList.clip
+    clip: drawList.clip,
+    feather: drawList.feather
   )
 
 
