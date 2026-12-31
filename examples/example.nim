@@ -1822,6 +1822,24 @@ proc boxes(ui: var Ui) =
       ui.box("both", [swatch, filled]): discard
 
     ui.box([group], [gap 12]):
+      ui.box("dashed", [swatch, outline], [borderDash(8, 6, 0)]): discard
+      ui.box("dotted", [swatch, outline], [borderDash(0, 6)]): discard
+      ui.box("square", [swatch, outline], [
+        radius 0,
+        borderDash(8, 6, 0)
+      ]): discard
+      ui.box("thick", [swatch, filled], [
+        border 4,
+        borderDash(10, 10, 0.5)
+      ]): discard
+      ui.box("hover me", [swatch, outline], [
+        borderDash(8, 6, 0),
+        hover [
+          borderDash(0, 0)
+        ]
+      ]): discard
+
+    ui.box([group], [gap 12]):
       ui.box("4 colors", [swatch], [gradient(dangerColor, goldColor, accentColor, leafColor)]): discard
       ui.box("opposite", [swatch], [gradient(accentColor, dangerColor, accentColor, dangerColor)]): discard
       ui.box("fade", [swatch], [

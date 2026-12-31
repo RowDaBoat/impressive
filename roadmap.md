@@ -114,9 +114,8 @@
 - [x] Click-through
 - [x] Content shadows: `contentShadow(offset, blur, color)` outwards and `innerContentShadow(offset, blur, color)` inwards, on layers, windows and the base, following the shape of their content
 - [x] Gradients (four corners): `gradient(topLeft, topRight, bottomRight, bottomLeft)` on any box
-- [x] Feathered edges: `feather` on any box fades its own background, border and inner shadow, `contentFeather` on layers, windows and the base fades all their content; both per side
-- [ ] Border style: solid, dashed, dotted
-- [ ] Transitions
+- [x] Feathered edges
+- [x] Border style: solid, dashed, dotted
 - [ ] Text alignment and line height
 - [ ] Percentage sizes
 - [ ] Aspect ratio

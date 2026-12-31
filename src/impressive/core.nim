@@ -1010,7 +1010,10 @@ proc drawBox(ui: var Ui; position, size: Vec2; style: ComputedStyle) =
       style.borderColor,
       radii * ui.scale,
       atlasTexture,
-      style.border * ui.scale
+      style.border * ui.scale,
+      style.borderDash.length * ui.scale,
+      style.borderDash.spacing * ui.scale,
+      style.borderDash.roundness
     )
 
   ui.drawList.feather = Feather()

@@ -63,7 +63,7 @@ type
   PropertyKind* {.pure.} = enum
     background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
     minWidth, maxWidth, minHeight, maxHeight, minSize,
-    padding, margin, border, borderColor, outline, outlineColor, outlineOffset,
+    padding, margin, border, borderColor, borderDash, outline, outlineColor, outlineOffset,
     boxShadow, innerBoxShadow, contentShadow, innerContentShadow, feather, contentFeather,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
     wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity, blur, backdropBlur,
@@ -117,7 +117,7 @@ type
       enabled*: bool
     of PropertyKind.maxLines, PropertyKind.zOrder:
       count*: int
-    of PropertyKind.dash:
+    of PropertyKind.dash, PropertyKind.borderDash:
       dash*: Dash
     of PropertyKind.transform:
       matrix*: Mat3
@@ -145,6 +145,7 @@ type
     padding*, margin*: Sides
     border*: float32
     borderColor*: Color = color(0, 0, 0, 0)
+    borderDash*: Dash
     outline*: float32
     outlineColor*: Color = color(0, 0, 0, 0)
     outlineOffset*: float32
@@ -572,11 +573,16 @@ proc strokeWidth*(width: float32): Property =
   Property(kind: PropertyKind.strokeWidth, length: width)
 
 
+proc dashOf(length, spacing, roundness: float32): Dash =
+  Dash(length: max(length, 0), spacing: spacing, roundness: clamp(roundness, 0, 1))
+
+
 proc dash*(length, spacing: float32; roundness = 1'f32): Property =
-  Property(
-    kind: PropertyKind.dash,
-    dash: Dash(length: max(length, 0), spacing: spacing, roundness: clamp(roundness, 0, 1))
-  )
+  Property(kind: PropertyKind.dash, dash: dashOf(length, spacing, roundness))
+
+
+proc borderDash*(length, spacing: float32; roundness = 1'f32): Property =
+  Property(kind: PropertyKind.borderDash, dash: dashOf(length, spacing, roundness))
 
 
 proc hover*(properties: openArray[Property]): Property =
@@ -759,6 +765,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.tint: computed.tint = property.value
     of PropertyKind.strokeWidth: computed.strokeWidth = property.length
     of PropertyKind.dash: computed.dash = property.dash
+    of PropertyKind.borderDash: computed.borderDash = property.dash
     of PropertyKind.zOrder: computed.zOrder = property.count
     of PropertyKind.opacity: computed.opacity = property.length
     of PropertyKind.blur: computed.blur = property.length

@@ -99,6 +99,9 @@ type
     gradientProgram: GLuint
     gradientViewport: GLint
     gradientOrigin: GLint
+    dashedBorderProgram: GLuint
+    dashedBorderViewport: GLint
+    dashedBorderOrigin: GLint
     layerProgram: GLuint
     layerTexture: GLint
     layerCoverage: GLint
@@ -121,7 +124,7 @@ type
     backdropUniforms: BackdropUniforms
     contentShadowProgram: GLuint
     contentShadowUniforms: ContentShadowUniforms
-    featheredPrograms: array[featheredBoxShader .. featheredGradientShader, FeatheredProgram]
+    featheredPrograms: array[featheredBoxShader .. featheredDashedBorderShader, FeatheredProgram]
     contentFeatherProgram: FeatheredProgram
     backdropFeather: FeatherUniforms
     blurTargets: array[2, Target]
@@ -204,7 +207,8 @@ proc loadFeatheredPrograms(renderer: GlRenderer) =
   renderer.featheredPrograms = [
     featheredProgram(boxVertexGlsl, featheredBoxFragmentGlsl),
     featheredProgram(boxVertexGlsl, featheredShadowFragmentGlsl),
-    featheredProgram(boxVertexGlsl, featheredGradientFragmentGlsl)
+    featheredProgram(boxVertexGlsl, featheredGradientFragmentGlsl),
+    featheredProgram(boxVertexGlsl, featheredDashedBorderFragmentGlsl)
   ]
   renderer.contentFeatherProgram = featheredProgram(layerVertexGlsl, contentFeatherFragmentGlsl)
   renderer.backdropFeather = renderer.backdropProgram.featherUniforms
@@ -273,6 +277,12 @@ proc newGlRenderer*(): GlRenderer =
   )
   result.gradientViewport = glGetUniformLocation(result.gradientProgram, "viewport")
   result.gradientOrigin = glGetUniformLocation(result.gradientProgram, "origin")
+  result.dashedBorderProgram = linkProgram(
+    compileShader(GL_VERTEX_SHADER, boxVertexGlsl),
+    compileShader(GL_FRAGMENT_SHADER, dashedBorderFragmentGlsl)
+  )
+  result.dashedBorderViewport = glGetUniformLocation(result.dashedBorderProgram, "viewport")
+  result.dashedBorderOrigin = glGetUniformLocation(result.dashedBorderProgram, "origin")
   result.layerProgram = linkProgram(
     compileShader(GL_VERTEX_SHADER, layerVertexGlsl),
     compileShader(GL_FRAGMENT_SHADER, layerFragmentGlsl)
@@ -535,7 +545,11 @@ proc useProgram(renderer: GlRenderer; shader: ShaderKind) =
     glUseProgram(renderer.gradientProgram)
     glUniform2f(renderer.gradientViewport, surface.size.x.GLfloat, surface.size.y.GLfloat)
     glUniform2f(renderer.gradientOrigin, surface.origin.x.GLfloat, surface.origin.y.GLfloat)
-  of featheredBoxShader .. featheredGradientShader:
+  of dashedBorderShader:
+    glUseProgram(renderer.dashedBorderProgram)
+    glUniform2f(renderer.dashedBorderViewport, surface.size.x.GLfloat, surface.size.y.GLfloat)
+    glUniform2f(renderer.dashedBorderOrigin, surface.origin.x.GLfloat, surface.origin.y.GLfloat)
+  of featheredBoxShader .. featheredDashedBorderShader:
     glUseProgram(renderer.featheredPrograms[shader].program)
     renderer.featheredPrograms[shader].uniforms.useSurface(surface)
 

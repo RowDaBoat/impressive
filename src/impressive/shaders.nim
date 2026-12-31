@@ -24,6 +24,8 @@ const
   contentFeatherFragmentGlsl* = staticRead("shaders/glsl/contentfeather.frag").withFeather
   contentShadowFragmentGlsl* = staticRead("shaders/glsl/contentshadow.frag")
   gradientFragmentGlsl* = staticRead("shaders/glsl/gradient.frag")
+  dashedBorderFragmentGlsl* = staticRead("shaders/glsl/dashedborder.frag")
   featheredBoxFragmentGlsl* = boxFragmentGlsl.withFeather
   featheredShadowFragmentGlsl* = shadowFragmentGlsl.withFeather
   featheredGradientFragmentGlsl* = gradientFragmentGlsl.withFeather
+  featheredDashedBorderFragmentGlsl* = dashedBorderFragmentGlsl.withFeather

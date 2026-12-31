@@ -45,8 +45,8 @@ type
     draw, beginLayer, endLayer, backdropBlur
 
   ShaderKind* = enum
-    boxShader, curveShader, shadowShader, gradientShader,
-    featheredBoxShader, featheredShadowShader, featheredGradientShader
+    boxShader, curveShader, shadowShader, gradientShader, dashedBorderShader,
+    featheredBoxShader, featheredShadowShader, featheredGradientShader, featheredDashedBorderShader
 
   CurvePiece* = object
     start*, control*, finish*: Vec2
@@ -117,7 +117,7 @@ type
 
 const
   atlasTexture* = 1'u32
-  featheredShaders* = {featheredBoxShader, featheredShadowShader, featheredGradientShader}
+  featheredShaders* = {featheredBoxShader .. featheredDashedBorderShader}
   feather = 1'f32
   edgeTolerance = 0.01'f32
   borderFade = 0.5'f32
@@ -319,6 +319,7 @@ proc withFeather(shader: ShaderKind): ShaderKind =
   of boxShader: featheredBoxShader
   of shadowShader: featheredShadowShader
   of gradientShader: featheredGradientShader
+  of dashedBorderShader: featheredDashedBorderShader
   else: shader
 
 
@@ -379,7 +380,8 @@ proc addShaded*(
   texture: uint32;
   local, frame: Vec2;
   tile = vec4(0, 0, 0, 0);
-  border = 0'f32
+  border = 0'f32;
+  shader = boxShader
 ) =
   let base = drawList.vertices.len.uint32
   let indexOffset = drawList.indices.len.uint32
@@ -405,7 +407,7 @@ proc addShaded*(
     )
 
   drawList.indices.add [base, base + 1, base + 2, base, base + 2, base + 3]
-  drawList.addCommand(indexOffset, 6, texture)
+  drawList.addCommand(indexOffset, 6, texture, shader)
 
 
 proc addPiece*(
@@ -416,9 +418,11 @@ proc addPiece*(
   texture: uint32;
   local, frame: Vec2;
   tile = vec4(0, 0, 0, 0);
-  border = 0'f32
+  border = 0'f32;
+  shader = boxShader
 ) =
-  drawList.addShaded(position, size, uv0, uv1, [color, color, color, color], radii, texture, local, frame, tile, border)
+  let colors = [color, color, color, color]
+  drawList.addShaded(position, size, uv0, uv1, colors, radii, texture, local, frame, tile, border, shader)
 
 
 proc addQuad*(
@@ -482,13 +486,17 @@ proc addBorder*(
   color: Color;
   radii: Vec4;
   texture: uint32;
-  border: float32
+  border: float32;
+  dashLength, dashSpacing, dashRoundness = 0'f32
 ) =
+  let dash = vec4(dashLength, dashSpacing, dashRoundness, 0)
+  let shader = if dashSpacing > 0: dashedBorderShader else: boxShader
+  let tile = if dashSpacing > 0: dash else: vec4(0, 0, 0, 0)
   let hole = borderHole(position, size, radii, border)
   let gap = hole.high - hole.low
 
   if gap.x < smallestHole or gap.y < smallestHole:
-    drawList.addQuad(position, size, uv, uv, color, radii, texture, border)
+    drawList.addPiece(position, size, uv, uv, color, radii, texture, vec2(0, 0), size, tile, border, shader)
     return
 
   let far = position + size
@@ -501,7 +509,7 @@ proc addBorder*(
 
   for strip in strips:
     let local = strip.corner - position
-    drawList.addPiece(strip.corner, strip.size, uv, uv, color, radii, texture, local, size, border = border)
+    drawList.addPiece(strip.corner, strip.size, uv, uv, color, radii, texture, local, size, tile, border, shader)
 
 
 proc addShadowQuad(
