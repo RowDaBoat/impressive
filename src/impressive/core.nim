@@ -247,8 +247,14 @@ type
     gap*: bool
     vacant: bool
 
+  DockFloat* = object
+    root*: DockNode
+    window*: WindowState
+    key: int
+
   DockLayout* = object
     root*: DockNode
+    floats*: seq[DockFloat]
 
   DockEdge = enum
     centerDrop, leftDrop, topDrop, rightDrop, bottomDrop
@@ -266,6 +272,7 @@ type
     scrollBody: ScrollFrame
     plainBody: Handle
     docked: bool
+    dockWindow: int
     modal: bool
 
   TabsFrame = object
@@ -321,13 +328,23 @@ type
     keys: seq[string]
     ids: seq[Id]
     tabs: TabsFrame
+    strip: Handle
+
+  DockDrag = object
+    active: bool
+    released: bool
+    key: string
+    frame: int
+    leaf: int
+    group: bool
+    window: Id
 
   DockDrop = object
     found: bool
-    moving: bool
     insertion: bool
     root: bool
-    key: string
+    frame: int
+    window: int
     path: seq[int]
     edge: DockEdge
     index: int
@@ -394,17 +411,29 @@ type
   DockFrame = object
     id: Id
     root: Handle
+    window: int
     leaves: seq[DockLeaf]
-    target: DockDrop
-    dropped: DockDrop
     undocked: seq[string]
     gapChanges: seq[DockGapChange]
     pulled: bool
     joins: seq[DockJoin]
     grips: seq[DockGrip]
-    ghost: string
     boxes: Table[seq[int], int]
     splitters: Table[seq[int], int]
+
+  DockWindow = object
+    id: Id
+    node: int
+    frame: int
+    title: string
+    state: WindowState
+
+  DockSpaceFrame = object
+    id: Id
+    frames: seq[DockFrame]
+    windows: seq[DockWindow]
+    drag: DockDrag
+    ghost: string
 
   Clipboard* = object
     read*: proc (): string
@@ -523,7 +552,8 @@ type
     topOrder: int
     currentTopOrder: int
     tabFrames: seq[TabsFrame]
-    dockFrames: seq[DockFrame]
+    dockSpaces: seq[DockSpaceFrame]
+    dockReleased: Table[string, WindowState]
     dockPresent: Table[Id, HashSet[string]]
     dockPressed: DockGapChange
     dockGrab: DockGrab

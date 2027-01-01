@@ -1223,6 +1223,12 @@ let theme = newTheme([
     grow 1,
     minHeight 300
   ]),
+  rule(dockFloatClass, [
+    padding 4
+  ]),
+  rule(dockFloatClass > dockSpaceClass, [
+    minHeight 0
+  ]),
   rule(dockLeafClass > tabPanelClass, [
     padding 0,
     radius(0, 8, 8, 8)
@@ -4363,7 +4369,7 @@ proc numbersWindow(ui: var Ui; state: var State) =
 
 
 proc resetLayout(state: var State) =
-  state.docking.layout.root = initialDocking().layout.root
+  state.docking.layout = initialDocking().layout
   state.layout.window = initialLayoutExample().window
   state.widgetsExample.window = initialWidgetsExample().window
   state.textExample.window = initialTextExample().window

@@ -4,6 +4,7 @@
 import std/algorithm
 import std/json
 import std/os
+import std/sequtils
 import std/tables
 import std/importutils
 import vmath
@@ -98,6 +99,17 @@ proc toWindowState(node: JsonNode): WindowState =
   )
 
 
+proc toJson(float: DockFloat): JsonNode =
+  %*{
+    "window": float.window.toJson,
+    "dock": float.root.toJson
+  }
+
+
+proc toDockFloat(node: JsonNode): DockFloat =
+  DockFloat(root: node{"dock"}.toDockNode, window: node{"window"}.toWindowState)
+
+
 proc byOrder(first, second: SavedWindow): int =
   cmp(first.state.order, second.state.order)
 
@@ -114,20 +126,43 @@ proc savedWindows(ui: Ui): seq[SavedWindow] =
   result.sort(byOrder)
 
 
-proc windowsJson(ui: Ui): JsonNode =
+proc orders(ui: Ui; layout: DockLayout): seq[int] =
+  for saved in ui.savedWindows:
+    result.add saved.state.order
+
+  for float in layout.floats:
+    result.add float.window.order
+
+  result.sort()
+  result = result.deduplicate(isSorted = true)
+
+
+proc ranked(state: WindowState; orders: seq[int]): WindowState =
+  result = state
+  result.order = orders.find(state.order) + 1
+
+
+proc windowsJson(ui: Ui; orders: seq[int]): JsonNode =
   result = newJObject()
 
-  for index, saved in ui.savedWindows:
-    var state = saved.state
-    state.order = index + 1
-    result[saved.title] = state.toJson
+  for saved in ui.savedWindows:
+    result[saved.title] = saved.state.ranked(orders).toJson
+
+
+proc floatsJson(layout: DockLayout; orders: seq[int]): JsonNode =
+  result = newJArray()
+
+  for float in layout.floats:
+    result.add DockFloat(root: float.root, window: float.window.ranked(orders)).toJson
 
 
 proc saveLayout*(ui: Ui; layout: DockLayout): string =
+  let orders = ui.orders(layout)
   let document = %*{
     "version": layoutVersion,
     "dock": layout.root.toJson,
-    "windows": ui.windowsJson
+    "floats": layout.floatsJson(orders),
+    "windows": ui.windowsJson(orders)
   }
 
   document.pretty
@@ -147,6 +182,12 @@ proc loadLayout*(ui: var Ui; text: string; layout: var DockLayout): bool =
     return false
 
   layout.root = document{"dock"}.toDockNode
+  layout.floats.setLen(0)
+
+  for node in document{"floats"}.getElems:
+    layout.floats.add node.toDockFloat
+
+  ui.dockReleased.clear()
   ui.pendingWindows.clear()
 
   for title, node in document{"windows"}.getFields:
@@ -187,8 +228,20 @@ proc sameNode(first, second: DockNode): bool =
     first.children[1].sameNode(second.children[1])
 
 
+proc sameFloats(first, second: seq[DockFloat]): bool =
+  if first.len != second.len:
+    return false
+
+  for index in 0 .. first.high:
+    if first[index].window != second[index].window or not first[index].root.sameNode(second[index].root):
+      return false
+
+  true
+
+
 proc layoutChanged(ui: Ui; layout: DockLayout): bool =
   not ui.persistedLayout.root.sameNode(layout.root) or
+    not ui.persistedLayout.floats.sameFloats(layout.floats) or
     ui.persistedWindows != ui.windowRecords
 
 

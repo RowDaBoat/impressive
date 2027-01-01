@@ -123,10 +123,10 @@
 - [x] Absolute positioning with anchors: `anchored(vec2(1, 0), pivot, offset)` places a box on a point of its parent, out of the flow, `anchored auto` to unset
 - [x] Cursor: `cursor pointerCursor` on any box, its children follow it, and widgets' own cursors can be overridden
 - [ ] Clipping (stencil), [IIP-17](issues/IIP-17%20-%20Clipping%20masks.md)
-- [ ] Docking
+- [x] Docking
   - [x] Remove the special "central area" case
   - [x] Double click on separators, or on the edges of the layout, creates a space between them, for the full line on the outer side, or for one panel on the inner side
-  - [ ] Make sure multiple windows can pass panels to each other
+  - [x] Make sure multiple windows can pass panels to each other: panels dropped on a floating window share it, as tabs or splits
 - [ ] Unify fill bars with progress bars.
 - [ ] Some vector and matrix fields are not draggable, is that optional?
 - [ ] Steppers should have `-` and `+` buttons next to each other.

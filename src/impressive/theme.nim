@@ -433,6 +433,10 @@ let builtinRules = @[
     align Align.stretch,
     overflow fit
   ]),
+  rule(dockFloatClass, [
+    direction Direction.column,
+    align Align.stretch
+  ]),
   rule(dockSplitClass, [
     direction Direction.row,
     align Align.stretch,

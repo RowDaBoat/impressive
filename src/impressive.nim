@@ -11,6 +11,7 @@ import impressive/widgets/scrollboxes
 import impressive/widgets/windows
 import impressive/widgets/tabbars
 import impressive/widgets/dock
+import impressive/widgets/dockspaces
 import impressive/widgets/persistence
 import impressive/widgets/textinputs
 import impressive/widgets/textareas
@@ -42,6 +43,7 @@ export scrollboxes
 export windows
 export tabbars
 export dock
+export dockspaces
 export persistence
 export textinputs
 export textareas

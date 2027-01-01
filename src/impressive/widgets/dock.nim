@@ -4,6 +4,7 @@
 import std/algorithm
 import std/hashes
 import std/options
+import std/sequtils
 import std/sets
 import std/tables
 import std/importutils
@@ -20,6 +21,7 @@ privateAccess(Mouse)
 privateAccess(ButtonState)
 privateAccess(TabsFrame)
 privateAccess(DockLeaf)
+privateAccess(DockDrag)
 privateAccess(DockDrop)
 privateAccess(DockBorder)
 privateAccess(DockPoint)
@@ -30,6 +32,8 @@ privateAccess(DockGrab)
 privateAccess(DockPull)
 privateAccess(DockGrip)
 privateAccess(DockFrame)
+privateAccess(DockWindow)
+privateAccess(DockSpaceFrame)
 privateAccess(Bounds)
 privateAccess(DockNode)
 
@@ -55,6 +59,8 @@ type
     thickness: Vec2
 
   DockStretch = tuple[first, last: float32]
+
+  DockPlace = tuple[frame, leaf: int]
 
   DockColumn = object
     node: DockNode
@@ -96,10 +102,6 @@ proc dockGap*(): DockNode =
 
 proc dockSplit*(orientation: Orientation; ratio: float32; first, second: DockNode): DockNode =
   DockNode(kind: dockSplitKind, orientation: orientation, ratio: ratio, children: @[first, second])
-
-
-proc dockLayout*(root: DockNode): DockLayout =
-  DockLayout(root: root)
 
 
 proc tabId(frame: Id; key: string): Id =
@@ -333,6 +335,22 @@ proc nearMinimum(node: DockNode; near: int; orientation: Orientation; length: fl
   kept + metrics.thickness.along(orientation) + node.children[near].nearMinimum(near, orientation, nearLength, metrics)
 
 
+proc smallest(node: DockNode; orientation: Orientation; metrics: DockMetrics): float32 =
+  if node.vacant:
+    return 0
+
+  if node.kind == dockTabsKind:
+    return if node.gap: metrics.gap.along(orientation) else: metrics.leaf.along(orientation)
+
+  let first = node.children[0].smallest(orientation, metrics)
+  let second = node.children[1].smallest(orientation, metrics)
+
+  if node.orientation != orientation:
+    return max(first, second)
+
+  first + second + (if node.onlyShown < 0: metrics.thickness.along(orientation) else: 0)
+
+
 proc resizeRatio(node: var DockNode; first, free: float32; minimums: array[2, float32]) =
   let low = clamp((minimums[0] - dockBasis) / free, 0, 1)
   let high = clamp(1 - (minimums[1] - dockBasis) / free, low, 1)
@@ -485,6 +503,7 @@ proc openLeaf(ui: var Ui; frame: var DockFrame; node: DockNode; path: seq[int]; 
 
   let strip = ui.boxAt(hash("strip"), "", [tabStripClass], [])
   leaf.tabs.strip = strip.node
+  leaf.strip = strip
   ui.closeBox(strip)
   leaf.tabs.plainBody = ui.boxAt(hash("panel"), "", [tabPanelClass], [])
   ui.closeBox(leaf.tabs.plainBody)
@@ -1322,32 +1341,11 @@ proc openGrips(ui: var Ui; frame: var DockFrame; root: var DockNode; metrics: Do
       ui.engageGrip(frame, root, grip, controls, metrics)
 
 
-proc openDockSpace*(ui: var Ui; site: Id; layout: var DockLayout; class: openArray[Class]; style: openArray[Property]) =
-  let left = ui.mouse.buttons[MouseButton.left]
-
-  if not ui.mouse.shift or not (left.down or left.released):
-    ui.floatLatch = false
-
-  var frame = DockFrame()
-  frame.root = ui.boxAt(site, "", withClass(dockSpaceClass, class), style)
-  frame.id = frame.root.id
-  ui.dockPresent[frame.id] = initHashSet[string]()
-  layout.root.sanitize()
-  layout.root.prune()
-
-  let area = ui.previousBounds.getOrDefault(frame.id).size
-  let metrics = ui.dockMetrics
-  ui.openNode(frame, layout.root, @[], sizing(@[], 1, horizontal), metrics)
-  ui.openEdges(frame, layout.root, area, metrics)
-  ui.openGrips(frame, layout.root, metrics)
-  ui.dockFrames.add frame
-
-
 proc presentInDock(ui: var Ui; key: string) =
-  if ui.dockFrames.len == 0:
+  if ui.dockSpaces.len == 0:
     return
 
-  ui.dockPresent.mgetOrPut(ui.dockFrames[^1].id, initHashSet[string]()).incl key
+  ui.dockPresent.mgetOrPut(ui.dockSpaces[^1].id, initHashSet[string]()).incl key
 
 
 proc dockedKeys(node: DockNode; keys: var seq[string]) =
@@ -1359,15 +1357,36 @@ proc dockedKeys(node: DockNode; keys: var seq[string]) =
     child.dockedKeys(keys)
 
 
-proc dockedLeaf(ui: Ui; key: string): int =
-  if ui.dockFrames.len == 0:
-    return -1
-
-  for index, leaf in ui.dockFrames[^1].leaves:
-    if key in leaf.keys:
+proc leafOf(frame: DockFrame; key: string): int =
+  for index in 0 .. frame.leaves.high:
+    if key in frame.leaves[index].keys:
       return index
 
   -1
+
+
+proc dockedPlace(ui: Ui; key: string): DockPlace =
+  result = (-1, -1)
+  let top = ui.dockSpaces.high
+
+  if top < 0:
+    return
+
+  for index in 0 .. ui.dockSpaces[top].frames.high:
+    let leaf = ui.dockSpaces[top].frames[index].leafOf(key)
+
+    if leaf >= 0:
+      return (index, leaf)
+
+
+proc enterFrame(ui: var Ui; window: int) =
+  if window > 0:
+    ui.enterSpace(window)
+
+
+proc leaveFrame(ui: var Ui; window: int) =
+  if window > 0:
+    ui.leaveSpace(window)
 
 
 proc leftStrip(ui: Ui; leaf: DockLeaf): bool =
@@ -1380,12 +1399,16 @@ proc leftStrip(ui: Ui; leaf: DockLeaf): bool =
   point.x < low.x or point.y < low.y or point.x > high.x or point.y > high.y
 
 
-proc openDockPanel(ui: var Ui; index: int; scope: Id) =
-  ui.stack.add ui.dockFrames[^1].leaves[index].tabs.plainBody.node
+proc openDockPanel(ui: var Ui; place: DockPlace; scope: Id): int =
+  let frame {.cursor.} = ui.dockSpaces[^1].frames[place.frame]
+  result = frame.window
+  ui.stack.add frame.leaves[place.leaf].tabs.plainBody.node
   ui.scopes.add scope
+  ui.enterFrame(result)
 
 
-proc closeDockPanel(ui: var Ui) =
+proc closeDockPanel(ui: var Ui; window: int) =
+  ui.leaveFrame(window)
   ui.stack.setLen(ui.stack.len - 1)
   ui.scopes.setLen(ui.scopes.len - 1)
 
@@ -1534,8 +1557,7 @@ proc tabStripDrop(
   true
 
 
-proc dropAt(ui: Ui; frame: DockFrame; key: string; source: int): DockDrop =
-  result = DockDrop(key: key, moving: source >= 0)
+proc dropAt(ui: Ui; frame: DockFrame; source: int): DockDrop =
   let index = ui.leafUnder(frame)
   var tabs: seq[tuple[index: int; bounds: Bounds]]
 
@@ -1562,8 +1584,8 @@ proc shifted(ui: Ui): bool =
   ui.mouse.shift and not ui.floatLatch
 
 
-proc dragOverDock(ui: var Ui; key: string; title: Handle) =
-  if ui.dockFrames.len == 0 or not ui.shifted or not ui.moved:
+proc dragOverDock(ui: var Ui; drag: DockDrag; title: Handle) =
+  if ui.dockSpaces.len == 0 or not ui.shifted or not ui.moved:
     return
 
   let released = ui.released(title.id)
@@ -1571,19 +1593,20 @@ proc dragOverDock(ui: var Ui; key: string; title: Handle) =
   if not title.held and not released:
     return
 
-  let drop = ui.dropAt(ui.dockFrames[^1], key, -1)
-
-  if title.held:
-    ui.dockFrames[^1].target = drop
-
-  if released and drop.found:
-    ui.dockFrames[^1].dropped = drop
+  ui.dockSpaces[^1].drag = drag
+  ui.dockSpaces[^1].drag.active = true
+  ui.dockSpaces[^1].drag.released = released
 
 
-proc dockTab(ui: var Ui; index: int; key, title: string): DockedTab =
-  var frame = ui.dockFrames.pop()
-  var leaf = frame.leaves[index]
-  let id = tabId(frame.id, key)
+proc frameOf(ui: var Ui; place: DockPlace): var DockFrame =
+  ui.dockSpaces[^1].frames[place.frame]
+
+
+proc dockTab(ui: var Ui; place: DockPlace; key, title: string): DockedTab =
+  let window = ui.frameOf(place).window
+  let id = tabId(ui.frameOf(place).id, key)
+  var leaf = move ui.frameOf(place).leaves[place.leaf]
+  ui.enterFrame(window)
   ui.stack.add leaf.tabs.strip
   var handle = ui.tabButton(leaf.tabs, id, title, false, true, [dockTabClass])
   ui.stack.setLen(ui.stack.len - 1)
@@ -1602,72 +1625,35 @@ proc dockTab(ui: var Ui; index: int; key, title: string): DockedTab =
     result.grab = vec2(clamp(offset.x, 0, tab.size.x), clamp(offset.y, 0, tab.size.y))
     result.size = ui.previousBounds.getOrDefault(leaf.box).size
     leaf.tabs.dragged = 0
-    frame.undocked.add key
+    ui.frameOf(place).undocked.add key
     ui.floatLatch = true
   elif outside and (handle.held or ui.released(id)):
     leaf.tabs.dragged = 0
-    let drop = ui.dropAt(frame, key, index)
-
-    if handle.held:
-      frame.target = drop
-    elif drop.found:
-      frame.dropped = drop
+    ui.dockSpaces[^1].drag = DockDrag(
+      active: true,
+      released: not handle.held,
+      key: key,
+      frame: place.frame,
+      leaf: place.leaf
+    )
 
   if handle.held and ui.moved and not result.undocked:
-    frame.ghost = title
+    ui.dockSpaces[^1].ghost = title
 
   leaf.tabs.showTab(handle)
   result.shown = handle.checked and not result.closed and not result.undocked
-  frame.leaves[index] = leaf
-  ui.dockFrames.add frame
+  ui.leaveFrame(window)
+  ui.frameOf(place).leaves[place.leaf] = move leaf
 
 
-proc dockOverlay(ui: var Ui; frame: DockFrame; class: Class; position, size: Vec2) =
-  let root = ui.previousBounds.getOrDefault(frame.root.id).position
-  var handle = Handle(id: hash((frame.id, hash("preview"))))
-  let computed = ui.computeStyle(handle, [class], [], [width(size.x), height(size.y)], {})
-  handle.node = ui.openFloating(handle, [class], computed)
-  ui.nodes[handle.node].placement = placement(frame.root.anchor(vec2(0, 0), position - root), vec2(0, 0), pinned = true)
-  ui.closeBox(handle)
-
-
-proc showGhost(ui: var Ui; frame: DockFrame) =
-  if frame.ghost.len == 0:
-    return
-
-  let root = ui.previousBounds.getOrDefault(frame.root.id).position
-  let class = [tabClass, dockTabClass, dockGhostClass]
-  var handle = Handle(id: hash((frame.id, hash("ghost"))), checked: true)
-  let computed = ui.computeStyle(handle, class, [], [], {})
-  handle.node = ui.openFloating(handle, class, computed)
-  ui.nodes[handle.node].placement = placement(
-    frame.root.anchor(vec2(0, 0), ui.mouse.position + dockGhostOffset - root),
-    vec2(0, 0),
-    pinned = true
-  )
-  ui.tabLabel(frame.ghost, true)
-  ui.closeBox(handle)
-
-
-proc showTargets(ui: var Ui; frame: DockFrame) =
-  ui.showGhost(frame)
-  let drop = frame.target
-
-  if not drop.found:
-    return
-
-  let class = if drop.insertion: dockMarkerClass else: dockTargetClass
-  ui.dockOverlay(frame, class, drop.position, drop.size)
-
-
-proc settle(ui: var Ui; leaf: var DockLeaf; layout: var DockLayout) =
+proc settle(ui: var Ui; leaf: var DockLeaf; root: var DockNode) =
   if leaf.tabs.seen.len == 0:
     return
 
   var order = leaf.tabs.mergedOrder
   ui.dragTab(order, leaf.tabs)
   ui.relink(leaf.tabs, order)
-  var node = addr layout.root.nodeAt(leaf.path)
+  var node = addr root.nodeAt(leaf.path)
   var next = 0
 
   for index, id in leaf.ids:
@@ -1681,16 +1667,26 @@ proc settle(ui: var Ui; leaf: var DockLeaf; layout: var DockLayout) =
     node.active = leaf.keys[leaf.ids.find(active)]
 
 
-proc insert(node: var DockNode; key: string; edge: DockEdge; index: int; share: float32) =
-  let fresh = DockNode(kind: dockTabsKind, tabs: @[key], active: key)
+proc frontKey(node: DockNode): string =
+  if node.kind == dockTabsKind:
+    return if node.active in node.tabs: node.active elif node.tabs.len > 0: node.tabs[0] else: ""
 
+  result = node.children[0].frontKey
+
+  if result.len == 0:
+    result = node.children[1].frontKey
+
+
+proc insert(node: var DockNode; fresh: DockNode; edge: DockEdge; index: int; share: float32) =
   if node.kind == dockTabsKind and node.tabs.len == 0:
     node = fresh
     return
 
   if edge == centerDrop and node.kind == dockTabsKind:
-    node.tabs.insert(key, clamp(index, 0, node.tabs.len))
-    node.active = key
+    var keys: seq[string]
+    fresh.dockedKeys(keys)
+    node.tabs.insert(keys, clamp(index, 0, node.tabs.len))
+    node.active = fresh.frontKey
     return
 
   let old = node
@@ -1700,14 +1696,6 @@ proc insert(node: var DockNode; key: string; edge: DockEdge; index: int; share: 
     node = dockSplit(orientation, share, fresh, old)
   else:
     node = dockSplit(orientation, 1 - share, old, fresh)
-
-
-proc dock(layout: var DockLayout; drop: DockDrop) =
-  if drop.root:
-    layout.root.insert(drop.key, drop.edge, 0, dockRootShare)
-    return
-
-  layout.root.nodeAt(drop.path).insert(drop.key, drop.edge, drop.index, 0.5)
 
 
 proc remove(node: var DockNode; key: string) =
@@ -1749,14 +1737,13 @@ proc prune(node: var DockNode) =
     node = kept
 
 
-proc dropAbsent(ui: Ui; frame: DockFrame; layout: var DockLayout) =
-  let present = ui.dockPresent.getOrDefault(frame.id)
+proc dropAbsent(root: var DockNode; present: HashSet[string]) =
   var keys: seq[string]
-  layout.root.dockedKeys(keys)
+  root.dockedKeys(keys)
 
   for key in keys:
     if key notin present:
-      layout.root.remove(key)
+      root.remove(key)
 
 
 proc showsTab(frame: DockFrame; path: seq[int]): bool =
@@ -1862,10 +1849,10 @@ proc areaAt(node: DockNode; path: seq[int]; area: Vec2; metrics: DockMetrics): V
   node.children[index].areaAt(path[1 .. ^1], inner, metrics)
 
 
-proc removeGap(layout: var DockLayout; path: seq[int]; area: Vec2; metrics: DockMetrics) =
+proc removeGap(root: var DockNode; path: seq[int]; area: Vec2; metrics: DockMetrics) =
   let index = path[^1]
-  let parent = addr layout.root.nodeAt(path[0 .. ^2])
-  let length = layout.root.areaAt(path[0 .. ^2], area, metrics).along(parent.orientation)
+  let parent = addr root.nodeAt(path[0 .. ^2])
+  let length = root.areaAt(path[0 .. ^2], area, metrics).along(parent.orientation)
   let before = parent[].childLength(1 - index, length, metrics)
   var kept = parent.children[1 - index]
   kept.resizeNear(index, parent.orientation, before, length, metrics)
@@ -2130,12 +2117,12 @@ proc mergeColumns(
   result.node.setFirst(columns[0].length, total, metrics)
 
 
-proc applyJoin(ui: var Ui; layout: var DockLayout; frame: DockFrame; join: DockJoin) =
+proc applyJoin(ui: var Ui; root: var DockNode; frame: DockFrame; join: DockJoin) =
   let metrics = ui.dockMetrics
-  let top = addr layout.root.nodeAt(join.top)
+  let top = addr root.nodeAt(join.top)
   let across = top.orientation
   let total = ui.boxLength(frame, join.top, across)
-  var joined = ui.joinedColumn(frame, layout.root, join, metrics)
+  var joined = ui.joinedColumn(frame, root, join, metrics)
 
   if not joined.kept:
     return
@@ -2153,12 +2140,12 @@ proc barBounds(ui: Ui; frame: DockFrame; path: seq[int]): Bounds =
   ui.previousBounds.getOrDefault(ui.nodes[frame.splitters[path]].id)
 
 
-proc separateGap(ui: var Ui; layout: var DockLayout; frame: DockFrame; change: DockGapChange) =
+proc separateGap(ui: var Ui; root: var DockNode; frame: DockFrame; change: DockGapChange) =
   let metrics = ui.dockMetrics
-  let path = ui.separateSection(frame, layout.root, change, metrics)
+  let path = ui.separateSection(frame, root, change, metrics)
 
   if change.removes:
-    layout.removeGap(path & (1 - change.side), ui.boxBounds(frame, @[]).size, metrics)
+    root.removeGap(path & (1 - change.side), ui.boxBounds(frame, @[]).size, metrics)
     return
 
   ui.cursorId = ui.activeIds[MouseButton.left]
@@ -2168,30 +2155,30 @@ proc separateGap(ui: var Ui; layout: var DockLayout; frame: DockFrame; change: D
   ui.dockGrab = DockGrab(space: frame.id, path: path)
 
 
-proc changeGap(ui: var Ui; layout: var DockLayout; frame: DockFrame; change: DockGapChange) =
+proc changeGap(ui: var Ui; root: var DockNode; frame: DockFrame; change: DockGapChange) =
   if change.separates:
-    ui.separateGap(layout, frame, change)
+    ui.separateGap(root, frame, change)
     return
 
   let metrics = ui.dockMetrics
 
   if change.removes:
-    layout.removeGap(change.path, ui.boxBounds(frame, @[]).size, metrics)
+    root.removeGap(change.path, ui.boxBounds(frame, @[]).size, metrics)
     return
 
   let length = ui.boxLength(frame, change.path, change.orientation)
-  layout.root.nodeAt(change.path).insertGap(change.orientation, change.side, length, dockGapExtent, metrics)
+  root.nodeAt(change.path).insertGap(change.orientation, change.side, length, dockGapExtent, metrics)
 
 
-proc detachPanel(ui: var Ui; layout: var DockLayout; frame: DockFrame) =
+proc detachPanel(ui: var Ui; root: var DockNode; frame: DockFrame) =
   let change = ui.dockPull.change
   let metrics = ui.dockMetrics
-  let length = layout.root.areaAt(change.section, ui.boxBounds(frame, @[]).size, metrics).along(change.orientation)
+  let length = root.areaAt(change.section, ui.boxBounds(frame, @[]).size, metrics).along(change.orientation)
   let wanted = ui.pullReach - metrics.thickness.along(change.orientation)
-  layout.root.nodeAt(change.section).insertGap(change.orientation, change.side, length, wanted, metrics)
+  root.nodeAt(change.section).insertGap(change.orientation, change.side, length, wanted, metrics)
   ui.dockPull.detached = true
 
-  if not layout.root.isDetachable(ui.dockPull):
+  if not root.isDetachable(ui.dockPull):
     ui.dockPull.detached = false
     return
 
@@ -2201,85 +2188,25 @@ proc detachPanel(ui: var Ui; layout: var DockLayout; frame: DockFrame) =
   ui.dockGrab = DockGrab(space: frame.id, path: change.section)
 
 
-proc attachPanel(ui: var Ui; layout: var DockLayout; frame: DockFrame) =
+proc attachPanel(ui: var Ui; root: var DockNode; frame: DockFrame) =
   let change = ui.dockPull.change
-  layout.removeGap(change.section & change.side, ui.boxBounds(frame, @[]).size, ui.dockMetrics)
+  root.removeGap(change.section & change.side, ui.boxBounds(frame, @[]).size, ui.dockMetrics)
   ui.dockPull.detached = false
   ui.dockPressed = change
   ui.dockSnaps.setLen(0)
   ui.activeIds[MouseButton.left] = ui.dockPull.grip
 
 
-proc movePulled(ui: var Ui; layout: var DockLayout; frame: DockFrame) =
-  if not layout.root.isDetachable(ui.dockPull):
+proc movePulled(ui: var Ui; root: var DockNode; frame: DockFrame) =
+  if not root.isDetachable(ui.dockPull):
     return
 
   ui.cursorId = ui.activeIds[MouseButton.left]
 
   if ui.dockPull.detached:
-    ui.attachPanel(layout, frame)
+    ui.attachPanel(root, frame)
   else:
-    ui.detachPanel(layout, frame)
-
-
-proc closeDockSpace*(ui: var Ui; layout: var DockLayout): Handle {.discardable.} =
-  var frame = ui.dockFrames.pop()
-  frame.markVacant(layout.root, @[])
-  ui.collapse(frame, layout.root, @[])
-  ui.unpaintEmpty(frame)
-
-  for leaf in frame.leaves.mitems:
-    ui.settle(leaf, layout)
-
-  ui.showTargets(frame)
-
-  for change in frame.gapChanges:
-    ui.changeGap(layout, frame, change)
-
-  if frame.pulled:
-    ui.movePulled(layout, frame)
-
-  for join in frame.joins:
-    ui.applyJoin(layout, frame, join)
-
-  if frame.dropped.found:
-    if frame.dropped.moving:
-      layout.root.remove(frame.dropped.key)
-
-    layout.dock(frame.dropped)
-
-  for key in frame.undocked:
-    layout.root.remove(key)
-
-  ui.dropAbsent(frame, layout)
-  layout.root.prune()
-  ui.closeBox(frame.root)
-
-
-template dockSpace*(
-  ui: var Ui;
-  layout: var DockLayout;
-  class: openArray[Class];
-  style: openArray[Property];
-  body: untyped
-): Handle =
-  const site = instantiationInfo(-1, true)
-  const id = hash((callSite(ui), callSiteId(site.filename, site.line, site.column)))
-  ui.openDockSpace(id, layout, class, style)
-  body
-  ui.closeDockSpace(layout)
-
-
-template dockSpace*(ui: var Ui; layout: var DockLayout; body: untyped): Handle =
-  ui.dockSpace(layout, [], [], body)
-
-
-template dockSpace*(ui: var Ui; layout: var DockLayout; class: openArray[Class]; body: untyped): Handle =
-  ui.dockSpace(layout, class, [], body)
-
-
-template dockSpace*(ui: var Ui; layout: var DockLayout; style: openArray[Property]; body: untyped): Handle =
-  ui.dockSpace(layout, [], style, body)
+    ui.detachPanel(root, frame)
 
 
 {.pop.}

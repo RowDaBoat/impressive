@@ -24,7 +24,9 @@ privateAccess(Handle)
 privateAccess(ButtonState)
 privateAccess(Mouse)
 privateAccess(Pointer)
-privateAccess(OuterPointer)
+privateAccess(DockDrag)
+privateAccess(DockWindow)
+privateAccess(DockSpaceFrame)
 privateAccess(WindowFrame)
 privateAccess(Bounds)
 privateAccess(DockedTab)
@@ -294,16 +296,6 @@ proc drag(ui: var Ui; state: var WindowState; title: Handle) =
     state.position = ui.screenPointer.position - ui.windowGrab
 
 
-proc dragWindowOverDock(ui: var Ui; key: string; title: Handle) =
-  let inner = ui.mouse.pointer
-
-  if ui.outerPointers.len > 0:
-    ui.usePointer(ui.outerPointers[^1].pointer)
-
-  ui.dragOverDock(key, title)
-  ui.usePointer(inner)
-
-
 proc styleLayer(ui: var Ui; frame: Handle; style: ComputedStyle) =
   ui.nodes[frame.node].style.opacity = style.opacity
   ui.nodes[frame.node].style.blur = style.blur
@@ -386,13 +378,13 @@ proc undock(ui: var Ui; id: Id; state: var WindowState; tab: DockedTab) =
 proc openDockedWindow(
   ui: var Ui;
   id: Id;
-  leaf: int;
+  place: DockPlace;
   state: var WindowState;
   title: string;
   class: openArray[Class];
   style: openArray[Property]
 ): WindowFrame =
-  let tab = ui.dockTab(leaf, title, title)
+  let tab = ui.dockTab(place, title, title)
 
   if tab.closed:
     state.open = false
@@ -406,7 +398,7 @@ proc openDockedWindow(
   result.shown = true
   result.docked = true
   result.expanded = true
-  ui.openDockPanel(leaf, id)
+  result.dockWindow = ui.openDockPanel(place, id)
   result.window = ui.openBox(
     ui.scopedId(hash("window")),
     "",
@@ -426,6 +418,18 @@ proc restoreWindow(ui: var Ui; state: var WindowState; title: string) =
   if ui.pendingWindows.pop(title, saved):
     saved.scroll = state.scroll
     state = saved
+
+
+proc takeReleased(ui: var Ui; state: var WindowState; title: string) =
+  var released: WindowState
+
+  if not ui.dockReleased.pop(title, released):
+    return
+
+  state.position = released.position
+  state.size = released.size
+  state.order = released.order
+  state.collapsed = false
 
 
 proc recordWindow(ui: var Ui; state: var WindowState; title: string) =
@@ -469,6 +473,7 @@ proc openWindow*(
   style: openArray[Property]
 ): WindowFrame =
   let previous = ui.windowRecords.getOrDefault(title)
+  ui.takeReleased(state, title)
   ui.recordWindow(state, title)
   ui.presentInDock(title)
 
@@ -482,10 +487,10 @@ proc openWindow*(
   if modal:
     ui.centerOnOpen(state, previous)
   else:
-    let leaf = ui.dockedLeaf(title)
+    let place = ui.dockedPlace(title)
 
-    if leaf >= 0:
-      return ui.openDockedWindow(id, leaf, state, title, class, style)
+    if place.leaf >= 0:
+      return ui.openDockedWindow(id, place, state, title, class, style)
 
   ui.adoptMeasured(state, id)
   result.shown = true
@@ -519,10 +524,14 @@ proc openWindow*(
     ui.drag(state, caption.bar)
 
   if not modal:
-    ui.dragWindowOverDock(title, caption.bar)
+    ui.dragOverDock(DockDrag(key: title, frame: -1, window: id), caption.bar)
 
   ui.keepOnScreen(state, id)
   ui.pin(result.frame, state, windowStyle)
+
+  if not modal and ui.dockSpaces.len > 0:
+    ui.dockSpaces[^1].windows.add DockWindow(id: id, node: result.frame.node, title: title, state: state)
+
   ui.keepPivot(result, state)
 
   if result.closed:
@@ -552,7 +561,7 @@ proc closeWindow*(ui: var Ui; frame: WindowFrame; state: var WindowState): Handl
   ui.closeBox(frame.window)
 
   if frame.docked:
-    ui.closeDockPanel()
+    ui.closeDockPanel(frame.dockWindow)
     return frame.window
 
   result = ui.closeBox(frame.frame)

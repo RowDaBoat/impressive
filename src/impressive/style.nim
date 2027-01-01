@@ -284,6 +284,7 @@ const
   tabPanelClass* = class("tabPanel")
   tabContentClass* = class("tabContent")
   dockSpaceClass* = class("dockSpace")
+  dockFloatClass* = class("dockFloat")
   dockSplitClass* = class("dockSplit")
   dockSplitterClass* = class("dockSplitter")
   dockLeafClass* = class("dockLeaf")
