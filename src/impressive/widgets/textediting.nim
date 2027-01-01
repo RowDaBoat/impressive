@@ -1024,7 +1024,8 @@ proc fitLine(ui: var Ui; line: Handle) =
 
   let style = ui.nodes[line.node].style
   let metrics = ui.atlas.lineMetrics(style.font, style.fontSize)
-  ui.nodes[line.node].style.minHeight = max(style.minHeight, metrics.ascent - metrics.descent + style.insets.y)
+  let lineHeight = metrics.ascent - metrics.descent + style.insets.y
+  ui.nodes[line.node].style.minHeight = max(style.minHeight.pixelsOr(0), lineHeight).pixels
 
 
 proc spaceWidth(ui: Ui; style: ComputedStyle): float32 =

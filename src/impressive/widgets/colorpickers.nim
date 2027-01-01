@@ -95,7 +95,7 @@ proc fieldFraction(ui: Ui; field, knob: Id): Vec2 =
 
 
 proc spacer(ui: var Ui; site: string; amount: float32; vertical: bool) =
-  let size = if vertical: height(0) else: width(0)
+  let size = if vertical: height(auto) else: width(auto)
   let part = ui.boxAt(hash(site), "", [], [size, grow(amount), clickThrough(true)])
   ui.closeBox(part)
 

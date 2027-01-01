@@ -82,7 +82,7 @@ proc contentSize(
   wraps: bool
 ): Vec2 =
   let margins = vec2(text.margin.left + text.margin.right, text.margin.top + text.margin.bottom)
-  let textHeight = max(geometry.height + text.insets.y, text.minHeight)
+  let textHeight = max(geometry.height + text.insets.y, text.minHeight.pixelsOr(0))
   result = previous
   result.y = max(result.y, viewport.insets.y + margins.y + textHeight)
 
@@ -100,20 +100,22 @@ proc editArea(
   moved, wraps: bool
 ) =
   let caret = ui.caretStyle(line)
+  let caretWidth = caret.width.pixelsOr(0)
   let viewport = ui.nodes[frame.viewport.node].style
   let origin = textOrigin(viewport, textStyle)
-  let textWidth = geometry.width + caret.width + textStyle.insets.x
+  let textWidth = geometry.width + caretWidth + textStyle.insets.x
   frame.content = contentSize(viewport, textStyle, geometry, textWidth, frame.content, wraps)
 
   if moved:
-    offset.reveal(frame, origin, geometry, ui.textEdit.target, caret.width, wraps)
+    offset.reveal(frame, origin, geometry, ui.textEdit.target, caretWidth, wraps)
 
   offset = clampOffset(offset, frame.content, frame.view)
   let visible = offset.y - origin.y .. offset.y - origin.y + frame.view.y
   ui.editParts(geometry, caret, visible, ui.spaceWidth(textStyle))
 
   if not wraps:
-    ui.nodes[line.node].style.minWidth = max(ui.nodes[line.node].style.minWidth, textWidth)
+    let minimum = ui.nodes[line.node].style.minWidth.pixelsOr(0)
+    ui.nodes[line.node].style.minWidth = max(minimum, textWidth).pixels
 
 
 proc sizeArea(
@@ -129,7 +131,8 @@ proc sizeArea(
   frame.content = contentSize(viewport, textStyle, geometry, textWidth, frame.content, wraps)
 
   if not wraps:
-    ui.nodes[line.node].style.minWidth = max(ui.nodes[line.node].style.minWidth, textWidth)
+    let minimum = ui.nodes[line.node].style.minWidth.pixelsOr(0)
+    ui.nodes[line.node].style.minWidth = max(minimum, textWidth).pixels
 
 
 proc textAreaAt*(

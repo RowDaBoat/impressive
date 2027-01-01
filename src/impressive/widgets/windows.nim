@@ -2,6 +2,7 @@
 {.push stackTrace: off, lineTrace: off.}
 
 import std/hashes
+import std/options
 import std/macros
 import std/sets
 import std/tables
@@ -198,8 +199,8 @@ proc resize(ui: Ui; state: var WindowState; style: ComputedStyle) =
     start.position.x,
     start.size.x,
     delta.x,
-    style.minWidth,
-    style.maxWidth,
+    style.minWidth.pixelsOr(0),
+    style.maxWidth.pixelsOr(Inf),
     leftEdge in edges,
     rightEdge in edges
   )
@@ -207,8 +208,8 @@ proc resize(ui: Ui; state: var WindowState; style: ComputedStyle) =
     start.position.y,
     start.size.y,
     delta.y,
-    style.minHeight,
-    style.maxHeight,
+    style.minHeight.pixelsOr(0),
+    style.maxHeight.pixelsOr(Inf),
     topEdge in edges,
     bottomEdge in edges
   )
@@ -266,23 +267,23 @@ proc applySize(ui: var Ui; window: Handle; state: var WindowState) =
     return
 
   let style = ui.nodes[window.node].style
-  state.size.x = state.size.x.bounded(style.minWidth, style.maxWidth)
-  ui.nodes[window.node].style.width = state.size.x
+  state.size.x = state.size.x.bounded(style.minWidth.pixelsOr(0), style.maxWidth.pixelsOr(Inf))
+  ui.nodes[window.node].style.width = state.size.x.pixels
 
   if state.collapsed:
     return
 
-  state.size.y = state.size.y.bounded(style.minHeight, style.maxHeight)
-  ui.nodes[window.node].style.height = state.size.y
+  state.size.y = state.size.y.bounded(style.minHeight.pixelsOr(0), style.maxHeight.pixelsOr(Inf))
+  ui.nodes[window.node].style.height = state.size.y.pixels
 
 
 proc fitScreen(ui: var Ui; window: Handle) =
   let room = max(ui.size - vec2(windowVisible, windowVisible) * 2, vec2(0, 0))
   let style = ui.nodes[window.node].style
-  let maximumWidth = if style.maxWidth > 0: min(style.maxWidth, room.x) else: room.x
-  let maximumHeight = if style.maxHeight > 0: min(style.maxHeight, room.y) else: room.y
-  ui.nodes[window.node].style.maxWidth = maximumWidth
-  ui.nodes[window.node].style.maxHeight = maximumHeight
+  let maximumWidth = min(style.maxWidth.pixelsOr(Inf), room.x)
+  let maximumHeight = min(style.maxHeight.pixelsOr(Inf), room.y)
+  ui.nodes[window.node].style.maxWidth = maximumWidth.pixels
+  ui.nodes[window.node].style.maxHeight = maximumHeight.pixels
 
 
 proc drag(ui: var Ui; state: var WindowState; title: Handle) =
@@ -501,6 +502,11 @@ proc openWindow*(
     false,
     front
   )
+  ui.nodes[result.window.node].style.resolveOnScreen(ui.size)
+
+  if state.collapsed:
+    ui.nodes[result.window.node].style.aspectRatio = none(float32)
+
   let windowStyle = ui.nodes[result.window.node].style
   ui.styleLayer(result.frame, windowStyle)
   ui.resizeWindow(state, result.frame, windowStyle)

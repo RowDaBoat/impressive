@@ -1688,6 +1688,7 @@ proc anchorId(ui: Ui; anchor: Anchor; parent: int): Id =
 proc openFloating(ui: var Ui; handle: Handle; class: openArray[Class]; computed: ComputedStyle): int =
   var node = newNode(handle.id, ui.stack[^1], "", class, emptyShape, computed)
   node.states = handle.statesOf(computed)
+  node.style.resolveOnScreen(ui.size)
   node.kind = floatingNode
   node.layer = true
   ui.registerTrap(handle.id, computed)

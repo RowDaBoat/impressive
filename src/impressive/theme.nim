@@ -446,7 +446,7 @@ let builtinRules = @[
     width 4
   ]),
   rule(dockSplitterClass and widgetVerticalClass, [
-    width 0,
+    width auto,
     height 4
   ]),
   rule(dockLeafClass, [
@@ -705,7 +705,7 @@ let builtinRules = @[
   ]),
   rule((separatorClass and widgetVerticalClass) > separatorLineClass, [
     width 1,
-    height 0
+    height auto
   ]),
   rule(separatorClass > widgetLabelClass, [
     clickThrough true

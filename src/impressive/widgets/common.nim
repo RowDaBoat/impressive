@@ -60,7 +60,7 @@ proc grab(ui: var Ui; handle: Handle; orientation: Orientation) =
     ui.grabOffset = ui.grabbed(handle.id, orientation)
 
 
-proc mainSize(orientation: Orientation; length: float32): Property =
+proc mainSize(orientation: Orientation; length: Length): Property =
   if orientation == horizontal:
     return width(length)
 

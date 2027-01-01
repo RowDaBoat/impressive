@@ -17,8 +17,8 @@ privateAccess(Handle)
 
 
 proc progressParts(ui: var Ui; amount: float32; orientation: Orientation) =
-  let fill = [mainSize(orientation, 0), grow(amount)]
-  let rest = [mainSize(orientation, 0), grow(1 - amount)]
+  let fill = [mainSize(orientation, auto), grow(amount)]
+  let rest = [mainSize(orientation, auto), grow(1 - amount)]
 
   if orientation == horizontal:
     ui.part("fill", widgetFillClass, fill)

@@ -117,8 +117,8 @@
 - [x] Feathered edges
 - [x] Border style: solid, dashed, dotted
 - [ ] Text alignment and line height
-- [ ] Percentage sizes
-- [ ] Aspect ratio
+- [x] Percentage sizes: `width 50.percent`, `width auto` to unset, also on `height` and the min and max sizes, of the parent's area minus its gaps
+- [x] Aspect ratio: `aspectRatio 16 / 9`, one size follows the other, also for images sized with percentages
 - [ ] Absolute positioning with anchors
 - [ ] Cursor property
 - [ ] Clipping (stencil), [IIP-17](issues/IIP-17%20-%20Clipping%20masks.md)

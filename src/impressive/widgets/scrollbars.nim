@@ -26,7 +26,7 @@ proc thumbLength(track, minimum, content, viewport: float32): float32 =
 
 
 proc partNode(ui: var Ui; site: string; class: Class; orientation: Orientation): int =
-  let part = ui.boxAt(hash(site), "", [class], [mainSize(orientation, 0)])
+  let part = ui.boxAt(hash(site), "", [class], [mainSize(orientation, auto)])
   ui.closeBox(part)
   part.node
 

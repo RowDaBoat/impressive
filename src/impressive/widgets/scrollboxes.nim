@@ -125,10 +125,10 @@ proc openScrollBox*(
 proc barWidth(ui: Ui; bar: Handle): float32 =
   let width = ui.nodes[bar.node].style.width
 
-  if width > 0:
-    return width
+  if width == auto:
+    return ui.previousBounds.getOrDefault(bar.id).size.x
 
-  ui.previousBounds.getOrDefault(bar.id).size.x
+  width.pixelsOr(0)
 
 
 proc scrollCorner(ui: var Ui; bar: Handle) =

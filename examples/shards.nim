@@ -1104,7 +1104,7 @@ proc controlPanel(ui: var Ui; view: View; settings: var Settings; state: var Pan
   let top = view.size.y * 0.40
   ui.layer([panel], [margin(top, 0, 0, 24), height view.size.y - top - 24]):
     ui.text("GLASS / MATERIAL", [caption])
-    ui.scrollBox(state.scroll, [], [height 0, grow 1, shrink 1, horizontalOverflow clip]):
+    ui.scrollBox(state.scroll, [], [height auto, grow 1, shrink 1, horizontalOverflow clip]):
       ui.box([sectionList]):
         ui.controlSections(settings, state)
 

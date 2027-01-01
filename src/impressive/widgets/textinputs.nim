@@ -42,7 +42,7 @@ proc viewWidth(ui: Ui; field: Handle): float32 =
 proc placeLine(ui: var Ui; line: Handle; scroll: float32) =
   let style = ui.nodes[line.node].style
   let extent = ui.nodes[line.node].shape.width + style.insets.x
-  ui.nodes[line.node].style.width = extent
+  ui.nodes[line.node].style.width = extent.pixels
   ui.nodes[line.node].style.margin.left = style.margin.left - scroll
   ui.nodes[line.node].style.margin.right = style.margin.right + scroll - extent
 
@@ -50,7 +50,8 @@ proc placeLine(ui: var Ui; line: Handle; scroll: float32) =
 proc editLine(ui: var Ui; field, line: Handle; geometry: Geometry; textStyle: ComputedStyle; moved: bool): float32 =
   let caret = ui.caretStyle(line)
   let target = geometry.xOf(ui.textEdit.target)
-  ui.textEdit.scroll = scrolled(ui.textEdit.scroll, target, caret.width, geometry.width, ui.viewWidth(field), moved)
+  let caretWidth = caret.width.pixelsOr(0)
+  ui.textEdit.scroll = scrolled(ui.textEdit.scroll, target, caretWidth, geometry.width, ui.viewWidth(field), moved)
   ui.editParts(geometry, caret, -Inf.float32 .. Inf.float32, ui.spaceWidth(textStyle))
   ui.textEdit.scroll
 

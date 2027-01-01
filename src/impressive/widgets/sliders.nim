@@ -25,8 +25,8 @@ proc knobHalf(ui: Ui; id: Id; orientation: Orientation): float32 =
 
 
 proc trackParts(ui: var Ui; amount, half: float32; orientation: Orientation) =
-  let fill = [mainSize(orientation, half), grow(amount)]
-  let rest = [mainSize(orientation, half), grow(1 - amount)]
+  let fill = [mainSize(orientation, half.pixels), grow(amount)]
+  let rest = [mainSize(orientation, half.pixels), grow(1 - amount)]
 
   if orientation == horizontal:
     ui.part("fill", widgetFillClass, fill)
@@ -40,15 +40,15 @@ proc trackParts(ui: var Ui; amount, half: float32; orientation: Orientation) =
 proc sliderTrack(ui: var Ui; amount, half: float32; orientation: Orientation) =
   let direction = orientedDirection(orientation)
   let holder = ui.boxAt(hash("holder"), "", [], [overlap true, align Align.center, direction, clickThrough true])
-  let track = ui.boxAt(hash("track"), "", [widgetTrackClass], [mainSize(orientation, 0), grow 1, direction])
+  let track = ui.boxAt(hash("track"), "", [widgetTrackClass], [mainSize(orientation, auto), grow 1, direction])
   ui.trackParts(amount, half, orientation)
   ui.closeBox(track)
   ui.closeBox(holder)
 
 
 proc sliderParts(ui: var Ui; id: Id; amount: float32; orientation: Orientation) =
-  let lead = [mainSize(orientation, 0), grow(amount)]
-  let trail = [mainSize(orientation, 0), grow(1 - amount)]
+  let lead = [mainSize(orientation, auto), grow(amount)]
+  let trail = [mainSize(orientation, auto), grow(1 - amount)]
   ui.sliderTrack(amount, ui.knobHalf(id, orientation), orientation)
 
   if orientation == horizontal:

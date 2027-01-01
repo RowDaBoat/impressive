@@ -2,6 +2,7 @@
 {.push stackTrace: off, lineTrace: off.}
 
 import std/hashes
+import std/options
 import vmath
 import chroma
 import text
@@ -10,6 +11,13 @@ import transform
 
 type
   Class* = distinct Hash
+
+  Unit* {.pure.} = enum
+    auto, pixels, percent
+
+  Length* = object
+    amount*: float32
+    unit*: Unit
 
   Radii* = object
     topLeft*, topRight*, bottomRight*, bottomLeft*: float32
@@ -62,7 +70,7 @@ type
 
   PropertyKind* {.pure.} = enum
     background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
-    minWidth, maxWidth, minHeight, maxHeight, minSize,
+    minWidth, maxWidth, minHeight, maxHeight, minSize, aspectRatio,
     padding, margin, border, borderColor, borderDash, outline, outlineColor, outlineOffset,
     boxShadow, innerBoxShadow, contentShadow, innerContentShadow, feather, contentFeather,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
@@ -77,11 +85,14 @@ type
     of PropertyKind.background, PropertyKind.textColor, PropertyKind.borderColor,
        PropertyKind.outlineColor, PropertyKind.stroke, PropertyKind.tint:
       value*: Color
-    of PropertyKind.width, PropertyKind.height, PropertyKind.fontSize, PropertyKind.border,
-       PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight,
-       PropertyKind.minSize, PropertyKind.gap, PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth,
-       PropertyKind.outline, PropertyKind.outlineOffset, PropertyKind.underline, PropertyKind.opacity,
-       PropertyKind.blur:
+    of PropertyKind.width, PropertyKind.height,
+       PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight:
+      size*: Length
+    of PropertyKind.aspectRatio:
+      ratio*: Option[float32]
+    of PropertyKind.fontSize, PropertyKind.border, PropertyKind.minSize, PropertyKind.gap,
+       PropertyKind.grow, PropertyKind.shrink, PropertyKind.strokeWidth, PropertyKind.outline,
+       PropertyKind.outlineOffset, PropertyKind.underline, PropertyKind.opacity, PropertyKind.blur:
       length*: float32
     of PropertyKind.backdropBlur:
       backdropBlur*: BackdropBlur
@@ -135,9 +146,10 @@ type
     backgroundSet*: bool
     backgroundImage*: BackgroundImage
     gradient*: Gradient
-    width*, height*: float32
-    minWidth*, maxWidth*, minHeight*, maxHeight*: float32
+    width*, height*: Length
+    minWidth*, maxWidth*, minHeight*, maxHeight*: Length
     minSize*: float32
+    aspectRatio*: Option[float32]
     radius*: Radii
     textColor*: Color = color(1, 1, 1, 1)
     font*: FontId
@@ -322,6 +334,28 @@ const
   chipItemClass* = class("chipItem")
   chipLabelClass* = class("chipLabel")
   chipCloseClass* = class("chipClose")
+  auto* = Length()
+
+
+proc pixels*(amount: float32): Length {.inline.} =
+  Length(unit: Unit.pixels, amount: max(amount, 0))
+
+
+proc percent*(amount: float32): Length =
+  Length(unit: Unit.percent, amount: amount)
+
+
+proc pixelsOr*(length: Length; fallback: float32): float32 {.inline.} =
+  if length.unit == Unit.pixels: length.amount else: fallback
+
+
+proc fraction(length: Length): float32 =
+  doAssert length.unit == Unit.percent, "expected a percentage"
+  length.amount / 100
+
+
+proc vec2*(x, y: Length): Vec2 =
+  vmath.vec2(x.fraction, y.fraction)
 
 
 proc sides(top, right, bottom, left: float32): Sides =
@@ -374,32 +408,66 @@ proc fontSize*(size: float32): Property =
   Property(kind: PropertyKind.fontSize, length: size)
 
 
+proc width*(length: Length): Property =
+  Property(kind: PropertyKind.width, size: length)
+
+
 proc width*(length: float32): Property =
-  Property(kind: PropertyKind.width, length: length)
+  width(length.pixels)
+
+
+proc height*(length: Length): Property =
+  Property(kind: PropertyKind.height, size: length)
 
 
 proc height*(length: float32): Property =
-  Property(kind: PropertyKind.height, length: length)
+  height(length.pixels)
+
+
+proc minWidth*(length: Length): Property =
+  Property(kind: PropertyKind.minWidth, size: length)
 
 
 proc minWidth*(length: float32): Property =
-  Property(kind: PropertyKind.minWidth, length: length)
+  minWidth(length.pixels)
+
+
+proc maxWidth*(length: Length): Property =
+  Property(kind: PropertyKind.maxWidth, size: length)
 
 
 proc maxWidth*(length: float32): Property =
-  Property(kind: PropertyKind.maxWidth, length: length)
+  maxWidth(length.pixels)
+
+
+proc minHeight*(length: Length): Property =
+  Property(kind: PropertyKind.minHeight, size: length)
 
 
 proc minHeight*(length: float32): Property =
-  Property(kind: PropertyKind.minHeight, length: length)
+  minHeight(length.pixels)
+
+
+proc maxHeight*(length: Length): Property =
+  Property(kind: PropertyKind.maxHeight, size: length)
 
 
 proc maxHeight*(length: float32): Property =
-  Property(kind: PropertyKind.maxHeight, length: length)
+  maxHeight(length.pixels)
 
 
 proc minSize*(length: float32): Property =
   Property(kind: PropertyKind.minSize, length: length)
+
+
+proc aspectRatio*(ratio: float32): Property =
+  let valid = ratio > 0 and ratio < Inf
+  Property(kind: PropertyKind.aspectRatio, ratio: if valid: some(ratio) else: none(float32))
+
+
+proc aspectRatio*(length: Length): Property =
+  doAssert length == auto, "expected a ratio or auto"
+  Property(kind: PropertyKind.aspectRatio, ratio: none(float32))
 
 
 proc radius*(all: float32): Property =
@@ -559,6 +627,10 @@ proc transform*(matrix: Mat4): Property =
 
 proc transformOrigin*(x, y: float32): Property =
   Property(kind: PropertyKind.transformOrigin, fraction: vec2(x, y))
+
+
+proc transformOrigin*(x, y: Length): Property =
+  transformOrigin(x.fraction, y.fraction)
 
 
 proc stroke*(color: Color): Property =
@@ -723,13 +795,14 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.borderColor: computed.borderColor = property.value
     of PropertyKind.font: computed.font = property.font
     of PropertyKind.fontSize: computed.fontSize = property.length
-    of PropertyKind.width: computed.width = property.length
-    of PropertyKind.height: computed.height = property.length
-    of PropertyKind.minWidth: computed.minWidth = property.length
-    of PropertyKind.maxWidth: computed.maxWidth = property.length
-    of PropertyKind.minHeight: computed.minHeight = property.length
-    of PropertyKind.maxHeight: computed.maxHeight = property.length
+    of PropertyKind.width: computed.width = property.size
+    of PropertyKind.height: computed.height = property.size
+    of PropertyKind.minWidth: computed.minWidth = property.size
+    of PropertyKind.maxWidth: computed.maxWidth = property.size
+    of PropertyKind.minHeight: computed.minHeight = property.size
+    of PropertyKind.maxHeight: computed.maxHeight = property.size
     of PropertyKind.minSize: computed.minSize = property.length
+    of PropertyKind.aspectRatio: computed.aspectRatio = property.ratio
     of PropertyKind.radius: computed.radius = property.radii
     of PropertyKind.padding: computed.padding = property.sides
     of PropertyKind.margin: computed.margin = property.sides

@@ -2,6 +2,7 @@
 {.push stackTrace: off, lineTrace: off.}
 
 import std/hashes
+import std/options
 import std/sets
 import std/tables
 import std/importutils
@@ -123,7 +124,10 @@ proc dockMetrics(ui: var Ui): DockMetrics =
   let leaf = ui.styleOf([tabsClass, dockLeafClass])
   let across = ui.styleOf([dockSplitterClass])
   let down = ui.styleOf([dockSplitterClass, widgetVerticalClass])
-  DockMetrics(leaf: vec2(leaf.minWidth, leaf.minHeight), thickness: vec2(across.width, down.height))
+  DockMetrics(
+    leaf: vec2(leaf.minWidth.pixelsOr(0), leaf.minHeight.pixelsOr(0)),
+    thickness: vec2(across.width.pixelsOr(0), down.height.pixelsOr(0))
+  )
 
 
 proc minimum(node: DockNode; orientation: Orientation; metrics: DockMetrics): float32 =
@@ -211,7 +215,7 @@ proc sizing(path: seq[int]; share: float32; orientation: Orientation): seq[Prope
   if path.len == 0:
     return @[grow(1)]
 
-  @[mainSize(orientation, dockBasis), orientation.minimumMain, grow(share)]
+  @[mainSize(orientation, dockBasis.pixels), orientation.minimumMain, grow(share)]
 
 
 proc leafClasses(node: DockNode): seq[Class] =
@@ -222,11 +226,11 @@ proc leafClasses(node: DockNode): seq[Class] =
 
 
 proc fixedSizing(extent: float32; orientation: Orientation): seq[Property] =
-  @[mainSize(orientation, extent), orientation.minimumMain, grow(0), shrink(1)]
+  @[mainSize(orientation, extent.pixels), orientation.minimumMain, grow(0), shrink(1)]
 
 
 proc centralSizing(orientation: Orientation): seq[Property] =
-  @[mainSize(orientation, dockBasis), grow(1), shrink(1)]
+  @[mainSize(orientation, dockBasis.pixels), grow(1), shrink(1)]
 
 
 proc adoptExtent(node: var DockNode; area: Vec2; metrics: DockMetrics) =
@@ -818,10 +822,11 @@ proc vacant(frame: DockFrame; node: DockNode; path: seq[int]): bool =
 
 
 proc hide(ui: var Ui; node: int) =
-  ui.nodes[node].style.width = 0
-  ui.nodes[node].style.height = 0
-  ui.nodes[node].style.minWidth = 0
-  ui.nodes[node].style.minHeight = 0
+  ui.nodes[node].style.width = auto
+  ui.nodes[node].style.height = auto
+  ui.nodes[node].style.minWidth = auto
+  ui.nodes[node].style.minHeight = auto
+  ui.nodes[node].style.aspectRatio = none(float32)
   ui.nodes[node].style.grow = 0
   ui.nodes[node].style.horizontalOverflow = fit
   ui.nodes[node].style.verticalOverflow = fit

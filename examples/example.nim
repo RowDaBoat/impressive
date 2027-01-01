@@ -639,8 +639,8 @@ let theme = newTheme([
     popupShadow
   ]),
   rule(dropdownListClass > scrollBoxClass, [
-    width 0,
-    height 0,
+    width auto,
+    height auto,
     padding 0,
     radius 0,
     background color(0, 0, 0, 0)
@@ -731,8 +731,8 @@ let theme = newTheme([
     ]
   ]),
   rule(tabsClass > tabPanelClass, [
-    width 0,
-    height 0,
+    width auto,
+    height auto,
     padding 16,
     radius(0, 10, 10, 10),
     background panelColor
@@ -950,7 +950,7 @@ let theme = newTheme([
   ]),
   rule(scrollbarClass and widgetVerticalClass, [
     width 8,
-    height 0
+    height auto
   ]),
   rule(scrollbarClass > widgetThumbClass, [
     radius 4,
@@ -977,8 +977,8 @@ let theme = newTheme([
     gap 4
   ]),
   rule(scrollBoxClass and sectionScroll, [
-    width 0,
-    height 0,
+    width auto,
+    height auto,
     margin(-10, -13, 0, -13),
     padding 0,
     radius 0,
@@ -1084,7 +1084,7 @@ let theme = newTheme([
     gap 4
   ]),
   rule(collapsingHeaderClass and foldout, [
-    width 0
+    width auto
   ]),
   rule(collapsingBarClass, [
     padding(6, 8),
@@ -1196,8 +1196,8 @@ let theme = newTheme([
     tint white
   ]),
   rule(windowClass > windowBodyClass, [
-    width 0,
-    height 0,
+    width auto,
+    height auto,
     direction column,
     padding 10,
     gap 8,
@@ -1273,7 +1273,7 @@ let theme = newTheme([
     ]
   ]),
   rule(textAreaClass, [
-    width 0,
+    width auto,
     height 140,
     padding(6, 6, 6, 10),
     gap 4,
@@ -2157,12 +2157,11 @@ proc alignDemo(ui: var Ui) =
   ui.section("Align"):
     ui.box([group], [gap alignGap]):
       for value in [Align.start, Align.center, Align.finish, Align.stretch]:
-        let size = if value == Align.stretch: 0'f32 else: 1'f32
         ui.box([stack], [
           grow 1,
           minWidth (boxesWidth - 3 * alignGap) / 4
         ]):
-          ui.text($value, [label], [width 0])
+          ui.text($value, [label], [width auto])
           ui.box([track], [
             height 80,
             gap 6,
@@ -2173,7 +2172,7 @@ proc alignDemo(ui: var Ui) =
             for height in [20'f32, 44, 30]:
               ui.box([chip], [
                 width 18,
-                height height * size
+                height(if value != Align.stretch: height.pixels else: auto)
               ]): discard
 
             ui.box([marker]): discard
@@ -2196,19 +2195,19 @@ proc growDemo(ui: var Ui) =
     ]):
       ui.box("fixed 70", [swatch], [
         width 70,
-        height 0,
+        height auto,
         background edgeColor,
         radius 6
       ]): discard
       ui.box("grow 1", [swatch], [
-        width 0,
-        height 0,
+        width auto,
+        height auto,
         grow 1,
         radius 6
       ]): discard
       ui.box("grow 2", [swatch], [
-        width 0,
-        height 0,
+        width auto,
+        height auto,
         grow 2,
         background accentColor,
         radius 6
@@ -2217,6 +2216,62 @@ proc growDemo(ui: var Ui) =
     ui.box([stack]):
       for inset in [0'f32, 40, 80]:
         ui.box([bar], [margin(0, inset)]): discard
+
+
+proc percentDemo(ui: var Ui) =
+  ui.section("Percentages"):
+    ui.box([group], [
+      gap 6,
+      height 32
+    ]):
+      for share in [50'f32, 30, 20]:
+        ui.box($share.int & "%", [swatch], [
+          width share.percent,
+          height 100.percent,
+          radius 6
+        ]): discard
+
+    ui.box("50%, at least 120, at most 160", [swatch], [
+      width 50.percent,
+      minWidth 120,
+      maxWidth 160,
+      height 32,
+      background accentColor,
+      radius 6
+    ]): discard
+
+    ui.box([track], [
+      height 60,
+      gap 6,
+      padding 6,
+      align Align.finish
+    ]):
+      for share in [25'f32, 50, 75, 100]:
+        ui.box([chip], [
+          width 25.percent,
+          height share.percent
+        ]): discard
+
+
+proc ratioDemo(ui: var Ui) =
+  ui.section("Aspect ratio"):
+    ui.box([group], [gap 6]):
+      for _ in 0 ..< 6:
+        ui.box("1:1", [swatch], [
+          width auto,
+          height auto,
+          grow 1,
+          aspectRatio 1,
+          radius 6
+        ]): discard
+
+    ui.box("50% wide, 16:9", [swatch], [
+      width 50.percent,
+      height auto,
+      aspectRatio 16 / 9,
+      background accentColor,
+      radius 6
+    ]): discard
 
 
 proc overflowRadios(ui: var Ui; state: var State) =
@@ -2253,6 +2308,8 @@ proc growAndOverflow(ui: var Ui; state: var State) =
     gap 16
   ]):
     ui.growDemo()
+    ui.percentDemo()
+    ui.ratioDemo()
     ui.overflowDemo(state)
 
 
@@ -2833,7 +2890,7 @@ proc liveTexture(ui: var Ui) =
     ])
 
 
-proc percent(value: float32): string =
+proc percentLabel(value: float32): string =
   $int(round(value * 100)) & "%"
 
 
@@ -2842,7 +2899,7 @@ proc horizontalSliders(ui: var Ui; widgets: var Widgets) =
     if ui.slider(widgets.volume, 0, 1).changed:
       inc widgets.volumeChanges
 
-    ui.text("volume " & widgets.volume.percent & ", changes " & $widgets.volumeChanges, [caption])
+    ui.text("volume " & widgets.volume.percentLabel & ", changes " & $widgets.volumeChanges, [caption])
     ui.slider(widgets.steps, 0, 10, step = 1, class = [large])
     ui.text("step 1: " & $int(widgets.steps), [caption])
     ui.slider(widgets.gain, 0, 1, style = [disabled true])
@@ -2869,10 +2926,10 @@ proc sliders(ui: var Ui; widgets: var Widgets) =
 proc horizontalBars(ui: var Ui; widgets: var Widgets) =
   ui.box([stack], [gap 8]):
     ui.progress(widgets.volume, 0, 1)
-    ui.progress(widgets.volume, 0, 1, label = widgets.volume.percent)
+    ui.progress(widgets.volume, 0, 1, label = widgets.volume.percentLabel)
     ui.progress(widgets.steps, 0, 10, label = $int(widgets.steps) & " / 10", class = [large])
     ui.text("driven by the sliders above", [caption])
-    ui.progress(widgets.seek, 0, 1, interactive = true, label = widgets.seek.percent)
+    ui.progress(widgets.seek, 0, 1, interactive = true, label = widgets.seek.percentLabel)
     ui.text("interactive: click or drag to seek", [caption])
 
 

@@ -2,6 +2,7 @@
 {.push stackTrace: off, lineTrace: off.}
 
 import std/hashes
+import std/options
 import vmath
 import style
 import text
@@ -49,6 +50,8 @@ type
     wraps: bool
     shaped: bool
     shapedWidth: float32
+    relativeChildren: bool
+    settles: bool
     sized: bool
     sizedLimit: float32
     position*, size*: Vec2
@@ -65,8 +68,12 @@ type
     align: Align
     explicitCross: bool
     grow, shrink: float32
-    minMain, maxMain: float32
-    minCross, maxCross: float32
+    minMain, minCross: float32
+    maxMain, maxCross: float32 = Inf
+
+  WidthRange = object
+    length: Length
+    minimum, maximum: float32
 
   Span = object
     high: Vec2
@@ -156,16 +163,120 @@ proc insetTotal*(style: ComputedStyle): Vec2 =
 
 
 proc bounded*(length, minimum, maximum: float32): float32 =
-  let upper = if maximum > 0: max(maximum, minimum) else: Inf
-  clamp(length, minimum, upper)
+  clamp(length, minimum, max(maximum, minimum))
 
 
 proc limited*(style: ComputedStyle; size: Vec2): Vec2 =
-  vec2(size.x.bounded(style.minWidth, style.maxWidth), size.y.bounded(style.minHeight, style.maxHeight))
+  vec2(
+    size.x.bounded(style.minWidth.pixelsOr(0), style.maxWidth.pixelsOr(Inf)),
+    size.y.bounded(style.minHeight.pixelsOr(0), style.maxHeight.pixelsOr(Inf))
+  )
 
 
 proc marginTotal(style: ComputedStyle): Vec2 =
   vec2(style.margin.left + style.margin.right, style.margin.top + style.margin.bottom)
+
+
+proc isRelative(length: Length): bool =
+  length.unit == Unit.percent
+
+
+proc isFixed(length: Length): bool =
+  length.unit == Unit.pixels
+
+
+proc resolved(length: Length; base, margin: float32): Length =
+  if not length.isRelative:
+    return length
+
+  pixels(base * length.amount / 100 - margin)
+
+
+proc resolve(style: var ComputedStyle; base, margin: Vec2) =
+  style.width = style.width.resolved(base.x, margin.x)
+  style.height = style.height.resolved(base.y, margin.y)
+  style.minWidth = style.minWidth.resolved(base.x, margin.x)
+  style.maxWidth = style.maxWidth.resolved(base.x, margin.x)
+  style.minHeight = style.minHeight.resolved(base.y, margin.y)
+  style.maxHeight = style.maxHeight.resolved(base.y, margin.y)
+
+
+proc resolveOnScreen*(style: var ComputedStyle; screen: Vec2) =
+  style.resolve(screen, vec2(0, 0))
+
+
+proc followsWidth(style: ComputedStyle): bool =
+  style.aspectRatio.isSome and style.height == auto
+
+
+proc followHeight(style: var ComputedStyle) =
+  if style.aspectRatio.isNone or style.width != auto or not style.height.isFixed:
+    return
+
+  let height = style.height.amount.bounded(style.minHeight.pixelsOr(0), style.maxHeight.pixelsOr(Inf))
+  style.width = pixels(height * style.aspectRatio.get)
+
+
+proc hasRelativeWidths(style: ComputedStyle): bool =
+  style.width.isRelative or style.minWidth.isRelative or style.maxWidth.isRelative
+
+
+proc resolveWidths(style: ComputedStyle; base: float32): WidthRange =
+  let margin = style.margin.left + style.margin.right
+  WidthRange(
+    length: style.width.resolved(base, margin),
+    minimum: style.minWidth.resolved(base, margin).pixelsOr(0),
+    maximum: style.maxWidth.resolved(base, margin).pixelsOr(Inf)
+  )
+
+
+proc resolveWidths(node: var Node; base: float32) =
+  if not node.style.hasRelativeWidths:
+    return
+
+  let widths = node.style.resolveWidths(base)
+  let margin = node.style.margin.left + node.style.margin.right
+  node.style.width = widths.length
+  node.style.minWidth = node.style.minWidth.resolved(base, margin)
+  node.style.maxWidth = node.style.maxWidth.resolved(base, margin)
+  node.measured.x = widths.length.pixelsOr(node.measured.x).bounded(widths.minimum, widths.maximum)
+
+
+proc hasRelativeHeights(style: ComputedStyle): bool =
+  style.height.isRelative or style.minHeight.isRelative or style.maxHeight.isRelative
+
+
+proc hasRelativeSizes(style: ComputedStyle): bool =
+  style.hasRelativeWidths or style.hasRelativeHeights
+
+
+proc tracksWidth(style: ComputedStyle): bool =
+  style.width.isRelative or style.width.isFixed and style.hasRelativeWidths
+
+
+proc resolveSizes(node: var Node; base: Vec2) =
+  if not node.style.hasRelativeSizes:
+    return
+
+  let followsHeight = node.style.height.isRelative
+  node.style.resolve(base, node.style.marginTotal)
+
+  if followsHeight:
+    node.style.followHeight()
+
+  let width = node.style.width.pixelsOr(node.measured.x)
+  let height = node.style.height.pixelsOr(node.measured.y)
+  node.measured = node.style.limited(vec2(width, height))
+
+
+proc resolveRatio(node: var Node; base: float32) =
+  if node.style.aspectRatio.isNone or node.style.width != auto or not node.style.height.isRelative:
+    return
+
+  let margin = node.style.margin.top + node.style.margin.bottom
+  node.style.height = node.style.height.resolved(base, margin)
+  node.style.followHeight()
+  node.measured = node.style.limited(vec2(node.style.width.pixelsOr(0), node.style.height.pixelsOr(0)))
 
 
 proc mainExtent(node: Node; direction: Direction): float32 =
@@ -191,21 +302,21 @@ proc item(nodes: seq[Node]; child: int; parent: ComputedStyle): Item =
     result.marginMainEnd = margin.right
     result.marginCrossStart = margin.top
     result.marginCrossEnd = margin.bottom
-    result.explicitCross = style.height > 0
-    result.minMain = style.minWidth
-    result.maxMain = style.maxWidth
-    result.minCross = style.minHeight
-    result.maxCross = style.maxHeight
+    result.explicitCross = style.height.isFixed
+    result.minMain = style.minWidth.pixelsOr(0)
+    result.maxMain = style.maxWidth.pixelsOr(Inf)
+    result.minCross = style.minHeight.pixelsOr(0)
+    result.maxCross = style.maxHeight.pixelsOr(Inf)
   else:
     result.marginMainStart = margin.top
     result.marginMainEnd = margin.bottom
     result.marginCrossStart = margin.left
     result.marginCrossEnd = margin.right
-    result.explicitCross = style.width > 0
-    result.minMain = style.minHeight
-    result.maxMain = style.maxHeight
-    result.minCross = style.minWidth
-    result.maxCross = style.maxWidth
+    result.explicitCross = style.width.isFixed
+    result.minMain = style.minHeight.pixelsOr(0)
+    result.maxMain = style.maxHeight.pixelsOr(Inf)
+    result.minCross = style.minWidth.pixelsOr(0)
+    result.maxCross = style.maxWidth.pixelsOr(Inf)
 
   result.minMain = max(result.minMain, style.minSize)
 
@@ -287,12 +398,15 @@ proc measure(nodes: var seq[Node]; index: int; available: float32; assigned = fa
 
 proc widened(nodes: seq[Node]; item: Item): bool =
   let width = nodes[item.node].style.width
-  width > 0 and item.main > width
+  width.isFixed and item.main > width.amount
 
 
 proc rewraps(nodes: seq[Node]; item: Item): bool =
   if item.node == noNode or not nodes[item.node].wraps:
     return false
+
+  if nodes[item.node].style.tracksWidth:
+    return true
 
   item.main < nodes[item.node].measured.x or nodes.widened(item)
 
@@ -301,12 +415,19 @@ proc measureChild(nodes: var seq[Node]; child: int; limit: float32) =
   nodes.measure(child, limit - nodes[child].style.marginTotal.x)
 
 
+proc measureRelative(nodes: var seq[Node]; child: int; base: float32) =
+  let widths = nodes[child].style.resolveWidths(base)
+  let available = widths.length.pixelsOr(base - nodes[child].style.marginTotal.x)
+  nodes.measure(child, available.bounded(widths.minimum, widths.maximum), true)
+
+
 proc remeasureWrapped(nodes: var seq[Node]; item: Item; limit: float32) =
   if item.node == noNode:
     return
 
   if nodes.rewraps(item):
-    nodes.measure(item.node, item.main, nodes.widened(item))
+    let assigned = nodes.widened(item) or nodes[item.node].style.tracksWidth
+    nodes.measure(item.node, item.main, assigned)
   elif not nodes[item.node].sized:
     nodes.measureChild(item.node, limit)
 
@@ -317,58 +438,68 @@ proc remeasureWrapped(nodes: var seq[Node]; items: seq[Item]; limit: float32) =
 
 
 proc sizedByWidth(node: Node): bool =
-  node.wraps and node.style.width > 0 and not node.style.overlap
+  node.wraps and node.style.width.isFixed and not node.style.overlap
 
 
 proc deferMeasure(nodes: var seq[Node]; child: int) =
   let style {.cursor.} = nodes[child].style
   nodes[child].sized = false
-  nodes[child].measured = style.limited(vec2(style.width, 0))
+  nodes[child].measured = style.limited(vec2(style.width.pixelsOr(0), 0))
 
 
-proc measureChildren(nodes: var seq[Node]; index: int; limit: float32; distributes: bool) =
+proc gapTotal(nodes: seq[Node]; index: int): float32 =
+  var count = if nodes[index].text.len > 0: 1 else: 0
+
+  for child in nodes.flowChildren(index):
+    inc count
+
+  nodes[index].style.gap * float32(max(count - 1, 0))
+
+
+proc relativeBase(nodes: seq[Node]; index: int; content: Vec2): Vec2 =
+  if not nodes[index].relativeChildren:
+    return content
+
+  let direction = nodes[index].style.direction
+  content - axes(nodes.gapTotal(index), 0, direction)
+
+
+proc overlapBase(node: Node; content: float32): float32 =
+  content + node.style.padding.left + node.style.padding.right
+
+
+proc measureChildren(nodes: var seq[Node]; index: int; limit, base: float32; distributes: bool) =
   for child in nodes.children(index):
-    if distributes and nodes[child].sizedByWidth:
+    if nodes[child].style.hasRelativeWidths:
+      nodes.measureRelative(child, if nodes[child].style.overlap: nodes[index].overlapBase(limit) else: base)
+    elif distributes and nodes[child].sizedByWidth:
       nodes.deferMeasure(child)
     else:
       nodes.measureChild(child, limit)
+
+
+proc measuredItem(nodes: seq[Node]; child: int; parent: ComputedStyle; base: float32): Item =
+  result = nodes.item(child, parent)
+  let style {.cursor.} = nodes[child].style
+
+  if not style.hasRelativeWidths:
+    return
+
+  let widths = style.resolveWidths(base)
+  result.minMain = max(widths.minimum, style.minSize)
+  result.maxMain = widths.maximum
+
+  if widths.length.isFixed:
+    result.main = widths.length.amount.bounded(widths.minimum, widths.maximum)
 
 
 proc isSized(node: Node; limit: float32): bool =
   node.sized and (not node.wraps or node.sizedLimit == limit)
 
 
-proc measure(nodes: var seq[Node]; index: int; available: float32; assigned = false) =
+proc hugged(nodes: seq[Node]; index: int): Vec2 =
   let style {.cursor.} = nodes[index].style
   let direction = style.direction
-  let outer = if style.width > 0 and not assigned: style.width else: available
-  let capped = if style.maxWidth > 0: min(outer, style.maxWidth) else: outer
-  let limit = max(capped - style.insetTotal.x, 0)
-
-  if nodes[index].isSized(limit):
-    return
-
-  nodes[index].sized = true
-  nodes[index].sizedLimit = limit
-  let distributes = nodes[index].wraps and direction == row and limit < Inf
-
-  if nodes[index].text.len > 0:
-    nodes.shapeLines(index, if style.wrap: limit else: Inf)
-
-  nodes.measureChildren(index, limit, distributes)
-
-  if distributes:
-    var items: seq[Item]
-
-    for child in nodes.flowChildren(index):
-      items.add nodes.item(child, style)
-
-    if nodes[index].text.len > 0:
-      items.add nodes[index].textItem
-
-    discard items.distribute(limit, style.gap, style.mainOverflow == fit)
-    nodes.remeasureWrapped(items, limit)
-
   var mainSum, crossMax: float32
   var count = 0
 
@@ -386,25 +517,62 @@ proc measure(nodes: var seq[Node]; index: int; available: float32; assigned = fa
   if count > 1:
     mainSum += style.gap * float32(count - 1)
 
-  var measured = axes(mainSum, crossMax, direction) + style.insetTotal
+  result = axes(mainSum, crossMax, direction) + style.insetTotal
 
-  if style.horizontalOverflow == fit: measured.x = 0
-  if style.verticalOverflow == fit: measured.y = 0
-  if style.width > 0: measured.x = style.width
-  if style.height > 0: measured.y = style.height
-  nodes[index].measured = style.limited(measured)
+  if style.horizontalOverflow == fit: result.x = 0
+  if style.verticalOverflow == fit: result.y = 0
+  result.x = style.width.pixelsOr(result.x)
+  result.y = style.height.pixelsOr(result.y)
+  result = style.limited(result)
+
+
+proc measure(nodes: var seq[Node]; index: int; available: float32; assigned = false) =
+  let style {.cursor.} = nodes[index].style
+  let direction = style.direction
+  let outer = if assigned: available else: style.width.pixelsOr(available)
+  let capped = min(outer, style.maxWidth.pixelsOr(Inf))
+  let limit = max(capped - style.insetTotal.x, 0)
+
+  if nodes[index].isSized(limit):
+    return
+
+  nodes[index].sized = true
+  nodes[index].sizedLimit = limit
+  let distributes = nodes[index].wraps and direction == row and limit < Inf
+
+  if nodes[index].text.len > 0:
+    nodes.shapeLines(index, if style.wrap: limit else: Inf)
+
+  let base = nodes.relativeBase(index, vec2(limit, 0)).x
+  nodes.measureChildren(index, limit, base, distributes)
+
+  if distributes:
+    var items: seq[Item]
+
+    for child in nodes.flowChildren(index):
+      items.add nodes.measuredItem(child, style, base)
+
+    if nodes[index].text.len > 0:
+      items.add nodes[index].textItem
+
+    discard items.distribute(limit, style.gap, style.mainOverflow == fit)
+    nodes.remeasureWrapped(items, limit)
+
+  nodes[index].measured = nodes.hugged(index)
 
 
 proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2)
 
 
-proc overlapSpan(align: Align; explicit, measured, available, marginStart, marginEnd: float32): (float32, float32) =
+proc overlapSpan(
+  align: Align;
+  explicit: Length;
+  measured, available, marginStart, marginEnd: float32
+): (float32, float32) =
   let room = max(available - marginStart - marginEnd, 0)
-  var length = measured
+  var length = explicit.pixelsOr(measured)
 
-  if explicit > 0:
-    length = explicit
-  elif align in {inherit, stretch}:
+  if not explicit.isFixed and align in {inherit, stretch}:
     length = room
 
   let offset =
@@ -440,6 +608,102 @@ proc stretchCross(node: Node; item: Item; available: float32): float32 =
   max(0'f32, available)
 
 
+proc crossLength(node: Node; item: Item; available: float32): float32 =
+  let room = available - item.marginCrossStart - item.marginCrossEnd
+  result = item.cross
+
+  if item.align == stretch and not item.explicitCross:
+    result = node.stretchCross(item, room)
+
+  if node.style.crossOverflow == fit:
+    result = min(result, max(room, 0))
+
+  result = result.bounded(item.minCross, item.maxCross)
+
+
+proc settle(nodes: var seq[Node]; index: int; width: float32)
+
+
+proc settleWidths(nodes: var seq[Node]; index: int; width, content: float32) =
+  if not nodes[index].relativeChildren:
+    return
+
+  let base = nodes.relativeBase(index, vec2(content, 0)).x
+  let inner = max(width - nodes[index].style.border * 2, 0)
+
+  for child in nodes.children(index):
+    nodes[child].resolveWidths(if nodes[child].style.overlap: inner else: base)
+
+
+proc settleItem(nodes: var seq[Node]; item: Item; width: float32) =
+  if item.node != noNode and nodes[item.node].settles:
+    nodes.settle(item.node, width)
+
+
+proc settleRow(nodes: var seq[Node]; index: int; content: float32) =
+  let style {.cursor.} = nodes[index].style
+  var items: seq[Item]
+
+  if nodes[index].text.len > 0:
+    items.add nodes[index].textItem
+
+  for child in nodes.flowChildren(index):
+    items.add nodes.item(child, style)
+
+  discard items.distribute(content, style.gap, style.mainOverflow == fit)
+
+  for item in items:
+    nodes.settleItem(item, item.main)
+
+
+proc settleColumn(nodes: var seq[Node]; index: int; content: float32) =
+  for child in nodes.flowChildren(index):
+    let item = nodes.item(child, nodes[index].style)
+    nodes.settleItem(item, nodes[index].crossLength(item, content))
+
+
+proc settleOverlap(nodes: var seq[Node]; child: int; width: float32) =
+  if not nodes[child].settles:
+    return
+
+  let style {.cursor.} = nodes[child].style
+  let margin = style.margin
+  let span = overlapSpan(style.alignSelf, style.width, nodes[child].measured.x, width, margin.left, margin.right)
+  nodes.settle(child, span[1])
+
+
+proc settleHeights(nodes: var seq[Node]; index: int) =
+  let style {.cursor.} = nodes[index].style
+
+  if not nodes[index].relativeChildren or not style.height.isFixed:
+    return
+
+  let content = max(nodes[index].measured.y - style.insetTotal.y, 0)
+  let base = nodes.relativeBase(index, vec2(0, content)).y
+
+  for child in nodes.flowChildren(index):
+    nodes[child].resolveRatio(base)
+
+
+proc settle(nodes: var seq[Node]; index: int; width: float32) =
+  let content = max(width - nodes[index].style.insetTotal.x, 0)
+  nodes.settleWidths(index, width, content)
+  nodes.settleHeights(index)
+
+  if nodes[index].style.direction == row:
+    nodes.settleRow(index, content)
+  else:
+    nodes.settleColumn(index, content)
+
+  for child in nodes.overlapChildren(index):
+    nodes.settleOverlap(child, max(width - nodes[index].style.border * 2, 0))
+
+  if nodes[index].style.followsWidth:
+    nodes[index].style.height = pixels(width / nodes[index].style.aspectRatio.get)
+
+  nodes[index].measured.y = nodes.hugged(index).y
+
+
 proc justifySpacing(justify: Justify; free: float32; count: int): tuple[lead, between: float32] =
   let total = count.float32
 
@@ -466,16 +730,8 @@ proc arrangeItem(
   crossAvailable: float32
 ): Vec2 =
   let direction = nodes[index].style.direction
-  var itemCross = item.cross
   let crossMargins = item.marginCrossStart + item.marginCrossEnd
-
-  if item.align == stretch and not item.explicitCross:
-    itemCross = nodes[index].stretchCross(item, crossAvailable - crossMargins)
-
-  if nodes[index].style.crossOverflow == fit:
-    itemCross = min(itemCross, max(crossAvailable - crossMargins, 0))
-
-  itemCross = itemCross.bounded(item.minCross, item.maxCross)
+  let itemCross = nodes[index].crossLength(item, crossAvailable)
   let crossOffset =
     case item.align
     of Align.center: item.marginCrossStart + (crossAvailable - itemCross - crossMargins) / 2
@@ -493,6 +749,18 @@ proc arrangeItem(
   axes(mainEnd, crossEnd, direction)
 
 
+proc resolveChildren(nodes: var seq[Node]; index: int; content: Vec2) =
+  if not nodes[index].relativeChildren:
+    return
+
+  let base = nodes.relativeBase(index, content)
+  let border = nodes[index].style.border * 2
+  let inner = max(nodes[index].size - vec2(border, border), vec2(0, 0))
+
+  for child in nodes.children(index):
+    nodes[child].resolveSizes(if nodes[child].style.overlap: inner else: base)
+
+
 proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
   nodes[index].position = position
   nodes[index].size = size
@@ -503,6 +771,7 @@ proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
   nodes[index].content = style.insetTotal
   let available = contentSize.main(direction)
   let crossAvailable = contentSize.cross(direction)
+  nodes.resolveChildren(index, contentSize)
 
   var items: seq[Item]
 
@@ -540,17 +809,42 @@ proc markWrapping(nodes: var seq[Node]; index: int) =
     nodes[parent].wraps = true
 
 
-proc markWrapping(nodes: var seq[Node]) =
+proc markRelative(nodes: var seq[Node]; index: int) =
+  let parent = nodes[index].parent
+
+  if nodes[index].style.hasRelativeSizes and nodes[index].kind == boxNode and parent != noNode:
+    nodes[parent].relativeChildren = true
+
+
+proc markRatio(nodes: var seq[Node]; index: int) =
+  nodes[index].style.followHeight()
+
+  if nodes[index].style.followsWidth:
+    nodes[index].settles = true
+
+  let parent = nodes[index].parent
+
+  if nodes[index].settles and nodes[index].kind == boxNode and parent != noNode:
+    nodes[parent].settles = true
+
+
+proc markNodes(nodes: var seq[Node]) =
   for index in countdown(nodes.high, 0):
     nodes.markWrapping(index)
+    nodes.markRelative(index)
+    nodes.markRatio(index)
 
 
 proc layout*(nodes: var seq[Node]; size: Vec2) =
   if nodes.len == 0:
     return
 
-  nodes.markWrapping()
+  nodes.markNodes()
   nodes.measure(0, size.x)
+
+  if nodes[0].settles:
+    nodes.settle(0, size.x)
+
   nodes.arrange(0, vec2(0, 0), size)
 
 
@@ -601,6 +895,10 @@ proc snapToPixels*(nodes: var seq[Node]; scale: float32) =
 
 proc measureFloating*(nodes: var seq[Node]; index: int; available: float32): Vec2 =
   nodes.measure(index, available)
+
+  if nodes[index].settles:
+    nodes.settle(index, nodes[index].measured.x)
+
   nodes[index].measured
 
 

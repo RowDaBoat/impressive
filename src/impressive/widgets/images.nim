@@ -3,6 +3,7 @@
 
 import std/hashes
 import std/macros
+import std/options
 import std/sets
 import std/tables
 import std/importutils
@@ -19,27 +20,48 @@ privateAccess(Handle)
 
 
 proc naturalSize(style: ComputedStyle; image: Image): Vec2 =
-  let pixels = vec2(image.width.float32, image.height.float32)
+  let extent = vec2(image.width.float32, image.height.float32)
 
-  if style.width > 0 and style.height > 0:
-    return vec2(style.width, style.height)
+  if extent.x <= 0 or extent.y <= 0:
+    return extent
 
-  if pixels.x <= 0 or pixels.y <= 0:
-    return pixels
+  if style.width.unit == Unit.pixels:
+    return vec2(style.width.amount, style.width.amount * extent.y / extent.x)
 
-  if style.width > 0:
-    return vec2(style.width, style.width * pixels.y / pixels.x)
+  if style.height.unit == Unit.pixels:
+    return vec2(style.height.amount * extent.x / extent.y, style.height.amount)
 
-  if style.height > 0:
-    return vec2(style.height * pixels.x / pixels.y, style.height)
+  extent
 
-  pixels
+
+proc keepRatio(ui: var Ui; node: int; image: Image) =
+  let style = ui.nodes[node].style
+
+  if style.aspectRatio.isNone:
+    ui.nodes[node].style.aspectRatio = aspectRatio(image.width / image.height).ratio
+
+  if style.width == auto and style.height == auto:
+    ui.nodes[node].style.width = image.width.float32.pixels
+
+
+proc isPercent(length: Length): bool =
+  length.unit == Unit.percent
 
 
 proc fitImage(ui: var Ui; node: int; image: Image) =
-  let size = ui.nodes[node].style.naturalSize(image)
-  ui.nodes[node].style.width = size.x
-  ui.nodes[node].style.height = size.y
+  let style = ui.nodes[node].style
+
+  if style.aspectRatio.isSome or style.width.isPercent or style.height.isPercent:
+    ui.keepRatio(node, image)
+    return
+
+  let size = style.naturalSize(image)
+
+  if style.width == auto:
+    ui.nodes[node].style.width = size.x.pixels
+
+  if style.height == auto:
+    ui.nodes[node].style.height = size.y.pixels
 
 
 proc imageAt*(
