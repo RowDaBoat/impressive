@@ -21,6 +21,7 @@ import curve
 import transform
 import colr
 import icons
+import payloads
 
 export vmath
 export chroma
@@ -30,6 +31,7 @@ export theme
 export image
 export transform.perspective
 export icons
+export payloads.Files, payloads.Url, payloads.Text, payloads.DragContent
 export curve.Anchor, curve.AnchorKind, curve.Knot, curve.anchor, curve.knot
 export layout.Placement
 export colr.ColorGlyph, colr.ColorRasterizer, colr.colrRasterizer
@@ -41,7 +43,7 @@ type
     left, right, middle
 
   EventKind* = enum
-    mouseMove, mouseDown, mouseUp, mouseScroll, keyDown, character
+    mouseMove, mouseDown, mouseUp, mouseScroll, keyDown, character, dragMove, dragLeave, dragRelease
 
   Modifier* = enum
     shift, control, alt, super
@@ -65,6 +67,11 @@ type
       key*: Key
     of character:
       rune*: Rune
+    of dragMove, dragRelease:
+      place*: Vec2
+      content*: DragContent
+    of dragLeave:
+      discard
 
   ButtonState = object
     down: bool
@@ -135,16 +142,27 @@ type
     dragged: bool
     dropTarget: bool
 
+  DropCandidate = object
+    id: Id
+    accepts: proc (payload: ref RootObj): bool {.nimcall.}
+
+  OutsideDrag = ref object of RootObj
+    content: DragContent
+
   DragDrop = object
     source: Id
+    outgoing: DragContent
+    outside: OutsideDrag
+    dropped: bool
     payload: ref RootObj
     target: Id
     released: bool
     cancelled: bool
     sources: HashSet[Id]
     previousSources: HashSet[Id]
+    candidates: seq[DropCandidate]
+    previousCandidates: seq[DropCandidate]
     targets: HashSet[Id]
-    previousTargets: HashSet[Id]
 
   Orientation* = enum
     horizontal, vertical
@@ -392,6 +410,10 @@ type
     read*: proc (): string
     write*: proc (text: string)
 
+  SystemDrag* = object
+    start*: proc (content: DragContent): bool
+    answer*: proc (accepted: bool)
+
   TextSnapshot = object
     text: string
     caret: int
@@ -560,6 +582,7 @@ type
     escapeTaken: bool
     pressChains: array[MouseButton, HashSet[Id]]
     dragDrop: DragDrop
+    systemDrag: SystemDrag
     indices: Table[Id, int]
     nodes: seq[Node]
     stack: seq[int]
@@ -575,6 +598,7 @@ const
   lineSlop = 4'f32
   multiClickInterval = 0.5
   multiClickSlop = 4'f32
+  outsideSource = hash("outsideDrag")
   lineScroll = 40'f32
   scrollGestureGap = 0.15
   scrollEdgeSlop = 0.5'f32
@@ -704,6 +728,10 @@ proc mouseCursor*(ui: Ui): MouseCursor =
 
 proc `clipboard=`*(ui: var Ui; clipboard: Clipboard) =
   ui.clipboard = clipboard
+
+
+proc `systemDrag=`*(ui: var Ui; systemDrag: SystemDrag) =
+  ui.systemDrag = systemDrag
 
 
 proc clipboardText*(ui: Ui): string =
@@ -2282,7 +2310,7 @@ proc turnedByShift(delta: Vec2; modifiers: set[Modifier]): Vec2 =
 
 
 proc apply(mouse: var Mouse; event: Event) =
-  if event.kind != character:
+  if event.kind in {mouseMove, mouseDown, mouseUp, mouseScroll, keyDown}:
     mouse.shift = shift in event.modifiers
     mouse.modifiers = event.modifiers
 
@@ -2304,7 +2332,22 @@ proc apply(mouse: var Mouse; event: Event) =
   of mouseScroll:
     mouse.scroll += event.delta.turnedByShift(event.modifiers)
     mouse.scrollPixels += event.pixelDelta.turnedByShift(event.modifiers)
+  of dragMove, dragRelease:
+    mouse.position = event.place
+  of dragLeave:
+    mouse.position = vec2(-Inf, -Inf)
   of keyDown, character:
+    discard
+
+
+proc collectDrag(ui: var Ui; event: Event) =
+  case event.kind
+  of dragMove, dragRelease:
+    ui.dragDrop.outside = OutsideDrag(content: event.content)
+    ui.dragDrop.dropped = event.kind == dragRelease
+  of dragLeave:
+    ui.dragDrop.outside = nil
+  else:
     discard
 
 
@@ -2326,6 +2369,7 @@ proc takeEscape(ui: var Ui): bool =
 proc endDrag(ui: var Ui) =
   ui.dragDrop.source = 0
   ui.dragDrop.payload = nil
+  ui.dragDrop.outgoing = DragContent()
   ui.dragDrop.target = 0
   ui.dragDrop.released = false
 
@@ -2333,15 +2377,60 @@ proc endDrag(ui: var Ui) =
 proc dropTargetUnder(ui: Ui): Id =
   var current = ui.hoverId
 
-  while current != 0 and current notin ui.dragDrop.previousTargets and current in ui.previousBounds:
+  while current != 0 and current notin ui.dragDrop.targets and current in ui.previousBounds:
     current = ui.previousBounds[current].parent
 
-  if current in ui.dragDrop.previousTargets:
+  if current in ui.dragDrop.targets:
     return current
+
+
+proc settleDropTargets(ui: var Ui) =
+  ui.dragDrop.targets.clear()
+
+  for candidate in ui.dragDrop.previousCandidates:
+    if candidate.accepts(ui.dragDrop.payload):
+      ui.dragDrop.targets.incl candidate.id
+
+
+proc findTarget(ui: var Ui) =
+  ui.settleDropTargets()
+  ui.dragDrop.target = ui.dropTargetUnder()
+
+
+proc trackOutsideDrag(ui: var Ui) =
+  ui.dragDrop.source = outsideSource
+  ui.dragDrop.payload = ui.dragDrop.outside
+  ui.dragDrop.released = ui.dragDrop.dropped
+  ui.findTarget()
+
+  if ui.dragDrop.dropped:
+    ui.dragDrop.outside = nil
+    ui.dragDrop.dropped = false
+  elif not ui.systemDrag.answer.isNil:
+    ui.systemDrag.answer(ui.dragDrop.target != 0)
+
+
+proc mouseInside(ui: Ui): bool =
+  let position = ui.mouse.position
+  position.x >= 0 and position.y >= 0 and position.x < ui.size.x and position.y < ui.size.y
+
+
+proc leavesWindow(ui: Ui): bool =
+  if ui.mouseInside or ui.dragDrop.outgoing.isEmpty or ui.systemDrag.start.isNil:
+    return false
+
+  ui.mouse.buttons[MouseButton.left].down and ui.systemDrag.start(ui.dragDrop.outgoing)
 
 
 proc trackDrag(ui: var Ui) =
   let button = ui.mouse.buttons[MouseButton.left]
+
+  if ui.dragDrop.source == outsideSource:
+    ui.endDrag()
+
+  if not ui.dragDrop.outside.isNil:
+    ui.trackOutsideDrag()
+    return
 
   let idle = not button.down and not button.released
 
@@ -2355,10 +2444,14 @@ proc trackDrag(ui: var Ui) =
     ui.endDrag()
     ui.dragDrop.cancelled = true
 
+  if ui.dragDrop.source != 0 and ui.leavesWindow():
+    ui.endDrag()
+    ui.dragDrop.cancelled = true
+
   if ui.dragDrop.source == 0:
     return
 
-  ui.dragDrop.target = ui.dropTargetUnder()
+  ui.findTarget()
   ui.dragDrop.released = button.released
 
 
@@ -2380,6 +2473,7 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; tim
   for event in events:
     ui.mouse.apply(event)
     ui.collectKeyboard(event)
+    ui.collectDrag(event)
 
   ui.hitTest()
   ui.trackDrag()
@@ -3183,9 +3277,8 @@ proc endFrame*(ui: var Ui): DrawList =
   ui.currentOrder.setLen(0)
   swap(ui.dragDrop.previousSources, ui.dragDrop.sources)
   ui.dragDrop.sources.clear()
-  swap(ui.dragDrop.previousTargets, ui.dragDrop.targets)
-  ui.dragDrop.targets.clear()
-
+  swap(ui.dragDrop.previousCandidates, ui.dragDrop.candidates)
+  ui.dragDrop.candidates.setLen(0)
   ui.settleFocus()
   ui.frontWindow = ui.currentFrontWindow
   ui.topOrder = ui.currentTopOrder

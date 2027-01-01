@@ -6,6 +6,7 @@ import std/strutils
 import std/sequtils
 import std/tables
 import std/browsers
+import std/os
 import std/monotimes
 from std/times import inNanoseconds
 import nglfw
@@ -173,6 +174,7 @@ const
   tray = class("tray")
   raised = class("raised")
   fruit = class("fruit")
+  dropPad = class("dropPad")
   fieldRow = class("fieldRow")
   warm = class("warm")
 
@@ -1035,6 +1037,10 @@ let theme = newTheme([
     outline 1,
     outlineColor accentColor
   ]),
+  rule(dropTarget(dropPad), [
+    outline 1,
+    outlineColor accentColor
+  ]),
   rule(dragged(selectableClass), [
     background edgeColor
   ]),
@@ -1647,6 +1653,9 @@ type
     blocked: bool
     carrying: bool
     drops: int
+    droppedFiles: seq[string]
+    droppedUrl: string
+    droppedText: string
     scrolled: float32
     menu: MenuState
     pinned: bool
@@ -2903,6 +2912,68 @@ proc dropDemo(ui: var Ui; interaction: var Interaction) =
     ui.text("carrying " & $interaction.carrying & ", drops " & $interaction.drops, [caption])
 
 
+const sampleFile = currentSourcePath().parentDir / "images" / "nimlogo.png"
+
+
+proc dragPad(ui: var Ui; title: string): Handle =
+  result = ui.box([pad, fruit], [width 132, height 56]):
+    ui.text(title, [caption])
+
+  ui.dragPreview(result):
+    ui.text(title, [label])
+
+
+proc dropBox(ui: var Ui; title, dropped: string): Handle =
+  ui.box([pad, dropPad], [width 140, height 56]):
+    ui.text(title, [caption])
+    ui.text(if dropped.len > 0: dropped else: "nothing yet", [label], [textAlign TextAlign.center])
+
+
+proc filesDemo(ui: var Ui; interaction: var Interaction) =
+  ui.box([group]):
+    let source = ui.dragPad("Drag this image")
+    ui.dragSource(source, Files(paths: @[sampleFile]))
+
+    let names = interaction.droppedFiles.mapIt(it.extractFilename).join(", ")
+    let target = ui.dropBox("Drop files here", names)
+    let drop = ui.dropTarget(target, Files)
+
+    if drop.dropped:
+      interaction.droppedFiles = drop.payload.paths
+
+
+proc urlDemo(ui: var Ui; interaction: var Interaction) =
+  ui.box([group]):
+    let source = ui.dragPad("Drag this link")
+    ui.dragSource(source, Url(address: "https://nim-lang.org"))
+
+    let target = ui.dropBox("Drop a link here", interaction.droppedUrl)
+    let drop = ui.dropTarget(target, Url)
+
+    if drop.dropped:
+      interaction.droppedUrl = drop.payload.address
+
+
+proc textDemo(ui: var Ui; interaction: var Interaction) =
+  ui.box([group]):
+    let source = ui.dragPad("Drag this text")
+    ui.dragSource(source, Text(content: "Hello from Impressive"))
+
+    let target = ui.dropBox("Drop text here", interaction.droppedText)
+    let drop = ui.dropTarget(target, Text)
+
+    if drop.dropped:
+      interaction.droppedText = drop.payload.content
+
+
+proc systemDragDemo(ui: var Ui; interaction: var Interaction) =
+  ui.section("Files, links and text"):
+    ui.filesDemo(interaction)
+    ui.urlDemo(interaction)
+    ui.textDemo(interaction)
+    ui.text("drag between the boxes, or to and from other apps", [caption])
+
+
 proc scrollDemo(ui: var Ui; interaction: var Interaction) =
   ui.section("Scroll"):
     let area = ui.box([pad]):
@@ -3807,6 +3878,7 @@ proc interactionWindow(ui: var Ui; state: var State) =
     ui.collapsingHeader(state.interactionExample.dragOpen, "Drag and drop, and scroll", [foldout]):
       ui.box([stack], [gap 16]):
         ui.dropDemo(state.interaction)
+        ui.systemDragDemo(state.interaction)
         ui.scrollDemo(state.interaction)
 
     ui.collapsingHeader(state.interactionExample.menuOpen, "Context menu", [foldout]):
@@ -4390,6 +4462,7 @@ var lastFrame = getTime()
 atlas.attach(liveView, liveTarget.texture.uint64)
 var ui = newImpressive(atlas, theme)
 ui.clipboard = window.clipboard
+ui.systemDrag = window.systemDrag
 var state = State(
   volume: 0.5,
   widgets: Widgets(

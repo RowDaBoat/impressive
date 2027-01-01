@@ -10,6 +10,7 @@ import std/importutils
 import vmath
 import ../style
 import ../core {.all.}
+import ../payloads
 
 privateAccess(Ui)
 privateAccess(Handle)
@@ -17,6 +18,8 @@ privateAccess(Mouse)
 privateAccess(ButtonState)
 privateAccess(Bounds)
 privateAccess(DragDrop)
+privateAccess(DropCandidate)
+privateAccess(OutsideDrag)
 
 type
   DragBox[T] = ref object of RootObj
@@ -68,7 +71,7 @@ proc startsDrag(ui: Ui; handle: Handle): bool =
   length(ui.mouse.position - button.pressPosition) > dragSlop and ui.heldInside(handle.id)
 
 
-proc holdSource(ui: var Ui; handle: Handle; payload: ref RootObj): bool =
+proc holdSource(ui: var Ui; handle: Handle; payload: ref RootObj; outgoing: DragContent): bool =
   ui.dragDrop.sources.incl handle.id
 
   if ui.dragDrop.source != handle.id and not ui.startsDrag(handle):
@@ -79,19 +82,35 @@ proc holdSource(ui: var Ui; handle: Handle; payload: ref RootObj): bool =
 
   ui.dragDrop.source = handle.id
   ui.dragDrop.payload = payload
+  ui.dragDrop.outgoing = outgoing
   true
 
 
 proc dragSource*[T](ui: var Ui; handle: Handle; payload: T): bool {.discardable.} =
-  ui.holdSource(handle, DragBox[T](value: payload))
+  ui.holdSource(handle, DragBox[T](value: payload), payload.toContent)
 
 
 proc payload(ui: Ui): ref RootObj =
   ui.dragDrop.payload
 
 
-proc carries[T](ui: Ui; kind: typedesc[T]): bool =
-  not ui.payload.isNil and ui.payload of DragBox[T]
+proc outsideContent(payload: ref RootObj): DragContent =
+  if payload of OutsideDrag:
+    return OutsideDrag(payload).content
+
+
+proc carries[T](payload: ref RootObj): bool {.nimcall.} =
+  if payload.isNil:
+    return false
+
+  payload of DragBox[T] or payload.outsideContent.offers(T)
+
+
+proc value[T](payload: ref RootObj; kind: typedesc[T]): T =
+  if payload of DragBox[T]:
+    return DragBox[T](payload).value
+
+  payload.outsideContent.fromContent(T)
 
 
 proc fractionIn(ui: Ui; id: Id): Vec2 =
@@ -103,12 +122,12 @@ proc fractionIn(ui: Ui; id: Id): Vec2 =
   (ui.mouse.position - bounds.position) / bounds.size
 
 
-proc holdTarget(ui: var Ui; handle: Handle): bool =
+proc holdTarget(ui: var Ui; handle: Handle; accepts: proc (payload: ref RootObj): bool {.nimcall.}): bool =
   if ui.disabledBox(handle):
     return false
 
-  ui.dragDrop.targets.incl handle.id
-  ui.dragDrop.target == handle.id
+  ui.dragDrop.candidates.add DropCandidate(id: handle.id, accepts: accepts)
+  ui.dragDrop.target == handle.id and accepts(ui.dragDrop.payload)
 
 
 proc released(ui: Ui): bool =
@@ -116,13 +135,13 @@ proc released(ui: Ui): bool =
 
 
 proc dropTarget*[T](ui: var Ui; handle: Handle; kind: typedesc[T]): Drop[T] =
-  if not ui.carries(T) or not ui.holdTarget(handle):
+  if not ui.holdTarget(handle, carries[T]):
     return
 
   Drop[T](
     over: true,
     dropped: ui.released,
-    payload: DragBox[T](ui.payload).value,
+    payload: ui.payload.value(T),
     at: ui.fractionIn(handle.id),
     target: handle.id
   )

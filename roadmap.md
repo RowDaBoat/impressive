@@ -40,8 +40,8 @@
 - [x] Double and triple click
 - [x] Mouse cursor shapes
 - [x] Clipboard: get and set text through platform-provided hooks, also usable by the app
-- [ ] Drag threshold
-- [ ] Drag and drop: sources, targets, payloads, peek before accepting
+- [x] Drag threshold
+- [x] Drag and drop: sources, targets, payloads, peek before accepting
 
 ## Text
 - [x] Any Unicode codepoint, baked on demand
@@ -138,7 +138,7 @@
 - [ ] Plots: line, shaded, bars, legends, axes
 - [ ] Custom drawing: lines, rects, quads and images inside a box
 - [ ] Add support for creating windows for menus overflowing the main window.
-- [ ] Add support for dragging and dropping form and to the OS.
+- [x] Add support for dragging and dropping from and to the OS.
 
 ## Later
 - [ ] Test harness: find nodes by text, simulate input

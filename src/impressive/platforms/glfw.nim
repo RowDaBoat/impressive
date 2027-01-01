@@ -8,6 +8,11 @@ import std/tables
 import std/unicode
 import nglfw
 import ../../impressive
+import systemdrags
+
+when defined(wayland):
+  import std/macros
+  import std/os
 
 const
   resizeDiagonalShape = 0x00036007
@@ -160,6 +165,33 @@ proc listen(window: Window) =
     listening.add window
 
 
+when defined(wayland):
+  macro glfwSources(): string =
+    let bindings = bindSym("getWaylandWindow").getImpl.lineInfoObj.filename
+    newLit bindings.parentDir.parentDir / "glfw" / "src"
+
+
+  {.compile("glfwdevice.c", "-I" & glfwSources()).}
+
+
+  proc impressiveGlfwDataDevice(): pointer {.importc, cdecl.}
+
+
+proc native(window: Window): NativeWindow =
+  when defined(windows):
+    NativeWindow(window: window.getWin32Window)
+  elif defined(macosx):
+    NativeWindow(window: cast[pointer](window.getCocoaWindow))
+  elif defined(wayland):
+    NativeWindow(
+      display: getWaylandDisplay(),
+      window: window.getWaylandWindow,
+      dataDevice: impressiveGlfwDataDevice()
+    )
+  else:
+    NativeWindow(display: getX11Display(), window: cast[pointer](window.getX11Window))
+
+
 proc pollModifiers(window: Window) =
   let modifiers = window.heldModifiers
 
@@ -184,6 +216,7 @@ proc events*(window: Window): seq[Event] =
       remaining.add (source, event)
 
   pending = remaining
+  result.add window.native.dragEvents
 
 
 proc size*(window: Window): Vec2 =
@@ -238,6 +271,10 @@ proc clipboard*(window: Window): Clipboard =
     read: proc (): string = window.readClipboard(),
     write: proc (text: string) = window.setClipboardString(text.cstring)
   )
+
+
+proc systemDrag*(window: Window): SystemDrag =
+  window.native.systemDrag
 
 
 proc setCursor*(window: Window; cursor: MouseCursor) =
