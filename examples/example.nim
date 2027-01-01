@@ -1244,10 +1244,19 @@ let theme = newTheme([
   rule(dockSplitterClass, [
     radius 2,
     hover [
-      background edgeColor
+      background color(0.30, 0.60, 1.00, 0.60)
     ],
     active [
       background accentColor
+    ]
+  ]),
+  rule(dockSplitterClass and dockAlignedClass, [
+    background goldColor
+  ]),
+  rule(dockGlowClass, [
+    background color(0.30, 0.60, 1.00, 0.45),
+    active [
+      background color(0.30, 0.60, 1.00, 0.70)
     ]
   ]),
   rule(dockMarkerClass, [
@@ -2590,10 +2599,9 @@ proc fruitPicker(ui: var Ui; choice: var Choice) =
       ui.option(index, fruit)
 
 
-proc impressiveMenu(ui: var Ui; menus: var Menus; docking: var Docking) =
+proc impressiveMenu(ui: var Ui; menus: var Menus) =
   ui.menu("Impressive"):
     menus.resetLayout = ui.menuItem("Reset Layout").clicked
-    ui.menuItem(docking.layout.central, "Central Panel")
     ui.separator()
     menus.quit = ui.menuItem("Quit").clicked
 
@@ -2615,7 +2623,7 @@ proc examplesMenu(ui: var Ui; layout: var LayoutExample; widgets: var WidgetsExa
 
 proc menuDemo(ui: var Ui; state: var State) =
   ui.menuBar(state.menus.state):
-    ui.impressiveMenu(state.menus, state.docking)
+    ui.impressiveMenu(state.menus)
     ui.examplesMenu(state.layout, state.widgetsExample, state.textExample, state.textInputExample,
       state.interactionExample, state.overlaysExample, state.listsExample, state.linesExample, state.numbersExample)
 

@@ -1,6 +1,7 @@
 {.localPassC: "-O3".}
 {.push stackTrace: off, lineTrace: off.}
 
+import std/algorithm
 import std/hashes
 import std/options
 import std/sets
@@ -23,9 +24,13 @@ privateAccess(DockDrop)
 privateAccess(DockBorder)
 privateAccess(DockPoint)
 privateAccess(DockGapChange)
+privateAccess(DockSnap)
+privateAccess(DockJoin)
+privateAccess(DockGrab)
 privateAccess(DockGrip)
 privateAccess(DockFrame)
 privateAccess(Bounds)
+privateAccess(DockNode)
 
 const
   dockBasis = 1'f32
@@ -37,12 +42,40 @@ const
   dockDragSlop = 4'f32
   dockGapExtent = 64'f32
   dockGripReach = 5'f32
+  dockTouch = 1'f32
+  dockSnapReach = 8'f32
+  dockCornerReach = 16'f32
+  dockGlowFalloff = [1'f32, 0.5, 0.2, 0.05, 0]
 
 type
   DockMetrics = object
     leaf: Vec2
     gap: Vec2
     thickness: Vec2
+
+  DockStretch = tuple[first, last: float32]
+
+  DockColumn = object
+    node: DockNode
+    length: float32
+    kept: bool
+
+  DockPart = object
+    node: DockNode
+    path: seq[int]
+    length: float32
+
+  DockCut = object
+    found: bool
+    side: int
+    content: DockPart
+    gap: float32
+    beyond: seq[DockPart]
+
+  DockRows = object
+    found: bool
+    first: DockNode
+    second: DockNode
 
   DockedTab = object
     shown: bool
@@ -143,22 +176,6 @@ proc dockMetrics(ui: var Ui): DockMetrics =
     gap: vec2(gap.minWidth.pixelsOr(0), gap.minHeight.pixelsOr(0)),
     thickness: vec2(across.width.pixelsOr(0), down.height.pixelsOr(0))
   )
-
-
-proc minimum(node: DockNode; orientation: Orientation; metrics: DockMetrics): float32 =
-  if node.gap:
-    return metrics.gap.along(orientation)
-
-  if node.kind == dockTabsKind:
-    return metrics.leaf.along(orientation)
-
-  let first = node.children[0].minimum(orientation, metrics)
-  let second = node.children[1].minimum(orientation, metrics)
-
-  if node.orientation == orientation:
-    return first + second + metrics.thickness.along(orientation)
-
-  max(first, second)
 
 
 proc splitCursor(orientation: Orientation): MouseCursor =
@@ -268,7 +285,84 @@ proc setFirst(node: var DockNode; first, total: float32; metrics: DockMetrics) =
     node.ratio = clamp((first - dockBasis) / free, 0, 1)
 
 
-proc resizeGap(
+proc gapPart(length: float32): DockPart =
+  DockPart(node: dockGap(), length: length)
+
+
+proc beside(first, second: DockPart; orientation: Orientation; metrics: DockMetrics): DockPart =
+  let thickness = metrics.thickness.along(orientation)
+  let total = first.length + thickness + second.length
+
+  if first.node.gap and second.node.gap:
+    return gapPart(total)
+
+  if first.node.gap and second.node.kind == dockSplitKind and second.node.orientation == orientation and
+    second.node.children[0].gap:
+    let gap = second.node.childLength(0, second.length, metrics)
+    let rest = DockPart(node: second.node.children[1], length: second.length - thickness - gap)
+    return gapPart(first.length + thickness + gap).beside(rest, orientation, metrics)
+
+  if second.node.gap and first.node.kind == dockSplitKind and first.node.orientation == orientation and
+    first.node.children[1].gap:
+    let gap = first.node.childLength(1, first.length, metrics)
+    let rest = DockPart(node: first.node.children[0], length: first.length - thickness - gap)
+    return rest.beside(gapPart(gap + thickness + second.length), orientation, metrics)
+
+  result = DockPart(node: dockSplit(orientation, 0.5, first.node, second.node), length: total)
+  result.node.setFirst(first.length, total, metrics)
+
+
+proc cutAcross(node: DockNode; orientation: Orientation; at, length, breadth: float32; metrics: DockMetrics): DockRows =
+  if node.kind == dockTabsKind:
+    return DockRows(found: node.gap, first: node, second: node)
+
+  let smallest = metrics.gap.along(orientation)
+
+  if node.orientation != orientation:
+    let widths = [node.childLength(0, breadth, metrics), node.childLength(1, breadth, metrics)]
+    let left = node.children[0].cutAcross(orientation, at, length, widths[0], metrics)
+    let right = node.children[1].cutAcross(orientation, at, length, widths[1], metrics)
+    let firsts = [DockPart(node: left.first, length: widths[0]), DockPart(node: right.first, length: widths[1])]
+    let seconds = [DockPart(node: left.second, length: widths[0]), DockPart(node: right.second, length: widths[1])]
+
+    if not left.found or not right.found:
+      return
+
+    let above = firsts[0].beside(firsts[1], node.orientation, metrics)
+    let below = seconds[0].beside(seconds[1], node.orientation, metrics)
+    return DockRows(found: true, first: above.node, second: below.node)
+
+  let thickness = metrics.thickness.along(orientation)
+  let first = DockPart(node: node.children[0], length: node.childLength(0, length, metrics))
+  let second = DockPart(node: node.children[1], length: node.childLength(1, length, metrics))
+
+  if abs(at - first.length) <= dockTouch * 1.5:
+    return DockRows(found: true, first: first.node, second: second.node)
+
+  if at < first.length:
+    let rest = first.length - at - thickness
+    result = first.node.cutAcross(orientation, at, first.length, breadth, metrics)
+    result.found = result.found and rest >= smallest
+    result.second = DockPart(node: result.second, length: rest).beside(second, orientation, metrics).node
+    return
+
+  let start = at - first.length - thickness
+  result = second.node.cutAcross(orientation, start, second.length, breadth, metrics)
+  result.found = result.found and start >= smallest
+  result.first = first.beside(DockPart(node: result.first, length: start), orientation, metrics).node
+
+
+proc onlyShown(node: DockNode): int =
+  if node.children[0].vacant:
+    return 1
+
+  if node.children[1].vacant:
+    return 0
+
+  -1
+
+
+proc resizeNear(
   node: var DockNode;
   near: int;
   orientation: Orientation;
@@ -280,33 +374,43 @@ proc resizeGap(
 
   if node.orientation != orientation:
     for child in node.children.mitems:
-      child.resizeGap(near, orientation, before, after, metrics)
+      child.resizeNear(near, orientation, before, after, metrics)
 
     return
 
-  if not node.bordersGap(near, orientation):
+  let only = node.onlyShown
+
+  if only >= 0:
+    node.children[only].resizeNear(near, orientation, before, after, metrics)
     return
 
   let kept = node.childLength(1 - near, before, metrics)
   let nearBefore = node.childLength(near, before, metrics)
   let nearAfter = max(after - metrics.thickness.along(orientation) - kept, 0)
   node.setFirst(if near == 0: nearAfter else: kept, after, metrics)
-  node.children[near].resizeGap(near, orientation, nearBefore, nearAfter, metrics)
+  node.children[near].resizeNear(near, orientation, nearBefore, nearAfter, metrics)
 
 
-proc gapMinimum(node: DockNode; near: int; orientation: Orientation; length: float32; metrics: DockMetrics): float32 =
-  if node.kind == dockSplitKind and node.orientation != orientation:
-    let first = node.children[0].gapMinimum(near, orientation, length, metrics)
-    let second = node.children[1].gapMinimum(near, orientation, length, metrics)
+proc nearMinimum(node: DockNode; near: int; orientation: Orientation; length: float32; metrics: DockMetrics): float32 =
+  if node.vacant:
+    return 0
+
+  if node.kind == dockTabsKind:
+    return if node.gap: metrics.gap.along(orientation) else: metrics.leaf.along(orientation)
+
+  if node.orientation != orientation:
+    let first = node.children[0].nearMinimum(near, orientation, length, metrics)
+    let second = node.children[1].nearMinimum(near, orientation, length, metrics)
     return max(first, second)
 
-  if node.kind == dockTabsKind or not node.bordersGap(near, orientation):
-    return node.minimum(orientation, metrics)
+  let only = node.onlyShown
+
+  if only >= 0:
+    return node.children[only].nearMinimum(near, orientation, length, metrics)
 
   let kept = node.childLength(1 - near, length, metrics)
   let nearLength = node.childLength(near, length, metrics)
-  let nearMinimum = node.children[near].gapMinimum(near, orientation, nearLength, metrics)
-  kept + metrics.thickness.along(orientation) + nearMinimum
+  kept + metrics.thickness.along(orientation) + node.children[near].nearMinimum(near, orientation, nearLength, metrics)
 
 
 proc resizeExtent(node: var DockNode; first, total, thickness: float32; minimums: array[2, float32]) =
@@ -334,7 +438,7 @@ proc resizeChildren(node: var DockNode; first, total: float32; metrics: DockMetr
 
   for index in 0 .. 1:
     before[index] = node.childLength(index, total, metrics)
-    minimums[index] = node.children[index].gapMinimum(1 - index, orientation, before[index], metrics)
+    minimums[index] = node.children[index].nearMinimum(1 - index, orientation, before[index], metrics)
 
   if node.centralSide >= 0 and node.extent > 0:
     node.resizeExtent(first, total, thickness, minimums)
@@ -343,7 +447,23 @@ proc resizeChildren(node: var DockNode; first, total: float32; metrics: DockMetr
 
   for index in 0 .. 1:
     let after = node.childLength(index, total, metrics)
-    node.children[index].resizeGap(1 - index, orientation, before[index], after, metrics)
+    node.children[index].resizeNear(1 - index, orientation, before[index], after, metrics)
+
+
+proc snapped(ui: Ui; center: float32): float32 =
+  result = center
+
+  if not ui.dockDragged:
+    return
+
+  var nearest = dockSnapReach
+
+  for snap in ui.dockSnaps:
+    let distance = abs(center - snap.center)
+
+    if distance <= nearest:
+      nearest = distance
+      result = snap.center
 
 
 proc resizeSplit(ui: var Ui; node: var DockNode; handle: Handle; box, splitter: Id; metrics: DockMetrics) =
@@ -351,13 +471,15 @@ proc resizeSplit(ui: var Ui; node: var DockNode; handle: Handle; box, splitter: 
 
   if handle.mouseDown:
     ui.grabOffset = ui.mouse.position.along(orientation) - ui.center(splitter, orientation)
+    ui.dockSnaps.setLen(0)
 
-  if not handle.held:
+  if not handle.held or ui.dockPressed.separates:
     return
 
   let bounds = ui.previousBounds.getOrDefault(box)
   let thickness = metrics.thickness.along(orientation)
-  let first = ui.mouse.position.along(orientation) - ui.grabOffset - bounds.position.along(orientation) - thickness / 2
+  let center = ui.snapped(ui.mouse.position.along(orientation) - ui.grabOffset)
+  let first = center - bounds.position.along(orientation) - thickness / 2
   node.resizeChildren(first, bounds.size.along(orientation), metrics)
 
 
@@ -370,8 +492,33 @@ proc doubleClicked(ui: Ui; handle: Handle): bool =
   handle.clicked and not ui.moved and ui.mouse.buttons[MouseButton.left].clicks == 2
 
 
-proc isEngaged(handle: Handle): bool =
-  handle.hovered or handle.held or handle.clicked
+proc released(ui: Ui; id: Id): bool =
+  ui.activeIds[MouseButton.left] == id and ui.mouse.buttons[MouseButton.left].released
+
+
+proc interactGrip(ui: var Ui; id: Id; disabled: bool): Handle =
+  let active = ui.activeIds[MouseButton.left]
+
+  if active != 0 and active != id:
+    return Handle(id: id)
+
+  ui.interact(id, disabled)
+
+
+proc isEngaged(ui: Ui; handle: Handle): bool =
+  handle.hovered or handle.held or handle.clicked or ui.released(handle.id)
+
+
+proc takeGrab(ui: var Ui; frame: DockFrame; path: seq[int]; box, splitter, grip: Id) =
+  if ui.dockGrab.space != frame.id or ui.dockGrab.path != path:
+    return
+
+  ui.dockGrab = DockGrab()
+
+  if ui.mouse.buttons[MouseButton.left].down:
+    ui.previousBounds.del(box)
+    ui.previousBounds.del(splitter)
+    ui.activeIds[MouseButton.left] = grip
 
 
 proc childSizing(node: DockNode; index: int; path: seq[int]): seq[Property] =
@@ -441,11 +588,13 @@ proc openSplit(
   let splitter = hash((box.id, hash("splitter")))
   node.adoptExtent(area, metrics)
   let class = dockSplitterClass.orientedClasses(orientation, [])
-  var handle = ui.interact(hash((box.id, hash("grip"))), ui.nodes[box.node].style.disabled)
+  let gripId = hash((box.id, hash("grip")))
+  ui.takeGrab(frame, path, box.id, splitter, gripId)
+  var handle = ui.interactGrip(gripId, ui.nodes[box.node].style.disabled)
   let barStyle = ui.computeChildStyle(handle, class, [])
   var grip = DockGrip(handle: handle, bar: splitter, path: path, orientation: orientation)
 
-  if handle.isEngaged:
+  if ui.isEngaged(handle):
     var resting = Handle(id: handle.id)
     grip.idle = ui.computeChildStyle(resting, class, [])
 
@@ -525,11 +674,11 @@ proc openEdge(ui: var Ui; frame: var DockFrame; edge: DockEdge; area: Vec2; metr
 
   let id = hash((frame.id, hash("edge"), ord(edge)))
   let style = [width(size.x), height(size.y), clickThrough(true)]
-  var handle = ui.interact(hash((id, hash("grip"))), ui.nodes[frame.root.node].style.disabled)
+  var handle = ui.interactGrip(hash((id, hash("grip"))), ui.nodes[frame.root.node].style.disabled)
   let computed = ui.computeStyle(handle, class, [], style, {})
   var grip = DockGrip(handle: handle, bar: id, edge: edge, orientation: edge.orientation)
 
-  if handle.isEngaged:
+  if ui.isEngaged(handle):
     var resting = Handle(id: handle.id)
     grip.idle = ui.computeStyle(resting, class, [], style, {})
 
@@ -571,19 +720,61 @@ proc openEdges(ui: var Ui; frame: var DockFrame; root: DockNode; area: Vec2; met
       ui.openEdge(frame, edge, area, metrics)
 
 
-proc openGrip(ui: var Ui; grip: var DockGrip) =
+proc panelStretches(ui: Ui; frame: DockFrame; grip: DockGrip): seq[DockStretch] =
   let axis = ord(grip.orientation)
-  var size = ui.previousBounds.getOrDefault(grip.bar).size
+  let bar = ui.previousBounds.getOrDefault(grip.bar)
 
-  if size[axis] <= 0:
+  for leaf in frame.leaves:
+    let panel = ui.previousBounds.getOrDefault(leaf.box)
+    let before = panel.position[axis] + panel.size[axis] < bar.position[axis] - dockTouch
+    let after = panel.position[axis] > bar.position[axis] + bar.size[axis] + dockTouch
+    let first = max(panel.position[1 - axis], bar.position[1 - axis])
+    let last = min(panel.position[1 - axis] + panel.size[1 - axis], bar.position[1 - axis] + bar.size[1 - axis])
+
+    if not before and not after and first < last and ui.shownTabs(leaf).len > 0:
+      result.add (first, last)
+
+
+proc handleStretch(ui: Ui; frame: DockFrame; grip: DockGrip; metrics: DockMetrics): DockStretch =
+  let axis = ord(grip.orientation)
+  let across = ui.mouse.position[1 - axis]
+  let crossing = metrics.thickness[1 - axis] + dockTouch
+  var stretches = ui.panelStretches(frame, grip)
+  stretches.sort()
+  var joined: DockStretch
+
+  for stretch in stretches:
+    if joined.last > joined.first and stretch.first <= joined.last + crossing:
+      joined.last = max(joined.last, stretch.last)
+    else:
+      joined = stretch
+
+    if across >= joined.first and across < joined.last:
+      result = joined
+
+
+proc openGrip(ui: var Ui; frame: DockFrame; grip: var DockGrip; metrics: DockMetrics) =
+  let axis = ord(grip.orientation)
+  let bar = ui.previousBounds.getOrDefault(grip.bar)
+  var stretch: DockStretch = (bar.position[1 - axis], bar.position[1 - axis] + bar.size[1 - axis])
+
+  if not grip.handle.held:
+    stretch = ui.handleStretch(frame, grip, metrics)
+
+  if not grip.handle.held and (bar.size[axis] <= 0 or stretch.last <= stretch.first):
     return
 
-  size[axis] += dockGripReach * 2
+  var size, fraction, offset: Vec2
+  size[axis] = bar.size[axis] + dockGripReach * 2
+  size[1 - axis] = stretch.last - stretch.first
+  fraction[axis] = 0.5
+  offset[1 - axis] = stretch.first - bar.position[1 - axis]
+
   var handle = grip.handle
   let computed = ui.computeStyle(handle, [], [], [width(size.x), height(size.y)], {})
   handle.node = ui.openFloating(handle, [], computed)
-  let center = Anchor(kind: boxAnchor, target: grip.bar, fraction: vec2(0.5, 0.5))
-  ui.nodes[handle.node].placement = placement(center, vec2(0.5, 0.5), pinned = true)
+  let start = Anchor(kind: boxAnchor, target: grip.bar, fraction: fraction, offset: offset)
+  ui.nodes[handle.node].placement = placement(start, fraction, pinned = true)
   ui.nodes[handle.node].style.cursor = ui.nodes[grip.node].style.cursor
   grip.handle.node = handle.node
 
@@ -679,17 +870,38 @@ proc pointed(ui: Ui; grip: DockGrip; sectioned: array[2, bool]; controls: seq[Cl
   DockPoint(side: side, whole: middle or not sectioned[side])
 
 
+proc atCorner(ui: Ui; frame: DockFrame; section: seq[int]; orientation: Orientation): bool =
+  let across = 1 - ord(orientation)
+  let bounds = ui.boxBounds(frame, section)
+  let reach = min(dockCornerReach, bounds.size[across] / 3)
+  let offset = ui.mouse.position[across] - bounds.position[across]
+  offset < reach or offset >= bounds.size[across] - reach
+
+
+proc outermost(point: DockPoint; sectioned: array[2, bool]): DockPoint =
+  let side = if sectioned[1 - point.side]: point.side else: 1 - point.side
+  DockPoint(side: side, whole: true)
+
+
 proc boxLength(ui: Ui; frame: DockFrame; path: seq[int]; orientation: Orientation): float32 =
   ui.boxBounds(frame, path).size.along(orientation)
 
 
-proc roomierSide(ui: Ui; frame: DockFrame; node: DockNode; path: seq[int]): int =
-  if node.centralSide >= 0:
-    return node.centralSide
+proc gapRoom(node: DockNode; near: int; orientation: Orientation; length: float32; metrics: DockMetrics): float32 =
+  length - metrics.thickness.along(orientation) - node.nearMinimum(near, orientation, length, metrics)
 
-  let first = ui.boxLength(frame, path & 0, node.orientation)
-  let second = ui.boxLength(frame, path & 1, node.orientation)
-  if first > second: 0 else: 1
+
+proc fitsGap(
+  ui: Ui;
+  frame: DockFrame;
+  root: var DockNode;
+  path: seq[int];
+  near: int;
+  orientation: Orientation;
+  metrics: DockMetrics
+): bool =
+  let length = ui.boxLength(frame, path, orientation)
+  root.nodeAt(path).gapRoom(near, orientation, length, metrics) >= metrics.gap.along(orientation)
 
 
 proc isGapAlong(root: var DockNode; path: seq[int]; orientation: Orientation): bool =
@@ -701,7 +913,8 @@ proc splitterChange(
   frame: DockFrame;
   root: var DockNode;
   grip: DockGrip;
-  controls: seq[ClipRect]
+  controls: seq[ClipRect];
+  metrics: DockMetrics
 ): DockGapChange =
   let path = grip.path
   let node = root.nodeAt(path)
@@ -712,102 +925,410 @@ proc splitterChange(
   for side in 0 .. 1:
     sectioned[side] = ui.isSectioned(frame, node.children[side], path & side, orientation, 1 - side)
 
-  let point = ui.pointed(grip, sectioned, controls)
+  var point = ui.pointed(grip, sectioned, controls)
+
+  if not point.whole:
+    let start = DockBorder(path: path & point.side, section: path & point.side)
+    let border = ui.borderAt(frame, node.children[point.side], start, orientation, 1 - point.side, false)
+
+    if ui.atCorner(frame, border.section, orientation):
+      point = point.outermost(sectioned)
 
   for side in 0 .. 1:
     let start = DockBorder(path: path & side, section: path & side)
     let whole = point.whole or side != point.side
     borders[side] = ui.borderAt(frame, node.children[side], start, orientation, 1 - side, whole)
 
+  let sharesGap = not point.whole and node.children[1 - point.side].bordersGap(point.side, orientation)
+
+  if sharesGap and not root.isGapAlong(borders[point.side].path, orientation):
+    return DockGapChange(
+      found: true,
+      removes: true,
+      separates: true,
+      path: path,
+      section: borders[point.side].section,
+      lit: point.side,
+      orientation: orientation,
+      side: point.side
+    )
+
   for side in [point.side, 1 - point.side]:
-    if root.isGapAlong(borders[side].path, orientation):
-      let partial = borders[side].section != path & side
-      return DockGapChange(
-        found: true, removes: true, partial: partial, path: borders[side].path, section: borders[side].section
-      )
+    let border = borders[side]
+
+    if root.isGapAlong(border.path, orientation):
+      return DockGapChange(found: true, removes: true, path: border.path, section: border.section, lit: side)
 
   if ui.isBlank(frame, borders[0].path) or ui.isBlank(frame, borders[1].path):
     return
 
-  let side = if point.whole: ui.roomierSide(frame, node, path) else: point.side
-  let section = if point.whole: path & side else: borders[side].section
-  DockGapChange(
-    found: true, partial: not point.whole, path: section, section: section, orientation: orientation, side: 1 - side
-  )
+  let fits = ui.fitsGap(frame, root, borders[point.side].section, 1 - point.side, orientation, metrics)
+  let side = if fits or not point.whole: point.side else: 1 - point.side
+  let section = borders[side].section
+
+  if not ui.fitsGap(frame, root, section, 1 - side, orientation, metrics):
+    return
+
+  DockGapChange(found: true, path: section, section: section, lit: side, orientation: orientation, side: 1 - side)
 
 
 proc edgeChange(
   ui: Ui;
   frame: DockFrame;
-  root: DockNode;
+  root: var DockNode;
   grip: DockGrip;
-  controls: seq[ClipRect]
+  controls: seq[ClipRect];
+  metrics: DockMetrics
 ): DockGapChange =
   let near = grip.edge.side
   let orientation = grip.orientation
   var sectioned: array[2, bool]
   sectioned[1 - near] = ui.isSectioned(frame, root, @[], orientation, near)
-  let point = ui.pointed(grip, sectioned, controls)
-  let border = ui.borderAt(frame, root, DockBorder(), orientation, near, point.whole)
+  var point = ui.pointed(grip, sectioned, controls)
+  var border = ui.borderAt(frame, root, DockBorder(), orientation, near, point.whole)
 
-  if ui.isBlank(frame, border.path):
+  if not point.whole and ui.atCorner(frame, border.section, orientation):
+    point = point.outermost(sectioned)
+    border = ui.borderAt(frame, root, DockBorder(), orientation, near, true)
+
+  if ui.isBlank(frame, border.path) or not ui.fitsGap(frame, root, border.section, near, orientation, metrics):
     return
 
+  let lit = if point.whole: near else: 1 - near
   DockGapChange(
-    found: true,
-    partial: not point.whole,
-    path: border.section,
-    section: border.section,
-    orientation: orientation,
-    side: near
+    found: true, path: border.section, section: border.section, lit: lit, orientation: orientation, side: near
   )
 
 
-proc lightSection(ui: var Ui; frame: DockFrame; grip: DockGrip; path: seq[int]) =
-  let axis = ord(grip.orientation)
+proc openLight(ui: var Ui; frame: DockFrame; id: Id; class: openArray[Class]; style: ComputedStyle; bounds: Bounds) =
   let root = ui.previousBounds.getOrDefault(frame.id).position
-  let bar = ui.previousBounds.getOrDefault(grip.bar)
-  let section = ui.boxBounds(frame, path)
-  var size = section.size
-  var offset = section.position - root
-  size[axis] = bar.size[axis]
-  offset[axis] = bar.position[axis] - root[axis]
-
-  var style = ui.nodes[grip.node].style
-  style.width = size.x.pixels
-  style.height = size.y.pixels
-  style.clickThrough = true
-  let light = Handle(id: hash((grip.bar, hash("section"))))
-  let class = ui.nodes[grip.node].classes
+  let light = Handle(id: id)
   let node = ui.openFloating(light, class, style)
-  ui.nodes[node].placement = placement(frame.root.anchor(vec2(0, 0), offset), vec2(0, 0), pinned = true)
+  ui.nodes[node].style.width = bounds.size.x.pixels
+  ui.nodes[node].style.height = bounds.size.y.pixels
+  ui.nodes[node].style.clickThrough = true
+  let start = frame.root.anchor(vec2(0, 0), bounds.position - root)
+  ui.nodes[node].placement = placement(start, vec2(0, 0), pinned = true)
   ui.closeBox(light)
+
+
+proc glowGradient(shade: Color; orientation: Orientation; lit: int): Gradient =
+  result.direction = if orientation == horizontal: Direction.row else: Direction.column
+
+  for strength in dockGlowFalloff:
+    result.colors.add color(shade.r, shade.g, shade.b, shade.a * strength)
+
+  if lit == 0:
+    result.colors.reverse()
+
+
+proc openGlow(ui: var Ui; frame: DockFrame; grip: DockGrip; change: DockGapChange; line: Bounds) =
+  let axis = ord(grip.orientation)
+  let class = dockGlowClass.orientedClasses(grip.orientation, [])
+  var handle = grip.handle
+  var style = ui.computeStyle(handle, class, [], [], {})
+  let filled = if change.separates: change.section else: change.path
+  let room = ui.boxLength(frame, filled, grip.orientation)
+  let depth = min(vec2(style.width.pixelsOr(0), style.height.pixelsOr(0))[axis], room)
+  var bounds = line
+  bounds.size[axis] = depth
+  bounds.position[axis] = if change.lit == 0: line.position[axis] - depth else: line.position[axis] + line.size[axis]
+  style.gradient = glowGradient(style.background, grip.orientation, change.lit)
+  style.background = color(0, 0, 0, 0)
+  ui.openLight(frame, hash((grip.bar, hash("glow"))), class, style, bounds)
+
+
+proc lightSide(ui: var Ui; frame: DockFrame; grip: DockGrip; change: DockGapChange) =
+  let axis = ord(grip.orientation)
+  let bar = ui.previousBounds.getOrDefault(grip.bar)
+  var section = ui.boxBounds(frame, change.section)
+  section.size[axis] = bar.size[axis]
+  section.position[axis] = bar.position[axis]
+  ui.openGlow(frame, grip, change, section)
+  let movesWhole = grip.edge == centerDrop and not change.separates
+  let line = if movesWhole: bar else: section
+  let node = ui.nodes[grip.node]
+  ui.openLight(frame, hash((grip.bar, hash("side"))), node.classes, node.style, line)
 
 
 proc lightBar(ui: var Ui; frame: DockFrame; grip: DockGrip; change: DockGapChange) =
   let splits = grip.edge == centerDrop
-  let dragged = grip.handle.held and ui.moved
-  let whole = if splits: dragged or not change.partial else: change.found and not change.partial
+  let movesWhole = grip.handle.held and not ui.dockPressed.separates
+  let partial = change.section.len > grip.path.len + 1
 
-  if whole:
+  if splits and (not change.found or movesWhole and (ui.moved or partial)):
     return
 
-  if change.partial:
-    ui.lightSection(frame, grip, change.section)
+  if change.found:
+    ui.lightSide(frame, grip, change)
 
   ui.nodes[grip.node].style = grip.idle
 
 
-proc engageGrip(ui: var Ui; frame: var DockFrame; root: var DockNode; grip: DockGrip; controls: seq[ClipRect]) =
+proc columnOf(root: var DockNode; bar: seq[int]): seq[int] =
+  let orientation = root.nodeAt(bar).orientation
+  result = bar
+
+  while result.len > 0 and root.nodeAt(result[0 .. ^2]).orientation == orientation:
+    result.setLen(result.len - 1)
+
+
+proc columnsTop(root: var DockNode; column: seq[int]; orientation: Orientation): seq[int] =
+  result = column
+
+  while result.len > 0 and root.nodeAt(result[0 .. ^2]).orientation != orientation:
+    result.setLen(result.len - 1)
+
+
+proc addColumns(node: DockNode; path: seq[int]; orientation: Orientation; columns: var seq[seq[int]]) =
+  if node.kind == dockTabsKind or node.orientation == orientation:
+    columns.add path
+    return
+
+  for index, child in node.children:
+    child.addColumns(path & index, orientation, columns)
+
+
+proc across(orientation: Orientation): Orientation =
+  if orientation == horizontal: vertical else: horizontal
+
+
+proc addParts(
+  node: DockNode;
+  path: seq[int];
+  orientation: Orientation;
+  length: float32;
+  metrics: DockMetrics;
+  parts: var seq[DockPart]
+) =
+  if node.kind == dockTabsKind or node.orientation != orientation:
+    parts.add DockPart(node: node, path: path, length: length)
+    return
+
+  for index, child in node.children:
+    child.addParts(path & index, orientation, node.childLength(index, length, metrics), metrics, parts)
+
+
+proc joinedParts(parts: seq[DockPart]; orientation: Orientation; metrics: DockMetrics): DockPart =
+  result = parts[^1]
+
+  for index in countdown(parts.high - 1, 0):
+    result = parts[index].beside(result, orientation, metrics)
+
+
+proc isInside(path, outer: seq[int]): bool =
+  path.len >= outer.len and path[0 ..< outer.len] == outer
+
+
+proc cutAtBar(ui: Ui; frame: DockFrame; root: var DockNode; bar: seq[int]; metrics: DockMetrics): DockCut =
+  let orientation = root.nodeAt(bar).orientation
+  let column = root.columnOf(bar)
+  var parts: seq[DockPart]
+  root.nodeAt(column).addParts(column, orientation, ui.boxLength(frame, column, orientation), metrics, parts)
+
+  for part in parts:
+    if ui.boxBounds(frame, part.path).isHidden:
+      return
+
+  var middle = 0
+
+  while not parts[middle].path.isInside(bar & 1):
+    inc middle
+
+  let gaps = [parts[middle - 1].node.gap, parts[middle].node.gap]
+
+  if gaps[0] == gaps[1]:
+    return
+
+  result = DockCut(found: true, side: if gaps[1]: 1 else: 0)
+
+  if result.side == 1:
+    result.content = parts[0 ..< middle].joinedParts(orientation, metrics)
+    result.gap = parts[middle].length
+    result.beyond = parts[middle + 1 .. ^1]
+  else:
+    result.content = parts[middle .. ^1].joinedParts(orientation, metrics)
+    result.gap = parts[middle - 1].length
+    result.beyond = parts[0 ..< middle - 1]
+
+
+proc sharedGap(cuts: seq[DockCut]; orientation: Orientation; metrics: DockMetrics): float32 =
+  let smallest = metrics.gap.along(orientation)
+  let leftover = metrics.thickness.along(orientation) + smallest
+  result = Inf
+
+  for cut in cuts:
+    result = min(result, cut.gap)
+
+  let shortest = result
+
+  for cut in cuts:
+    let extra = cut.gap - shortest
+
+    if extra > dockTouch and extra < leftover:
+      result = shortest - leftover
+
+  if result < smallest:
+    result = 0
+
+
+proc snapsBeside(ui: Ui; frame: DockFrame; root: var DockNode; grip: DockGrip; metrics: DockMetrics): seq[DockSnap] =
+  let own = ui.cutAtBar(frame, root, grip.path, metrics)
+
+  if not own.found:
+    return
+
+  let column = root.columnOf(grip.path)
+  let top = root.columnsTop(column, grip.orientation)
+  var columns: seq[seq[int]]
+  root.nodeAt(top).addColumns(top, grip.orientation, columns)
+  let index = columns.find(column)
+
+  for other in frame.grips:
+    let bounds = ui.previousBounds.getOrDefault(other.bar)
+
+    if other.edge != centerDrop or other.orientation != grip.orientation or bounds.isHidden:
+      discard
+    elif abs(columns.find(root.columnOf(other.path)) - index) == 1 and root.columnOf(other.path) in columns:
+      let cut = ui.cutAtBar(frame, root, other.path, metrics)
+      let center = (bounds.position + bounds.size / 2).along(grip.orientation)
+
+      if cut.found and cut.side == own.side and @[own, cut].sharedGap(grip.orientation, metrics) > 0:
+        let beside = root.columnOf(other.path)
+        let before = columns.find(beside) < index
+        result.add DockSnap(kind: joinSnap, column: beside, bar: other.path, center: center, before: before)
+
+
+proc snapsAlong(ui: Ui; frame: DockFrame; grip: DockGrip): seq[DockSnap] =
+  for other in frame.grips:
+    let parallel = other.edge == centerDrop and other.orientation == grip.orientation
+    let bounds = ui.previousBounds.getOrDefault(other.bar)
+
+    if parallel and not bounds.isHidden and not other.path.isInside(grip.path) and
+      ui.panelStretches(frame, other).len > 0:
+      let center = (bounds.position + bounds.size / 2).along(grip.orientation)
+      result.add DockSnap(kind: alignSnap, bar: other.path, center: center)
+
+
+proc alignedSnaps(ui: Ui; grip: DockGrip): seq[DockSnap] =
+  for snap in ui.dockSnaps:
+    if snap.kind != heldSnap and abs(snap.center - ui.center(grip.bar, grip.orientation)) <= dockTouch:
+      result.add snap
+
+
+proc joinColumns(frame: var DockFrame; root: var DockNode; grip: DockGrip; snaps: seq[DockSnap]) =
+  let column = root.columnOf(grip.path)
+  var join = DockJoin(columns: @[column], bars: @[grip.path], orientation: grip.orientation)
+
+  for snap in snaps:
+    let place = if snap.before: 0 else: join.columns.len
+
+    if snap.kind == joinSnap and snap.column notin join.columns:
+      join.columns.insert(snap.column, place)
+      join.bars.insert(snap.bar, place)
+
+  join.top = root.columnsTop(column, grip.orientation)
+  frame.joins.add join
+
+
+proc joins(snaps: seq[DockSnap]): bool =
+  for snap in snaps:
+    if snap.kind == joinSnap:
+      return true
+
+
+proc markAligned(ui: var Ui; node: int; orientation: Orientation) =
+  let class = dockSplitterClass.orientedClasses(orientation, [dockAlignedClass])
+  let bar = ui.nodes[node].style
+  var resting = Handle()
+  var style = ui.computeStyle(resting, class, [], [], {})
+  style.width = bar.width
+  style.height = bar.height
+  ui.nodes[node].style = style
+
+
+proc markSnaps(ui: var Ui; frame: DockFrame; grip: DockGrip; snaps: seq[DockSnap]) =
+  let held = ui.nodes[grip.node].style
+
+  for snap in snaps:
+    if snap.kind == alignSnap:
+      ui.markAligned(frame.splitters[snap.bar], grip.orientation)
+
+  for snap in snaps:
+    if snap.kind == joinSnap:
+      ui.nodes[frame.splitters[snap.bar]].style = held
+
+  if not snaps.joins:
+    ui.markAligned(grip.node, grip.orientation)
+
+
+proc snapGrip(ui: var Ui; frame: var DockFrame; root: var DockNode; grip: DockGrip; metrics: DockMetrics) =
+  if grip.handle.mouseDown:
+    ui.dockDragged = false
+
+  ui.dockDragged = ui.dockDragged or grip.handle.held and ui.moved
+
+  if ui.dockPressed.separates or ui.previousBounds.getOrDefault(grip.bar).isHidden:
+    return
+
+  ui.dockSnaps = ui.snapsAlong(frame, grip) & ui.snapsBeside(frame, root, grip, metrics)
+  let aligned = ui.alignedSnaps(grip)
+
+  if not ui.dockDragged or aligned.len == 0:
+    return
+
+  if not ui.released(grip.handle.id):
+    ui.markSnaps(frame, grip, aligned)
+  elif aligned.joins:
+    frame.joinColumns(root, grip, aligned)
+
+
+proc holds(node: DockNode; path: seq[int]): bool =
+  path.len == 0 or node.kind == dockSplitKind and node.children[path[0]].holds(path[1 .. ^1])
+
+
+proc isSeparable(root: var DockNode; change: DockGapChange): bool =
+  if not change.separates or not root.holds(change.section):
+    return false
+
+  let node = root.nodeAt(change.path)
+  node.orientation == change.orientation and node.children[1 - change.side].bordersGap(change.side, change.orientation)
+
+
+proc engageGrip(
+  ui: var Ui;
+  frame: var DockFrame;
+  root: var DockNode;
+  grip: DockGrip;
+  controls: seq[ClipRect];
+  metrics: DockMetrics
+) =
   let splits = grip.edge == centerDrop
   var change: DockGapChange
 
   if splits:
-    change = ui.splitterChange(frame, root, grip, controls)
+    change = ui.splitterChange(frame, root, grip, controls, metrics)
   else:
-    change = ui.edgeChange(frame, root, grip, controls)
+    change = ui.edgeChange(frame, root, grip, controls, metrics)
+
+  if grip.handle.mouseDown:
+    ui.dockPressed = change
+    ui.dockPressed.removes = false
+
+  if not root.isSeparable(ui.dockPressed):
+    ui.dockPressed.separates = false
+
+  if grip.handle.held and ui.dockPressed.separates:
+    change = ui.dockPressed
 
   ui.lightBar(frame, grip, change)
+
+  if splits and (grip.handle.held or ui.released(grip.handle.id)):
+    ui.snapGrip(frame, root, grip, metrics)
+
+  if grip.handle.held and ui.moved and ui.dockPressed.separates:
+    frame.gapChanges.add ui.dockPressed
+    ui.dockPressed = DockGapChange()
 
   if not splits and change.found and grip.handle.hovered and grip.handle.node > 0:
     ui.defaultCursor(grip.handle.node, pointerCursor)
@@ -816,17 +1337,23 @@ proc engageGrip(ui: var Ui; frame: var DockFrame; root: var DockNode; grip: Dock
     frame.gapChanges.add change
 
 
-proc openGrips(ui: var Ui; frame: var DockFrame; root: var DockNode) =
+proc outerLast(first, second: DockGrip): int =
+  let edges = cmp(first.edge != centerDrop, second.edge != centerDrop)
+  if edges != 0: edges else: cmp(second.path.len, first.path.len)
+
+
+proc openGrips(ui: var Ui; frame: var DockFrame; root: var DockNode; metrics: DockMetrics) =
   let controls = ui.controls(frame)
   let covered = ui.overControl(controls)
+  frame.grips.sort(outerLast)
 
   for grip in frame.grips.mitems:
     if grip.handle.held or not covered:
-      ui.openGrip(grip)
+      ui.openGrip(frame, grip, metrics)
 
   for grip in frame.grips:
-    if grip.handle.isEngaged:
-      ui.engageGrip(frame, root, grip, controls)
+    if ui.isEngaged(grip.handle):
+      ui.engageGrip(frame, root, grip, controls, metrics)
 
 
 proc openDockSpace*(ui: var Ui; site: Id; layout: var DockLayout; class: openArray[Class]; style: openArray[Property]) =
@@ -846,7 +1373,7 @@ proc openDockSpace*(ui: var Ui; site: Id; layout: var DockLayout; class: openArr
   let metrics = ui.dockMetrics
   ui.openNode(frame, layout.root, @[], sizing(@[], 1, horizontal), area, metrics)
   ui.openEdges(frame, layout.root, area, metrics)
-  ui.openGrips(frame, layout.root)
+  ui.openGrips(frame, layout.root, metrics)
   ui.dockFrames.add frame
 
 
@@ -1069,10 +1596,6 @@ proc shifted(ui: Ui): bool =
   ui.mouse.shift and not ui.floatLatch
 
 
-proc released(ui: Ui; id: Id): bool =
-  ui.activeIds[MouseButton.left] == id and ui.mouse.buttons[MouseButton.left].released
-
-
 proc dragOverDock(ui: var Ui; key: string; title: Handle) =
   if ui.dockFrames.len == 0 or not ui.shifted or not ui.moved:
     return
@@ -1281,11 +1804,15 @@ proc showsTab(frame: DockFrame; path: seq[int]): bool =
       return leaf.tabs.seen.len > 0
 
 
-proc vacant(frame: DockFrame; node: DockNode; path: seq[int]): bool =
+proc markVacant(frame: DockFrame; node: var DockNode; path: seq[int]) =
   if node.kind == dockTabsKind:
-    return not node.central and not node.gap and not frame.showsTab(path)
+    node.vacant = not node.central and not node.gap and not frame.showsTab(path)
+    return
 
-  frame.vacant(node.children[0], path & 0) and frame.vacant(node.children[1], path & 1)
+  for index in 0 .. 1:
+    frame.markVacant(node.children[index], path & index)
+
+  node.vacant = node.children[0].vacant and node.children[1].vacant
 
 
 proc hide(ui: var Ui; node: int) =
@@ -1304,7 +1831,7 @@ proc collapse(ui: var Ui; frame: DockFrame; node: DockNode; path: seq[int]) =
     return
 
   for index, child in node.children:
-    if frame.vacant(child, path & index):
+    if child.vacant:
       ui.hide(frame.boxes[path & index])
       ui.hide(frame.splitters[path])
     else:
@@ -1327,42 +1854,371 @@ proc unpaintEmpty(ui: var Ui; frame: DockFrame) =
       ui.unpaint(leaf.tabs.plainBody.node)
 
 
+proc withGap(
+  content: DockNode;
+  side: int;
+  orientation: Orientation;
+  length, total: float32;
+  metrics: DockMetrics
+): DockNode =
+  let thickness = metrics.thickness.along(orientation)
+
+  if side == 0:
+    result = dockSplit(orientation, 0, content, dockGap())
+    result.setFirst(length, total, metrics)
+    return
+
+  result = dockSplit(orientation, 1, dockGap(), content)
+  result.setFirst(total - thickness - length, total, metrics)
+
+
 proc insertGap(node: var DockNode; orientation: Orientation; index: int; length: float32; metrics: DockMetrics) =
   let thickness = metrics.thickness.along(orientation)
-  let room = length - thickness - node.minimum(orientation, metrics)
+  let room = node.gapRoom(index, orientation, length, metrics)
 
   if room < metrics.gap.along(orientation):
     return
 
   let extent = min(dockGapExtent, room)
-  let first = if index == 0: extent else: length - thickness - extent
-  let old = node
-
-  if index == 0:
-    node = dockSplit(orientation, 0, dockGap(), old)
-  else:
-    node = dockSplit(orientation, 1, old, dockGap())
-
-  node.setFirst(first, length, metrics)
+  let rest = length - thickness - extent
+  var content = node
+  content.resizeNear(index, orientation, length, rest, metrics)
+  node = content.withGap(1 - index, orientation, rest, length, metrics)
 
 
-proc removeGap(layout: var DockLayout; path: seq[int]) =
+proc areaAt(node: DockNode; path: seq[int]; area: Vec2; metrics: DockMetrics): Vec2 =
+  if path.len == 0:
+    return area
+
+  let index = path[0]
+  let inner = if node.onlyShown == index: area else: node.childArea(index, area, metrics)
+  node.children[index].areaAt(path[1 .. ^1], inner, metrics)
+
+
+proc removeGap(layout: var DockLayout; path: seq[int]; area: Vec2; metrics: DockMetrics) =
+  let index = path[^1]
   let parent = addr layout.root.nodeAt(path[0 .. ^2])
-  let kept = parent.children[1 - path[^1]]
+  let length = layout.root.areaAt(path[0 .. ^2], area, metrics).along(parent.orientation)
+  let before = parent[].childLength(1 - index, length, metrics)
+  var kept = parent.children[1 - index]
+  kept.resizeNear(index, parent.orientation, before, length, metrics)
   parent[] = kept
 
 
-proc changeGap(ui: var Ui; layout: var DockLayout; frame: DockFrame; change: DockGapChange) =
+proc pluckGap(node: var DockNode; near: int; length, taken: float32; metrics: DockMetrics) =
+  if node.children[near].gap:
+    let kept = node.children[1 - near]
+    node = kept
+    return
+
+  let nearLength = node.childLength(near, length, metrics)
+  let farLength = node.childLength(1 - near, length, metrics)
+  node.children[near].pluckGap(near, nearLength, taken, metrics)
+  node.setFirst(if near == 0: nearLength - taken else: farLength, length - taken, metrics)
+
+
+proc divideGap(
+  ui: Ui;
+  frame: DockFrame;
+  node: var DockNode;
+  path, section: seq[int];
+  side: int;
+  total: float32;
+  metrics: DockMetrics
+): seq[int] =
+  if section.len == 0:
+    return
+
+  let orientation = node.orientation
+  let index = section[0]
+  let length = ui.boxLength(frame, path & index, orientation)
+  let other = ui.boxBounds(frame, path & (1 - index))
+  var content = node.children[side]
+  var share = total
+
+  if content.orientation == orientation and not other.isHidden:
+    share = total - metrics.thickness.along(orientation) - other.size.along(orientation)
+    content.setFirst(if index == 0: share else: other.size.along(orientation), total, metrics)
+  elif not other.isHidden and not ui.isBlank(frame, path & (1 - index)):
+    let neighbor = content.children[1 - index]
+    content.children[1 - index] = neighbor.withGap(side, orientation, other.size.along(orientation), total, metrics)
+
+  let nested = content.children[index]
+  content.children[index] = nested.withGap(side, orientation, length, share, metrics)
+  node = content
+  index & ui.divideGap(frame, node.children[index], path & index, section[1 .. ^1], side, share, metrics)
+
+
+proc nearGap(node: DockNode; near: int; length: float32; metrics: DockMetrics): float32 =
+  if node.gap:
+    return length
+
+  node.children[near].nearGap(near, node.childLength(near, length, metrics), metrics)
+
+
+proc separateRows(
+  ui: Ui;
+  frame: DockFrame;
+  node: DockNode;
+  content: seq[int];
+  side: int;
+  lengths: array[2, float32];
+  metrics: DockMetrics
+): DockRows =
+  let rows = node.children[side]
+  let orientation = node.orientation
+  let across = orientation.across
+  let first = ui.boxBounds(frame, content & 0)
+  let second = ui.boxBounds(frame, content & 1)
+
+  if rows.orientation == orientation or first.isHidden or second.isHidden:
+    return
+
+  let height = ui.boxLength(frame, content, across)
+  let at = first.size.along(across)
+  result = node.children[1 - side].cutAcross(across, at, height, lengths[1 - side], metrics)
+
+  if not result.found:
+    return
+
+  let contents = [
+    DockPart(node: rows.children[0], length: lengths[side]),
+    DockPart(node: rows.children[1], length: lengths[side])
+  ]
+  let above = DockPart(node: result.first, length: lengths[1 - side])
+  let below = DockPart(node: result.second, length: lengths[1 - side])
+
+  if side == 0:
+    result.first = contents[0].beside(above, orientation, metrics).node
+    result.second = contents[1].beside(below, orientation, metrics).node
+  else:
+    result.first = above.beside(contents[0], orientation, metrics).node
+    result.second = below.beside(contents[1], orientation, metrics).node
+
+
+proc separate(
+  ui: Ui;
+  frame: DockFrame;
+  node: var DockNode;
+  content, section: seq[int];
+  side: int;
+  lengths: array[2, float32];
+  metrics: DockMetrics
+): seq[int] =
+  if section.len == 0:
+    return
+
+  let orientation = node.orientation
+  let far = 1 - side
+  let thickness = metrics.thickness.along(orientation)
+  let total = lengths[0] + thickness + lengths[1]
+
+  if node.children[far].gap:
+    return ui.divideGap(frame, node, content, section, side, total, metrics)
+
+  let rows = ui.separateRows(frame, node, content, side, lengths, metrics)
+
+  if rows.found:
+    let across = orientation.across
+    let index = section[0]
+    node = dockSplit(across, 0.5, rows.first, rows.second)
+    node.setFirst(ui.boxLength(frame, content & 0, across), ui.boxLength(frame, content, across), metrics)
+    let rest = section[1 .. ^1]
+    return index & ui.separate(frame, node.children[index], content & index, rest, side, lengths, metrics)
+
+  let taken = node.children[far].nearGap(side, lengths[far], metrics) + thickness
+  let share = lengths[side] + taken
+  node.children[far].pluckGap(side, lengths[far], taken, metrics)
+
+  let held = node.children[side]
+  node.children[side] = held.withGap(side, orientation, lengths[side], share, metrics)
+  node.setFirst(if side == 0: share else: total - thickness - share, total, metrics)
+  side & ui.divideGap(frame, node.children[side], content, section, side, share, metrics)
+
+
+proc separateSection(
+  ui: Ui;
+  frame: DockFrame;
+  root: var DockNode;
+  change: DockGapChange;
+  metrics: DockMetrics
+): seq[int] =
+  let path = change.path
+  let content = path & change.side
+  let section = change.section[content.len .. ^1]
+  let node = addr root.nodeAt(path)
+  let first = ui.boxLength(frame, path & 0, change.orientation)
+  let second = ui.boxLength(frame, path & 1, change.orientation)
+  path & ui.separate(frame, node[], content, section, change.side, [first, second], metrics)
+
+
+proc beyondGap(cut: DockCut; shared: float32; orientation: Orientation; metrics: DockMetrics): DockPart =
+  let thickness = metrics.thickness.along(orientation)
+  let extra = cut.gap - shared
+
+  if cut.beyond.len == 0:
+    return gapPart(extra - thickness)
+
+  result = cut.beyond.joinedParts(orientation, metrics)
+
+  if extra <= dockTouch:
+    return
+
+  if cut.side == 1:
+    return gapPart(extra - thickness).beside(result, orientation, metrics)
+
+  result = result.beside(gapPart(extra - thickness), orientation, metrics)
+
+
+proc stacked(parts: seq[DockPart]; heights: seq[float32]; orientation: Orientation; metrics: DockMetrics): DockNode =
+  var stack = DockPart(node: parts[0].node, length: heights[0])
+
+  for index in 1 .. parts.high:
+    stack = stack.beside(DockPart(node: parts[index].node, length: heights[index]), orientation, metrics)
+
+  stack.node
+
+
+proc joinedColumn(ui: Ui; frame: DockFrame; root: var DockNode; join: DockJoin; metrics: DockMetrics): DockColumn =
+  let orientation = join.orientation
+  let across = orientation.across
+  var cuts: seq[DockCut]
+  var heights: seq[float32]
+  var contents: seq[DockPart]
+  var ending = true
+
+  for index, bar in join.bars:
+    let cut = ui.cutAtBar(frame, root, bar, metrics)
+
+    if not cut.found:
+      return
+
+    cuts.add cut
+    contents.add cut.content
+    heights.add ui.boxLength(frame, join.columns[index], across)
+    ending = ending and cut.beyond.len == 0
+
+  let shared = cuts.sharedGap(orientation, metrics)
+
+  if shared <= 0:
+    return
+
+  let side = cuts[0].side
+  let total = ui.boxLength(frame, join.columns[0], orientation)
+  let thickness = metrics.thickness.along(orientation)
+  let content = DockPart(node: contents.stacked(heights, across, metrics), length: cuts[0].content.length)
+  var gap = gapPart(total - thickness - content.length)
+
+  if not ending:
+    var beyond: seq[DockPart]
+
+    for cut in cuts:
+      beyond.add cut.beyondGap(shared, orientation, metrics)
+
+    let rest = DockPart(node: beyond.stacked(heights, across, metrics), length: gap.length - thickness - shared)
+    let parts = if side == 1: [gapPart(shared), rest] else: [rest, gapPart(shared)]
+    gap = parts[0].beside(parts[1], orientation, metrics)
+
+  let halves = if side == 1: [content, gap] else: [gap, content]
+  DockColumn(node: halves[0].beside(halves[1], orientation, metrics).node, kept: true)
+
+
+proc sharedLength(node: DockNode; path: seq[int]; length: float32; metrics: DockMetrics): float32 =
+  if path.len == 0:
+    return length
+
+  node.children[path[0]].sharedLength(path[1 .. ^1], node.childLength(path[0], length, metrics), metrics)
+
+
+proc mergeColumns(
+  node: DockNode;
+  path: seq[int];
+  length: float32;
+  join: DockJoin;
+  joined: DockColumn;
+  metrics: DockMetrics
+): DockColumn =
+  if path == join.columns[0]:
+    return joined
+
+  if path in join.columns:
+    return DockColumn()
+
+  if node.kind == dockTabsKind or node.orientation == join.orientation:
+    return DockColumn(node: node, length: length, kept: true)
+
+  var columns: array[2, DockColumn]
+
+  for index in 0 .. 1:
+    let share = node.childLength(index, length, metrics)
+    columns[index] = node.children[index].mergeColumns(path & index, share, join, joined, metrics)
+
+  for index in 0 .. 1:
+    if not columns[index].kept:
+      return columns[1 - index]
+
+  let total = columns[0].length + metrics.thickness.along(node.orientation) + columns[1].length
+  result = DockColumn(node: node, length: total, kept: true)
+  result.node.children = @[columns[0].node, columns[1].node]
+  result.node.setFirst(columns[0].length, total, metrics)
+
+
+proc applyJoin(ui: var Ui; layout: var DockLayout; frame: DockFrame; join: DockJoin) =
+  let metrics = ui.dockMetrics
+  let top = addr layout.root.nodeAt(join.top)
+  let across = top.orientation
+  let total = ui.boxLength(frame, join.top, across)
+  var joined = ui.joinedColumn(frame, layout.root, join, metrics)
+
+  if not joined.kept:
+    return
+
+  joined.length = metrics.thickness.along(across) * float32(join.columns.len - 1)
+
+  for column in join.columns:
+    joined.length += top[].sharedLength(column[join.top.len .. ^1], total, metrics)
+
+  let merged = top[].mergeColumns(join.top, total, join, joined, metrics)
+  top[] = merged.node
+
+
+proc barBounds(ui: Ui; frame: DockFrame; path: seq[int]): Bounds =
+  ui.previousBounds.getOrDefault(ui.nodes[frame.splitters[path]].id)
+
+
+proc separateGap(ui: var Ui; layout: var DockLayout; frame: DockFrame; change: DockGapChange) =
+  let metrics = ui.dockMetrics
+  let path = ui.separateSection(frame, layout.root, change, metrics)
+
   if change.removes:
-    layout.removeGap(change.path)
+    layout.removeGap(path & (1 - change.side), ui.boxBounds(frame, @[]).size, metrics)
+    return
+
+  ui.cursorId = ui.activeIds[MouseButton.left]
+  ui.activeIds[MouseButton.left] = 0
+  let shared = ui.barBounds(frame, change.path)
+  ui.dockSnaps = @[DockSnap(center: (shared.position + shared.size / 2).along(change.orientation))]
+  ui.dockGrab = DockGrab(space: frame.id, path: path)
+
+
+proc changeGap(ui: var Ui; layout: var DockLayout; frame: DockFrame; change: DockGapChange) =
+  if change.separates:
+    ui.separateGap(layout, frame, change)
+    return
+
+  let metrics = ui.dockMetrics
+
+  if change.removes:
+    layout.removeGap(change.path, ui.boxBounds(frame, @[]).size, metrics)
     return
 
   let length = ui.boxLength(frame, change.path, change.orientation)
-  layout.root.nodeAt(change.path).insertGap(change.orientation, change.side, length, ui.dockMetrics)
+  layout.root.nodeAt(change.path).insertGap(change.orientation, change.side, length, metrics)
 
 
 proc closeDockSpace*(ui: var Ui; layout: var DockLayout): Handle {.discardable.} =
   var frame = ui.dockFrames.pop()
+  frame.markVacant(layout.root, @[])
   ui.collapse(frame, layout.root, @[])
   ui.unpaintEmpty(frame)
 
@@ -1373,6 +2229,9 @@ proc closeDockSpace*(ui: var Ui; layout: var DockLayout): Handle {.discardable.}
 
   for change in frame.gapChanges:
     ui.changeGap(layout, frame, change)
+
+  for join in frame.joins:
+    ui.applyJoin(layout, frame, join)
 
   if frame.dropped.found:
     if frame.dropped.moving:

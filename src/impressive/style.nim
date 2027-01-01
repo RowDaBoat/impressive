@@ -291,6 +291,8 @@ const
   dockCentralClass* = class("dockCentral")
   dockGapClass* = class("dockGap")
   dockEdgeClass* = class("dockEdge")
+  dockAlignedClass* = class("dockAligned")
+  dockGlowClass* = class("dockGlow")
   dockTargetClass* = class("dockTarget")
   dockMarkerClass* = class("dockMarker")
   dockGhostClass* = class("dockGhost")

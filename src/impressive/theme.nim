@@ -463,6 +463,14 @@ let builtinRules = @[
     direction Direction.column,
     align Align.stretch
   ]),
+  rule(dockGlowClass, [
+    clickThrough true,
+    width 24
+  ]),
+  rule(dockGlowClass and widgetVerticalClass, [
+    width auto,
+    height 24
+  ]),
   rule(dockTargetClass, [
     clickThrough true,
     zOrder 1

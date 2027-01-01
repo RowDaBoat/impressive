@@ -229,6 +229,7 @@ type
     active*: string
     central*: bool
     gap*: bool
+    vacant: bool
 
   DockLayout* = object
     root*: DockNode
@@ -329,11 +330,33 @@ type
   DockGapChange = object
     found: bool
     removes: bool
-    partial: bool
+    separates: bool
     path: seq[int]
     section: seq[int]
+    lit: int
     orientation: Orientation
     side: int
+
+  DockSnapKind = enum
+    heldSnap, alignSnap, joinSnap
+
+  DockSnap = object
+    kind: DockSnapKind
+    column: seq[int]
+    bar: seq[int]
+    center: float32
+    before: bool
+
+  DockJoin = object
+    top: seq[int]
+    columns: seq[seq[int]]
+    bars: seq[seq[int]]
+    side: int
+    orientation: Orientation
+
+  DockGrab = object
+    space: Id
+    path: seq[int]
 
   DockGrip = object
     handle: Handle
@@ -352,6 +375,7 @@ type
     dropped: DockDrop
     undocked: seq[string]
     gapChanges: seq[DockGapChange]
+    joins: seq[DockJoin]
     grips: seq[DockGrip]
     ghost: string
     boxes: Table[seq[int], int]
@@ -472,6 +496,10 @@ type
     tabFrames: seq[TabsFrame]
     dockFrames: seq[DockFrame]
     dockPresent: Table[Id, HashSet[string]]
+    dockPressed: DockGapChange
+    dockGrab: DockGrab
+    dockSnaps: seq[DockSnap]
+    dockDragged: bool
     windowRecords: Table[string, WindowState]
     pendingWindows: Table[string, WindowState]
     persistedWindows: Table[string, WindowState]
