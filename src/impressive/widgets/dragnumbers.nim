@@ -223,9 +223,7 @@ proc scrubNumber(
     ui.fillLabel(result, value, format, options)
 
   ui.closeBox(result)
-
-  if result.hovered or result.held:
-    ui.mouseCursor = horizontalCursor
+  ui.defaultCursor(result.node, horizontalCursor)
 
 
 proc dragNumber(

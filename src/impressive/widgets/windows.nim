@@ -259,7 +259,7 @@ proc showResizeCursor(ui: var Ui; frame: Handle; state: WindowState; style: Comp
   let cursor = cursorFor(ui.hoveredEdges(frame))
 
   if cursor != arrowCursor:
-    ui.mouseCursor = cursor
+    ui.defaultCursor(frame.node, cursor)
 
 
 proc applySize(ui: var Ui; window: Handle; state: var WindowState) =

@@ -177,9 +177,6 @@ proc resizeSplit(ui: var Ui; node: var DockNode; box, splitter: Id; metrics: Doc
   let orientation = node.orientation
   let handle = ui.peekAt(splitter, dockSplitterClass.orientedClasses(orientation, []), [], false)
 
-  if handle.hovered or handle.held:
-    ui.mouseCursor = orientation.splitCursor
-
   if handle.mouseDown:
     ui.grabOffset = ui.mouse.position.along(orientation) - ui.center(splitter, orientation)
 
@@ -328,6 +325,7 @@ proc openSplit(
   ui.resizeSplit(node, box.id, splitter, metrics)
   ui.openNode(frame, node.children[0], path & 0, node.childSizing(0, path), node.childArea(0, area, metrics), metrics)
   let bar = ui.openBox(splitter, "", dockSplitterClass.orientedClasses(orientation, []), [], false)
+  ui.defaultCursor(bar.node, orientation.splitCursor)
   ui.closeBox(bar)
   frame.boxes[path] = box.node
   frame.splitters[path] = bar.node

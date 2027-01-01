@@ -90,6 +90,7 @@ proc scrollbarAt*(
   result.changed = moved != offset
   offset = moved
   ui.scrollParts(result, offset, content, viewport, orientation)
+  ui.defaultCursor(result.node, arrowCursor)
   ui.closeBox(result)
 
 

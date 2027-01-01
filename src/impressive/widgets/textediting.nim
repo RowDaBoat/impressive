@@ -10,6 +10,7 @@ import std/unicode
 import std/importutils
 import vmath
 import ../style
+import ../layout
 import ../text
 import ../core {.all.}
 
@@ -44,6 +45,8 @@ type
   Geometry = object
     shape: TextShape
     lines: seq[TextLine]
+    textAlign: TextAlign
+    available: float32
     starts: seq[int]
     stops: seq[int]
 
@@ -180,8 +183,10 @@ proc shapeOf(atlas: Atlas; text: string; style: ComputedStyle): TextShape =
 
 proc geometry(atlas: Atlas; text: string; layout: TextLayout): Geometry =
   result.shape = atlas.shapeOf(text, layout.style)
-  result.lines = result.shape.wrapLines(layout.width, layout.style.wrap, layout.style.maxLines, layout.style.ellipsis)
+  result.lines = result.shape.styledLines(layout.style, layout.width)
   result.stops = text.clusterStops
+  result.textAlign = layout.style.textAlign
+  result.available = if layout.width < Inf: layout.width else: 0
 
   for line in result.lines:
     result.starts.add result.shape.offsets[line.first]
@@ -195,8 +200,12 @@ proc indexOf(geometry: Geometry; offset: int): int =
   min(geometry.shape.offsets.lowerBound(offset), geometry.shape.offsets.high)
 
 
+proc lineLeft(geometry: Geometry; line: int): float32 =
+  geometry.textAlign.lineStart(geometry.available, geometry.lines[line].width)
+
+
 proc lineOrigin(geometry: Geometry; line: int): float32 =
-  geometry.shape.positions[geometry.lines[line].first]
+  geometry.shape.positions[geometry.lines[line].first] - geometry.lineLeft(line)
 
 
 proc xOf(geometry: Geometry; offset: int): float32 =
@@ -208,6 +217,14 @@ proc lineTop(geometry: Geometry; line: int): float32 =
 
 
 proc lineHeight(geometry: Geometry; line: int): float32 =
+  geometry.lines[line].height
+
+
+proc textTop(geometry: Geometry; line: int): float32 =
+  geometry.lines[line].textTop
+
+
+proc textHeight(geometry: Geometry; line: int): float32 =
   geometry.lines[line].ascent - geometry.lines[line].descent
 
 
@@ -238,7 +255,7 @@ iterator ownedStops(geometry: Geometry; line: int): int =
 
 proc lineAt(geometry: Geometry; y: float32): int =
   for index, line in geometry.lines:
-    if y < line.top + line.ascent - line.descent:
+    if y < line.top + line.height:
       return index
 
   geometry.lines.high
@@ -983,10 +1000,10 @@ proc claimFocus(ui: var Ui; id: Id; disabled: bool) =
 
 
 proc showTextCursor(ui: var Ui; surfaces: openArray[Id]) =
-  let held = ui.mouse.buttons[MouseButton.left].down and ui.activeIds[MouseButton.left] in surfaces
-
-  if ui.hoverId in surfaces or held:
-    ui.mouseCursor = textCursor
+  for node in ui.stack:
+    if ui.nodes[node].id in surfaces:
+      ui.defaultCursor(node, textCursor)
+      return
 
 
 proc shownText(text, placeholder: string): string =
@@ -1007,7 +1024,7 @@ proc textProperties(style: openArray[Property]; layout: openArray[Property]): se
   result = @layout
 
   for property in style:
-    if property.kind in {PropertyKind.font, PropertyKind.fontSize, PropertyKind.language}:
+    if property.kind in {PropertyKind.font, PropertyKind.fontSize, PropertyKind.language, PropertyKind.lineHeight}:
       result.add property
 
 
@@ -1024,7 +1041,7 @@ proc fitLine(ui: var Ui; line: Handle) =
 
   let style = ui.nodes[line.node].style
   let metrics = ui.atlas.lineMetrics(style.font, style.fontSize)
-  let lineHeight = metrics.ascent - metrics.descent + style.insets.y
+  let lineHeight = style.lineHeightOr(metrics.ascent - metrics.descent) + style.insets.y
   ui.nodes[line.node].style.minHeight = max(style.minHeight.pixelsOr(0), lineHeight).pixels
 
 
@@ -1037,7 +1054,7 @@ proc visibleEnd(geometry: Geometry; line: int; x: float32): float32 =
   let shown = geometry.lines[line]
 
   if shown.ellipsis:
-    return min(x, shown.width)
+    return min(x, geometry.lineLeft(line) + shown.width)
 
   x
 
@@ -1051,7 +1068,7 @@ proc selectionPart(
   breakWidth: float32;
   origin: Vec2
 ) =
-  let startX = if line == lines.a: geometry.xOf(edit.selectionStart) else: 0'f32
+  let startX = if line == lines.a: geometry.xOf(edit.selectionStart) else: geometry.lineLeft(line)
   let fullEndX =
     if line == lines.b: geometry.xOf(edit.selectionEnd)
     else: geometry.xOf(geometry.lineEnd(line)) + breakWidth
@@ -1096,14 +1113,14 @@ proc selectionParts(
 
 proc caretPart(ui: var Ui; geometry: Geometry; offset: int; caret: ComputedStyle) =
   let line = geometry.lineOf(offset)
-  let extent = geometry.lineHeight(line) - caret.margin.top - caret.margin.bottom
+  let extent = geometry.textHeight(line) - caret.margin.top - caret.margin.bottom
 
   if extent <= 0:
     return
 
   let part = ui.boxAt(hash("caret"), "", [widgetCaretClass], [height(extent)])
   ui.nodes[part.node].style.margin.left += geometry.xOf(offset)
-  ui.nodes[part.node].style.margin.top += geometry.lineTop(line)
+  ui.nodes[part.node].style.margin.top += geometry.textTop(line)
   ui.closeBox(part)
 
 

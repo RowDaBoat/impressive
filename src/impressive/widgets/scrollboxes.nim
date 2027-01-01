@@ -136,6 +136,7 @@ proc scrollCorner(ui: var Ui; bar: Handle) =
     return
 
   let corner = ui.boxAt(hash("corner"), "", [widgetCornerClass], [width(ui.barWidth(bar))])
+  ui.defaultCursor(corner.node, arrowCursor)
   ui.closeBox(corner)
 
 
@@ -147,6 +148,7 @@ proc bottomBar(ui: var Ui; frame: ScrollFrame; offset: var float32; bar: Handle)
   ])
   ui.linkScrollBar(horizontalBar, frame.viewport.id, horizontal)
   ui.scrollCorner(bar)
+  ui.defaultCursor(row.node, arrowCursor)
   ui.closeBox(row)
 
 

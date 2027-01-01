@@ -3,6 +3,7 @@
 
 import std/algorithm
 import std/hashes
+import std/options
 import std/tables
 import std/importutils
 import vmath
@@ -38,7 +39,7 @@ type
   LinkReport = object
     hovered: string
     clicked: string
-    pointing: bool
+    cursor: Option[MouseCursor]
 
 const noLink = -1
 
@@ -128,6 +129,10 @@ proc addSpans(ui: var Ui; node: int; ranges: seq[Slice[int]]; states: LinkStates
   for index, range in ranges:
     let style = ui.spanStyle(node, states, index, base)
     ui.nodes[node].spans.add TextSpan(first: range.a, last: range.b + 1, style: style)
+
+
+proc linkCursor(ui: Ui; node, index: int): Option[MouseCursor] =
+  some(ui.nodes[node].spans[index].style.cursor.get(pointerCursor))
 
 
 proc linkId(owner: Id; range: Slice[int]): Id =
@@ -234,7 +239,7 @@ proc linkLabel(ui: var Ui; label: var Handle; text: string; layout: TextLayout) 
   label.clickedLink = text.linkText(ranges, ui.clickedRange(label, pointer, focus, shortcut))
 
   if ui.pointing(pointer.hovered, shortcut):
-    ui.mouseCursor = pointerCursor
+    ui.nodes[label.node].style.cursor = ui.linkCursor(label.node, pointer.hovered)
 
 
 proc pressesLink(ui: Ui; enabled: bool; text: string; geometry: Geometry; surfaces: openArray[Id]; origin: Vec2): bool =
@@ -315,7 +320,9 @@ proc editLinks(
   let pointer = if disabled: idle else: ui.pointerLinks(surfaces, text, ranges, layout, origin)
   ui.addSpans(line.node, ranges, LinkStates(hovered: pointer.hovered, pressed: noLink, focused: noLink), base)
   result.hovered = text.linkText(ranges, pointer.hovered)
-  result.pointing = ui.pointing(pointer.hovered, true)
+
+  if ui.pointing(pointer.hovered, true):
+    result.cursor = ui.linkCursor(line.node, pointer.hovered)
 
   if ui.opensLink(surfaces):
     result.clicked = result.hovered
@@ -325,8 +332,8 @@ proc report(ui: var Ui; handle: var Handle; links: LinkReport) =
   handle.hoveredLink = links.hovered
   handle.clickedLink = links.clicked
 
-  if links.pointing:
-    ui.mouseCursor = pointerCursor
+  if links.cursor.isSome:
+    ui.nodes[handle.node].style.cursor = links.cursor
 
 
 proc linkAt*(
@@ -341,11 +348,11 @@ proc linkAt*(
 
   if result.hovered:
     result.hoveredLink = target
-    ui.mouseCursor = pointerCursor
 
   if result.clicked:
     result.clickedLink = target
 
+  ui.defaultCursor(result.node, pointerCursor)
   ui.closeBox(result)
 
 

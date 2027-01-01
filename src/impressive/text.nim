@@ -140,7 +140,8 @@ type
   TextLine* = object
     first*, last*: int
     width*: float32
-    top*: float32
+    top*, height*: float32
+    textTop*: float32
     ascent*, descent*: float32
     ellipsis*: bool
 
@@ -952,7 +953,10 @@ proc fit(shape: TextShape; line: var TextLine; previous: openArray[TextLine]) =
 
   if previous.len > 0:
     let above = previous[^1]
-    line.top = above.top + above.ascent - above.descent + shape.lineGap
+    line.top = above.top + above.height + shape.lineGap
+
+  line.height = line.ascent - line.descent
+  line.textTop = line.top
 
 
 proc wrapPoint(shape: TextShape; start, stop: int; width: float32): tuple[last, next: int] =
@@ -1023,12 +1027,23 @@ proc wrapLines*(shape: TextShape; width: float32; wrap: bool; maxLines: int; ell
     start = next
 
 
+proc space*(shape: TextShape; lines: var seq[TextLine]; height: float32) =
+  let lead = (height - shape.ascent + shape.descent) / 2
+
+  for index, line in lines.mpairs:
+    line.top = index.float32 * height
+    line.height = height
+    line.textTop = line.top + lead
+    line.ascent = shape.ascent
+    line.descent = shape.descent
+
+
 proc size*(shape: TextShape; lines: openArray[TextLine]): tuple[width, height: float32] =
   for line in lines:
     result.width = max(result.width, line.width)
 
   if lines.len > 0:
-    result.height = lines[^1].top + lines[^1].ascent - lines[^1].descent
+    result.height = lines[^1].top + lines[^1].height
 
 
 {.pop.}

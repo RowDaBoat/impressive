@@ -34,6 +34,9 @@ type
   Align* = enum
     inherit, start, center, finish, stretch
 
+  TextAlign* {.pure.} = enum
+    auto, left, center, right
+
   Overflow* = enum
     spill, clip, fit, scroll, scrollAlways, scrollHidden
 
@@ -42,6 +45,10 @@ type
 
   Fit* = enum
     fill, contain, cover
+
+  MouseCursor* = enum
+    arrowCursor, horizontalCursor, verticalCursor, diagonalCursor, antiDiagonalCursor, textCursor, pointerCursor,
+    crosshairCursor, moveCursor, notAllowedCursor, hiddenCursor
 
   Dash* = object
     length*: float32
@@ -68,16 +75,22 @@ type
     blur*: float32
     offset*: Vec2
 
+  Anchoring* = object
+    point*: Vec2
+    pivot*: Vec2
+    offset*: Vec2
+
   PropertyKind* {.pure.} = enum
     background, backgroundImage, gradient, width, height, radius, textColor, font, fontSize,
     minWidth, maxWidth, minHeight, maxHeight, minSize, aspectRatio,
     padding, margin, border, borderColor, borderDash, outline, outlineColor, outlineOffset,
     boxShadow, innerBoxShadow, contentShadow, innerContentShadow, feather, contentFeather,
     direction, justify, align, alignSelf, gap, grow, shrink, overflow, horizontalOverflow, verticalOverflow,
-    wrap, maxLines, ellipsis, stroke, strokeWidth, dash, tint, fit, zOrder, opacity, blur, backdropBlur,
+    wrap, maxLines, ellipsis, textAlign, lineHeight,
+    stroke, strokeWidth, dash, tint, fit, zOrder, opacity, blur, backdropBlur,
     backdropMask, transform, transformOrigin, disable,
-    clickThrough, selectable, overlap, resizable, movable, modal, reorderable, focusable, trapFocus, dynamic,
-    autoLink, underline, language,
+    clickThrough, selectable, overlap, anchored, resizable, movable, modal, reorderable, focusable, trapFocus,
+    dynamic, autoLink, underline, language, cursor,
     hover, active, focus, disabled, checked, front, selected, dragged, dropTarget
 
   Property* = object
@@ -86,7 +99,8 @@ type
        PropertyKind.outlineColor, PropertyKind.stroke, PropertyKind.tint:
       value*: Color
     of PropertyKind.width, PropertyKind.height,
-       PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight:
+       PropertyKind.minWidth, PropertyKind.maxWidth, PropertyKind.minHeight, PropertyKind.maxHeight,
+       PropertyKind.lineHeight:
       size*: Length
     of PropertyKind.aspectRatio:
       ratio*: Option[float32]
@@ -112,6 +126,8 @@ type
       align*: Align
     of PropertyKind.overflow, PropertyKind.horizontalOverflow, PropertyKind.verticalOverflow:
       overflow*: Overflow
+    of PropertyKind.textAlign:
+      textAlign*: TextAlign
     of PropertyKind.fit:
       fit*: Fit
     of PropertyKind.backgroundImage:
@@ -134,8 +150,12 @@ type
       matrix*: Mat3
     of PropertyKind.transformOrigin:
       fraction*: Vec2
+    of PropertyKind.anchored:
+      anchoring*: Option[Anchoring]
     of PropertyKind.language:
       name*: string
+    of PropertyKind.cursor:
+      shape*: Option[MouseCursor]
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
        PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.selected,
        PropertyKind.dragged, PropertyKind.dropTarget:
@@ -179,6 +199,8 @@ type
     wrap*: bool
     maxLines*: int
     ellipsis*: bool = true
+    textAlign*: TextAlign
+    lineHeight*: Length
     stroke*: Color = color(1, 1, 1, 1)
     tint*: Color = color(1, 1, 1, 1)
     strokeWidth*: float32 = 1
@@ -194,6 +216,7 @@ type
     clickThrough*: bool
     selectable*: bool
     overlap*: bool
+    anchored*: Option[Anchoring]
     resizable*: bool = true
     movable*: bool = true
     modal*: bool
@@ -204,6 +227,7 @@ type
     autoLink*: bool
     underline*: float32
     language*: string
+    cursor*: Option[MouseCursor]
 
 
 proc `==`*(a, b: Class): bool {.borrow.}
@@ -577,6 +601,18 @@ proc ellipsis*(enabled: bool): Property =
   Property(kind: PropertyKind.ellipsis, enabled: enabled)
 
 
+proc textAlign*(textAlign: TextAlign): Property =
+  Property(kind: PropertyKind.textAlign, textAlign: textAlign)
+
+
+proc lineHeight*(length: Length): Property =
+  Property(kind: PropertyKind.lineHeight, size: length)
+
+
+proc lineHeight*(length: float32): Property =
+  lineHeight(length.pixels)
+
+
 proc disabled*(enabled: bool): Property =
   Property(kind: PropertyKind.disable, enabled: enabled)
 
@@ -593,8 +629,26 @@ proc overlap*(enabled: bool): Property =
   Property(kind: PropertyKind.overlap, enabled: enabled)
 
 
+proc anchored*(point: Vec2; pivot = point; offset = vec2(0, 0)): Property =
+  Property(kind: PropertyKind.anchored, anchoring: some(Anchoring(point: point, pivot: pivot, offset: offset)))
+
+
+proc anchored*(length: Length): Property =
+  doAssert length == auto, "expected a point or auto"
+  Property(kind: PropertyKind.anchored, anchoring: none(Anchoring))
+
+
 proc language*(name: string): Property =
   Property(kind: PropertyKind.language, name: name)
+
+
+proc cursor*(shape: MouseCursor): Property =
+  Property(kind: PropertyKind.cursor, shape: some(shape))
+
+
+proc cursor*(length: Length): Property =
+  doAssert length == auto, "expected a cursor or auto"
+  Property(kind: PropertyKind.cursor, shape: none(MouseCursor))
 
 
 proc zOrder*(order: int): Property =
@@ -834,6 +888,8 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.wrap: computed.wrap = property.enabled
     of PropertyKind.maxLines: computed.maxLines = property.count
     of PropertyKind.ellipsis: computed.ellipsis = property.enabled
+    of PropertyKind.textAlign: computed.textAlign = property.textAlign
+    of PropertyKind.lineHeight: computed.lineHeight = property.size
     of PropertyKind.stroke: computed.stroke = property.value
     of PropertyKind.tint: computed.tint = property.value
     of PropertyKind.strokeWidth: computed.strokeWidth = property.length
@@ -850,6 +906,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.clickThrough: computed.clickThrough = property.enabled
     of PropertyKind.selectable: computed.selectable = property.enabled
     of PropertyKind.overlap: computed.overlap = property.enabled
+    of PropertyKind.anchored: computed.anchored = property.anchoring
     of PropertyKind.resizable: computed.resizable = property.enabled
     of PropertyKind.movable: computed.movable = property.enabled
     of PropertyKind.modal: computed.modal = property.enabled
@@ -860,6 +917,7 @@ proc apply*(computed: var ComputedStyle; properties: openArray[Property]) =
     of PropertyKind.autoLink: computed.autoLink = property.enabled
     of PropertyKind.underline: computed.underline = property.length
     of PropertyKind.language: computed.language = property.name
+    of PropertyKind.cursor: computed.cursor = property.shape
     of PropertyKind.hover, PropertyKind.active, PropertyKind.focus,
        PropertyKind.disabled, PropertyKind.checked, PropertyKind.front, PropertyKind.selected,
        PropertyKind.dragged, PropertyKind.dropTarget: discard

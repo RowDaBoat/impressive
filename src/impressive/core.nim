@@ -5,6 +5,7 @@ import std/algorithm
 import std/hashes
 import std/macros
 import std/monotimes
+import std/options
 import std/sets
 import std/tables
 import std/unicode
@@ -238,9 +239,6 @@ type
   WindowEdge = enum
     leftEdge, topEdge, rightEdge, bottomEdge
 
-  MouseCursor* = enum
-    arrowCursor, horizontalCursor, verticalCursor, diagonalCursor, antiDiagonalCursor, textCursor, pointerCursor
-
   WindowFrame* = object
     shown: bool
     expanded: bool
@@ -417,6 +415,7 @@ type
     scale: float32
     mouse: Mouse
     hoverId: Id
+    cursorId: Id
     activeIds: array[MouseButton, Id]
     pressIds: array[MouseButton, Id]
     releaseIds: array[MouseButton, Id]
@@ -1147,8 +1146,9 @@ proc drawSegment(ui: var Ui; pen: var Vec2; top: float32; node: Node; line: Text
 
 
 proc drawTextLine(ui: var Ui; position: Vec2; node: Node; line: TextLine) =
-  let top = position.y + line.top
-  var pen = vec2(position.x, top + line.ascent).snapped(ui.scale) * ui.scale
+  let top = position.y + line.textTop
+  let left = position.x + node.style.textAlign.lineStart(node.alignedWidth, line.width)
+  var pen = vec2(left, top + line.ascent).snapped(ui.scale) * ui.scale
   var index = line.first
 
   while index < line.last:
@@ -1999,7 +1999,9 @@ proc resetHoverTimes(ui: var Ui) =
 
 
 proc trackHover(ui: var Ui) =
-  let chain = ui.chain(ui.hitAt(ui.mouse.position, inert = true))
+  let covering = ui.hitAt(ui.mouse.position, inert = true)
+  let chain = ui.chain(covering)
+  ui.cursorId = ui.gripOwner(covering, ui.mouse.position)
   var gone: seq[Id]
 
   for id in ui.hoverSince.keys:
@@ -2305,7 +2307,6 @@ proc beginFrame*(ui: var Ui; events: seq[Event]; size: Vec2; scale: float32; tim
   ui.atlas.prepare(scale)
   ui.atlas.retireShapes()
   ui.mouse.beginInput()
-  ui.mouseCursor = arrowCursor
   ui.keyboard.setLen(0)
   ui.focusSeen = false
   ui.escapeTaken = false
@@ -2641,7 +2642,8 @@ proc paintedArea(node: Node): ClipRect =
 
   if node.text.len > 0:
     let slack = vec2(node.style.fontSize, node.style.fontSize)
-    result = result.covering(ClipRect(position: node.textPosition, size: node.textSize).grown(slack))
+    let textSize = vec2(max(node.textSize.x, node.alignedWidth), node.textSize.y)
+    result = result.covering(ClipRect(position: node.textPosition, size: textSize).grown(slack))
 
 
 proc paint(ui: var Ui; node: Node; clip: ClipRect) =
@@ -3053,6 +3055,36 @@ proc settleFocus(ui: var Ui) =
     ui.revealId = 0
 
 
+proc defaultCursor(ui: var Ui; node: int; cursor: MouseCursor) =
+  let style {.cursor.} = ui.nodes[node].style
+
+  if style.cursor.isSome or style.disabled:
+    return
+
+  ui.nodes[node].style.cursor = some(cursor)
+
+
+proc cursorNode(ui: Ui): int =
+  let dragged = if ui.dragDrop.released: Id(0) else: ui.dragDrop.source
+
+  for id in [dragged, ui.activeIds[MouseButton.left], ui.cursorId]:
+    if id != 0 and id in ui.indices:
+      return ui.indices[id]
+
+
+proc inheritsCursor(node: Node): bool =
+  node.style.cursor.isNone and node.parent >= 0 and node.kind != floatingNode
+
+
+proc resolveCursor(ui: Ui): MouseCursor =
+  var index = ui.cursorNode
+
+  while ui.nodes[index].inheritsCursor:
+    index = ui.nodes[index].parent
+
+  ui.nodes[index].style.cursor.get(arrowCursor)
+
+
 proc endFrame*(ui: var Ui): DrawList =
   ui.indices.clear()
 
@@ -3074,6 +3106,7 @@ proc endFrame*(ui: var Ui): DrawList =
     if state.released:
       ui.activeIds[button] = 0
 
+  ui.mouseCursor = ui.resolveCursor
   ui.usePointer(ui.screenPointer)
   ui.outerPointers.setLen(0)
   swap(ui.previousBounds, ui.currentBounds)

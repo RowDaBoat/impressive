@@ -168,6 +168,7 @@ const
   option = class("option")
   help = class("help")
   pad = class("pad")
+  shapeSwatch = class("shapeSwatch")
   quiet = class("quiet")
   tray = class("tray")
   raised = class("raised")
@@ -708,6 +709,14 @@ let theme = newTheme([
     active [
       background accentPressed
     ]
+  ]),
+  rule(shapeSwatch, [
+    width 120,
+    height 32,
+    justify Justify.center,
+    align Align.center,
+    radius 6,
+    background trackColor
   ]),
   rule(tabsClass, [
     grow 1
@@ -1626,6 +1635,7 @@ type
     clicks: array[MouseButton, int]
     passedClicks: int
     blockedClicks: int
+    blocked: bool
     carrying: bool
     drops: int
     scrolled: float32
@@ -2274,6 +2284,41 @@ proc ratioDemo(ui: var Ui) =
     ]): discard
 
 
+proc anchoredSpots(ui: var Ui) =
+  for across in [0'f32, 50, 100]:
+    for down in [0'f32, 50, 100]:
+      ui.keyed((across, down)):
+        ui.box($across.int & "%, " & $down.int & "%", [caption], [
+          anchored(vec2(across.percent, down.percent)),
+          margin 8
+        ]): discard
+
+
+proc anchoredCorner(ui: var Ui; name: string; fraction: Vec2) =
+  ui.box(name, [swatch], [radius 10]):
+    ui.box("3", [caption], [
+      anchored(fraction, pivot = vec2(0.5, 0.5)),
+      padding(2, 7),
+      radius 9,
+      background dangerColor,
+      textColor white
+    ]): discard
+
+
+proc anchoredDemo(ui: var Ui) =
+  ui.section("Anchored boxes"):
+    ui.box([track], [height 110]):
+      ui.anchoredSpots()
+
+    ui.box([group], [
+      gap 24,
+      padding(10, 12)
+    ]):
+      ui.anchoredCorner("top right", vec2(1, 0))
+      ui.anchoredCorner("bottom", vec2(0.5, 1))
+      ui.anchoredCorner("left", vec2(0, 0.5))
+
+
 proc overflowRadios(ui: var Ui; state: var State) =
   ui.box([stack], [gap 6]):
     ui.radioGroup("overflow"):
@@ -2310,12 +2355,72 @@ proc growAndOverflow(ui: var Ui; state: var State) =
     ui.growDemo()
     ui.percentDemo()
     ui.ratioDemo()
+    ui.anchoredDemo()
     ui.overflowDemo(state)
 
 
 const lorem =
   "Impressive wraps text at word boundaries, breaks words longer than the line, and clamps to a number of" &
   " lines with an ellipsis."
+
+
+proc alignedText(ui: var Ui; alignment: TextAlign) =
+  ui.keyed(alignment):
+    ui.box([stack]):
+      ui.text("textAlign " & $alignment, [label])
+
+      ui.box([narrow]):
+        ui.text("Every wrapped line is aligned on its own", [paragraph], [
+          wrap true,
+          selectable true,
+          textAlign alignment
+        ])
+
+      ui.box([narrow]):
+        ui.text("One line", [paragraph], [
+          selectable true,
+          textAlign alignment
+        ])
+
+      ui.box([narrow]):
+        ui.text("With maxLines 2, the line cut by the ellipsis is aligned too, as you can see here", [paragraph], [
+          wrap true,
+          maxLines 2,
+          selectable true,
+          textAlign alignment
+        ])
+
+
+proc textAlignDemo(ui: var Ui) =
+  ui.box([group], [
+    gap 12,
+    align Align.start
+  ]):
+    for alignment in [TextAlign.left, TextAlign.center, TextAlign.right]:
+      ui.alignedText(alignment)
+
+
+proc spacedText(ui: var Ui; name: string; spacing: Property) =
+  ui.keyed(name):
+    ui.box([stack]):
+      ui.text(name, [label])
+
+      ui.box([narrow]):
+        ui.text("Extra space goes evenly above and below each line 🎬", [paragraph], [
+          wrap true,
+          selectable true,
+          spacing
+        ])
+
+
+proc lineHeightDemo(ui: var Ui) =
+  ui.box([group], [
+    gap 12,
+    align Align.start
+  ]):
+    ui.spacedText("lineHeight 100%", lineHeight 100.percent)
+    ui.spacedText("lineHeight 150%", lineHeight 150.percent)
+    ui.spacedText("lineHeight 30", lineHeight 30)
 
 
 proc textDemo(ui: var Ui) =
@@ -2369,6 +2474,9 @@ proc textDemo(ui: var Ui) =
             wrap true,
             shrink 1
           ])
+
+      ui.textAlignDemo()
+      ui.lineHeightDemo()
 
 
 proc sliceDemo(ui: var Ui) =
@@ -2720,6 +2828,50 @@ proc clickThroughDemo(ui: var Ui; interaction: var Interaction) =
         inc interaction.blockedClicks
 
     ui.text("box clicks " & $interaction.passedClicks & " and " & $interaction.blockedClicks, [caption])
+
+
+proc cursorSwatch(ui: var Ui; shape: MouseCursor) =
+  ui.keyed(shape):
+    ui.box([shapeSwatch], [cursor shape]):
+      ui.text(($shape).replace("Cursor", ""), [caption])
+
+
+proc cursorsDemo(ui: var Ui; interaction: var Interaction) =
+  ui.section("Cursors"):
+    for shapes in [arrowCursor .. diagonalCursor, antiDiagonalCursor .. crosshairCursor, moveCursor .. hiddenCursor]:
+      ui.keyed(shapes.a):
+        ui.box([group]):
+          for shape in shapes:
+            ui.cursorSwatch(shape)
+
+    ui.box([group], [align Align.center]):
+      ui.box([pad], [cursor pointerCursor]):
+        ui.text("children follow their parent", [caption])
+
+        ui.box([shapeSwatch], [background edgeColor]):
+          ui.text("auto", [caption])
+
+      ui.box([pad], [
+        cursor crosshairCursor,
+        active [
+          cursor moveCursor
+        ]
+      ]):
+        ui.text("press, hold and drag out", [caption])
+
+    ui.checkbox(interaction.blocked, "Disable")
+
+    ui.button("Not allowed", [primary], [
+      disabled interaction.blocked,
+      disabled [
+        cursor notAllowedCursor
+      ]
+    ])
+
+    ui.text("plain cursor over selectable text", [caption], [
+      selectable true,
+      cursor arrowCursor
+    ])
 
 
 proc dropDemo(ui: var Ui; interaction: var Interaction) =
@@ -3648,6 +3800,7 @@ proc interactionWindow(ui: var Ui; state: var State) =
       ui.box([stack], [gap 16]):
         ui.mouseButtonsDemo(state.interaction)
         ui.clickThroughDemo(state.interaction)
+        ui.cursorsDemo(state.interaction)
 
     ui.collapsingHeader(state.interactionExample.dragOpen, "Drag and drop, and scroll", [foldout]):
       ui.box([stack], [gap 16]):

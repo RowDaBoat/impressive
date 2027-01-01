@@ -71,7 +71,8 @@ proc textInputWithId(
   let leaving = focused and ui.escapes
   result = ui.openBox(id, "", classes, style, false, focused = focused and not leaving)
   let textId = hash((id, hash("text")))
-  let singleLine = textProperties(style, [wrap(false), ellipsis(false), maxLines(0)])
+  let inherited = textProperties(style, [wrap(false), ellipsis(false), maxLines(0), textAlign(TextAlign.auto)])
+  let singleLine = inherited & lineHeight(auto)
   let textStyle = ui.peekStyle(textId, [widgetTextClass], singleLine)
   let layout = TextLayout(style: textStyle, width: Inf, multiline: false)
   let before = ui.textEdit.editState

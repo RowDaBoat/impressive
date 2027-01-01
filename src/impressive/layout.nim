@@ -32,6 +32,7 @@ type
     lines*: seq[TextLine]
     spans*: seq[TextSpan]
     textSize*: Vec2
+    alignedWidth*: float32
     textPosition*: Vec2
     style*: ComputedStyle
     states*: set[PropertyKind]
@@ -127,15 +128,19 @@ iterator children(nodes: seq[Node]; index: int): int =
     child = nodes[child].next
 
 
+proc leavesFlow(style: ComputedStyle): bool {.inline.} =
+  style.overlap or style.anchored.isSome
+
+
 iterator flowChildren(nodes: seq[Node]; index: int): int =
   for child in nodes.children(index):
-    if not nodes[child].style.overlap:
+    if not nodes[child].style.leavesFlow:
       yield child
 
 
 iterator overlapChildren(nodes: seq[Node]; index: int): int =
   for child in nodes.children(index):
-    if nodes[child].style.overlap:
+    if nodes[child].style.leavesFlow:
       yield child
 
 
@@ -368,6 +373,20 @@ proc distribute(items: var seq[Item]; available, gap: float32; fits: bool): floa
   result = max(result, 0)
 
 
+proc lineHeightOr*(style: ComputedStyle; natural: float32): float32 =
+  case style.lineHeight.unit
+  of Unit.auto: natural
+  of Unit.pixels: style.lineHeight.amount
+  of Unit.percent: max(style.lineHeight.amount * style.fontSize / 100, 0)
+
+
+proc styledLines*(shape: TextShape; style: ComputedStyle; width: float32): seq[TextLine] =
+  result = shape.wrapLines(width, style.wrap, style.maxLines, style.ellipsis)
+
+  if style.lineHeight.unit != Unit.auto:
+    shape.space(result, style.lineHeightOr(0))
+
+
 proc shapeLines(nodes: var seq[Node]; index: int; width: float32) =
   if nodes[index].shaped and nodes[index].shapedWidth == width:
     return
@@ -375,10 +394,19 @@ proc shapeLines(nodes: var seq[Node]; index: int; width: float32) =
   nodes[index].shaped = true
   nodes[index].shapedWidth = width
   let style {.cursor.} = nodes[index].style
-  let lines = nodes[index].shape.wrapLines(width, style.wrap, style.maxLines, style.ellipsis)
+  let lines = nodes[index].shape.styledLines(style, width)
   let size = nodes[index].shape.size(lines)
   nodes[index].lines = lines
   nodes[index].textSize = vec2(size.width, size.height)
+
+
+proc lineStart*(textAlign: TextAlign; available, width: float32): float32 =
+  let room = max(available - width, 0)
+
+  case textAlign
+  of TextAlign.auto, TextAlign.left: 0'f32
+  of TextAlign.center: room / 2
+  of TextAlign.right: room
 
 
 proc textItem(node: Node): Item =
@@ -391,6 +419,31 @@ proc textItem(node: Node): Item =
     align: align,
     explicitCross: true
   )
+
+
+proc besideChildren(nodes: seq[Node]; index: int): bool =
+  if nodes[index].style.direction == column:
+    return false
+
+  for child in nodes.flowChildren(index):
+    return true
+
+
+proc alignedTextItem(nodes: var seq[Node]; index: int; width: float32): Item =
+  result = nodes[index].textItem
+  nodes[index].alignedWidth = nodes[index].textSize.x
+
+  if nodes[index].style.textAlign == TextAlign.auto or nodes.besideChildren(index):
+    return
+
+  nodes[index].alignedWidth = width
+  let extent = max(width, nodes[index].textSize.x)
+
+  if nodes[index].style.direction == row:
+    result.main = extent
+  else:
+    result.cross = extent
+    result.align = Align.start
 
 
 proc measure(nodes: var seq[Node]; index: int; available: float32; assigned = false)
@@ -438,7 +491,7 @@ proc remeasureWrapped(nodes: var seq[Node]; items: seq[Item]; limit: float32) =
 
 
 proc sizedByWidth(node: Node): bool =
-  node.wraps and node.style.width.isFixed and not node.style.overlap
+  node.wraps and node.style.width.isFixed and not node.style.leavesFlow
 
 
 proc deferMeasure(nodes: var seq[Node]; child: int) =
@@ -471,7 +524,7 @@ proc overlapBase(node: Node; content: float32): float32 =
 proc measureChildren(nodes: var seq[Node]; index: int; limit, base: float32; distributes: bool) =
   for child in nodes.children(index):
     if nodes[child].style.hasRelativeWidths:
-      nodes.measureRelative(child, if nodes[child].style.overlap: nodes[index].overlapBase(limit) else: base)
+      nodes.measureRelative(child, if nodes[child].style.leavesFlow: nodes[index].overlapBase(limit) else: base)
     elif distributes and nodes[child].sizedByWidth:
       nodes.deferMeasure(child)
     else:
@@ -584,6 +637,31 @@ proc overlapSpan(
   (marginStart + offset, length)
 
 
+proc settle(nodes: var seq[Node]; index: int; width: float32)
+
+
+proc remeasureAnchored(nodes: var seq[Node]; child: int; room: float32) =
+  if not nodes[child].wraps:
+    return
+
+  let assigned = nodes[child].style.width.isFixed
+  nodes.measure(child, if assigned: nodes[child].measured.x else: room, assigned)
+
+  if nodes[child].settles:
+    nodes.settle(child, nodes[child].measured.x)
+
+
+proc arrangeAnchored(nodes: var seq[Node]; child: int; position, size: Vec2) =
+  let style {.cursor.} = nodes[child].style
+  let anchoring = style.anchored.get
+  let room = max(size - style.marginTotal, vec2(0, 0))
+  nodes.remeasureAnchored(child, room.x)
+  let measured = nodes[child].measured
+  let origin = position + vec2(style.margin.left, style.margin.top)
+  let point = origin + room * anchoring.point + anchoring.offset
+  nodes.arrange(child, point - measured * anchoring.pivot, measured)
+
+
 proc arrangeOverlap(nodes: var seq[Node]; child: int; position, size: Vec2) =
   let style {.cursor.} = nodes[child].style
   let measured = nodes[child].measured
@@ -598,7 +676,10 @@ proc arrangeOverlaps(nodes: var seq[Node]; index: int) =
   let size = max(nodes[index].size - vec2(border, border) * 2, vec2(0, 0))
 
   for child in nodes.overlapChildren(index):
-    nodes.arrangeOverlap(child, position, size)
+    if nodes[child].style.anchored.isSome:
+      nodes.arrangeAnchored(child, position, size)
+    else:
+      nodes.arrangeOverlap(child, position, size)
 
 
 proc stretchCross(node: Node; item: Item; available: float32): float32 =
@@ -621,9 +702,6 @@ proc crossLength(node: Node; item: Item; available: float32): float32 =
   result = result.bounded(item.minCross, item.maxCross)
 
 
-proc settle(nodes: var seq[Node]; index: int; width: float32)
-
-
 proc settleWidths(nodes: var seq[Node]; index: int; width, content: float32) =
   if not nodes[index].relativeChildren:
     return
@@ -632,7 +710,7 @@ proc settleWidths(nodes: var seq[Node]; index: int; width, content: float32) =
   let inner = max(width - nodes[index].style.border * 2, 0)
 
   for child in nodes.children(index):
-    nodes[child].resolveWidths(if nodes[child].style.overlap: inner else: base)
+    nodes[child].resolveWidths(if nodes[child].style.leavesFlow: inner else: base)
 
 
 proc settleItem(nodes: var seq[Node]; item: Item; width: float32) =
@@ -667,6 +745,11 @@ proc settleOverlap(nodes: var seq[Node]; child: int; width: float32) =
     return
 
   let style {.cursor.} = nodes[child].style
+
+  if style.anchored.isSome:
+    nodes.settle(child, nodes[child].measured.x)
+    return
+
   let margin = style.margin
   let span = overlapSpan(style.alignSelf, style.width, nodes[child].measured.x, width, margin.left, margin.right)
   nodes.settle(child, span[1])
@@ -758,7 +841,7 @@ proc resolveChildren(nodes: var seq[Node]; index: int; content: Vec2) =
   let inner = max(nodes[index].size - vec2(border, border), vec2(0, 0))
 
   for child in nodes.children(index):
-    nodes[child].resolveSizes(if nodes[child].style.overlap: inner else: base)
+    nodes[child].resolveSizes(if nodes[child].style.leavesFlow: inner else: base)
 
 
 proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
@@ -777,7 +860,7 @@ proc arrange(nodes: var seq[Node]; index: int; position, size: Vec2) =
 
   if nodes[index].text.len > 0:
     nodes.shapeLines(index, contentSize.x)
-    items.add nodes[index].textItem
+    items.add nodes.alignedTextItem(index, contentSize.x)
 
   for child in nodes.flowChildren(index):
     items.add nodes.item(child, style)

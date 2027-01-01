@@ -157,7 +157,7 @@ proc textAreaAt*(
   var frame = ui.openScrollFrame(id, offset, classes, frameStyle, focused and not leaving)
   let surfaces = [id, frame.body.id, frame.viewport.id]
   let textId = hash((frame.viewport.id, hash("text")))
-  let textInline = textProperties(style, [wrap(wraps), ellipsis(false), maxLines(0)])
+  let textInline = textProperties(style, [wrap(wraps), ellipsis(false), maxLines(0), textAlign(TextAlign.auto)])
   let textStyle = ui.peekStyle(textId, [widgetTextClass], textInline)
   let view = frame.view - ui.nodes[frame.viewport.node].style.insets
   let layout = TextLayout(

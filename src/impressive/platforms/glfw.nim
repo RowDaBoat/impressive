@@ -12,6 +12,8 @@ import ../../impressive
 const
   resizeDiagonalShape = 0x00036007
   resizeAntiDiagonalShape = 0x00036008
+  resizeAllShape = 0x00036009
+  notAllowedShape = 0x0003600A
   glfwPreciseScale = 10'f32
   keyCodes = [
     (KEY_BACKSPACE, backspaceKey),
@@ -203,13 +205,16 @@ proc scale*(window: Window): float32 =
 
 proc shape(cursor: MouseCursor): cint =
   case cursor
-  of arrowCursor: ARROW_CURSOR
+  of arrowCursor, hiddenCursor: ARROW_CURSOR
   of horizontalCursor: HRESIZE_CURSOR
   of verticalCursor: VRESIZE_CURSOR
   of diagonalCursor: resizeDiagonalShape
   of antiDiagonalCursor: resizeAntiDiagonalShape
   of textCursor: IBEAM_CURSOR
   of pointerCursor: HAND_CURSOR
+  of crosshairCursor: CROSSHAIR_CURSOR
+  of moveCursor: resizeAllShape
+  of notAllowedCursor: notAllowedShape
 
 
 proc handle(cursor: MouseCursor): CursorHandle =
@@ -236,8 +241,15 @@ proc clipboard*(window: Window): Clipboard =
 
 
 proc setCursor*(window: Window; cursor: MouseCursor) =
-  if shownCursors.getOrDefault(window, arrowCursor) == cursor:
+  let shown = shownCursors.getOrDefault(window, arrowCursor)
+
+  if shown == cursor:
     return
+
+  if cursor == hiddenCursor:
+    window.setInputMode(CURSOR, CURSOR_HIDDEN)
+  elif shown == hiddenCursor:
+    window.setInputMode(CURSOR, CURSOR_NORMAL)
 
   window.setCursor(cursor.handle)
   shownCursors[window] = cursor

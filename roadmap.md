@@ -116,16 +116,20 @@
 - [x] Gradients (four corners): `gradient(topLeft, topRight, bottomRight, bottomLeft)` on any box
 - [x] Feathered edges
 - [x] Border style: solid, dashed, dotted
-- [ ] Text alignment and line height
+- [x] Text alignment: `textAlign TextAlign.center`, also `left` and `right`, for every line of a text in its box
+- [x] Line height: `lineHeight 24` in pixels or `lineHeight 150.percent` of the font size, also in text areas
 - [x] Percentage sizes: `width 50.percent`, `width auto` to unset, also on `height` and the min and max sizes, of the parent's area minus its gaps
 - [x] Aspect ratio: `aspectRatio 16 / 9`, one size follows the other, also for images sized with percentages
-- [ ] Absolute positioning with anchors
-- [ ] Cursor property
+- [x] Absolute positioning with anchors: `anchored(vec2(1, 0), pivot, offset)` places a box on a point of its parent, out of the flow, `anchored auto` to unset
+- [x] Cursor: `cursor pointerCursor` on any box, its children follow it, and widgets' own cursors can be overridden
 - [ ] Clipping (stencil), [IIP-17](issues/IIP-17%20-%20Clipping%20masks.md)
 - [ ] Docking
-  - [ ] Remove the speical "central area" case
+  - [ ] Remove the special "central area" case
   - [ ] Double click on separators creates a space between them
   - [ ] Make sure multiple windows can pass panels to each other
+- [ ] Unify fill bars with progress bars.
+- [ ] Some vector and matrix fields are not draggable, is that optional?
+- [ ] Steppers should have `-` and `+` buttons next to each other.
 
 ## Even More widgets
 - [ ] Gizmos

@@ -512,7 +512,8 @@ let builtinRules = @[
   ]),
   rule(dropdownListClass, [
     direction Direction.column,
-    align Align.stretch
+    align Align.stretch,
+    zOrder 1
   ]),
   rule(dropdownListClass > scrollBoxClass, [
     maxHeight 240
@@ -542,7 +543,8 @@ let builtinRules = @[
     zOrder 2
   ]),
   rule(popupClass, [
-    direction Direction.column
+    direction Direction.column,
+    zOrder 1
   ]),
   rule(tooltipLabelClass, [
     clickThrough true
@@ -644,7 +646,8 @@ let builtinRules = @[
   ]),
   rule(menuListClass, [
     direction Direction.column,
-    align Align.stretch
+    align Align.stretch,
+    zOrder 1
   ]),
   rule(menuItemClass, [
     direction Direction.row,
