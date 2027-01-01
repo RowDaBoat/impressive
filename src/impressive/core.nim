@@ -223,17 +223,14 @@ type
     kind*: DockKind
     orientation*: Orientation
     ratio*: float32
-    extent*: float32
     children*: seq[DockNode]
     tabs*: seq[string]
     active*: string
-    central*: bool
     gap*: bool
     vacant: bool
 
   DockLayout* = object
     root*: DockNode
-    central*: bool
 
   DockEdge = enum
     centerDrop, leftDrop, topDrop, rightDrop, bottomDrop
@@ -331,6 +328,7 @@ type
     found: bool
     removes: bool
     separates: bool
+    detaches: bool
     path: seq[int]
     section: seq[int]
     lit: int
@@ -358,6 +356,14 @@ type
     space: Id
     path: seq[int]
 
+  DockPull = object
+    space: Id
+    grip: Id
+    path: seq[int]
+    change: DockGapChange
+    center: float32
+    detached: bool
+
   DockGrip = object
     handle: Handle
     bar: Id
@@ -375,6 +381,7 @@ type
     dropped: DockDrop
     undocked: seq[string]
     gapChanges: seq[DockGapChange]
+    pulled: bool
     joins: seq[DockJoin]
     grips: seq[DockGrip]
     ghost: string
@@ -498,6 +505,7 @@ type
     dockPresent: Table[Id, HashSet[string]]
     dockPressed: DockGapChange
     dockGrab: DockGrab
+    dockPull: DockPull
     dockSnaps: seq[DockSnap]
     dockDragged: bool
     windowRecords: Table[string, WindowState]

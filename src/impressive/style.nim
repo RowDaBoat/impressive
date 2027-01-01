@@ -288,7 +288,6 @@ const
   dockSplitterClass* = class("dockSplitter")
   dockLeafClass* = class("dockLeaf")
   dockTabClass* = class("dockTab")
-  dockCentralClass* = class("dockCentral")
   dockGapClass* = class("dockGap")
   dockEdgeClass* = class("dockEdge")
   dockAlignedClass* = class("dockAligned")

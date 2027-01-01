@@ -35,14 +35,12 @@ proc toJson(node: DockNode): JsonNode =
     return %*{
       "tabs": node.tabs,
       "active": node.active,
-      "central": node.central,
       "gap": node.gap
     }
 
   %*{
     "split": $node.orientation,
     "ratio": node.ratio,
-    "extent": node.extent,
     "children": [node.children[0].toJson, node.children[1].toJson]
   }
 
@@ -63,19 +61,19 @@ proc toDockNode(node: JsonNode): DockNode =
   let children = node{"children"}.getElems
 
   if children.len != 2:
+    let tabs = node{"tabs"}.toTabs
+    let emptyCentral = node{"central"}.getBool and tabs.len == 0
     return DockNode(
       kind: dockTabsKind,
-      tabs: node{"tabs"}.toTabs,
+      tabs: tabs,
       active: node{"active"}.getStr,
-      central: node{"central"}.getBool,
-      gap: node{"gap"}.getBool
+      gap: node{"gap"}.getBool or emptyCentral
     )
 
   DockNode(
     kind: dockSplitKind,
     orientation: node{"split"}.toOrientation,
     ratio: node{"ratio"}.getFloat(0.5),
-    extent: node{"extent"}.getFloat,
     children: @[children[0].toDockNode, children[1].toDockNode]
   )
 
@@ -128,7 +126,6 @@ proc windowsJson(ui: Ui): JsonNode =
 proc saveLayout*(ui: Ui; layout: DockLayout): string =
   let document = %*{
     "version": layoutVersion,
-    "central": layout.central,
     "dock": layout.root.toJson,
     "windows": ui.windowsJson
   }
@@ -150,7 +147,6 @@ proc loadLayout*(ui: var Ui; text: string; layout: var DockLayout): bool =
     return false
 
   layout.root = document{"dock"}.toDockNode
-  layout.central = document{"central"}.getBool(layout.central)
   ui.pendingWindows.clear()
 
   for title, node in document{"windows"}.getFields:
@@ -181,12 +177,10 @@ proc sameNode(first, second: DockNode): bool =
   if first.kind == dockTabsKind:
     return first.tabs == second.tabs and
       first.active == second.active and
-      first.central == second.central and
       first.gap == second.gap
 
   first.orientation == second.orientation and
     first.ratio == second.ratio and
-    first.extent == second.extent and
     first.children.len == second.children.len and
     first.children.len == 2 and
     first.children[0].sameNode(second.children[0]) and
@@ -194,8 +188,7 @@ proc sameNode(first, second: DockNode): bool =
 
 
 proc layoutChanged(ui: Ui; layout: DockLayout): bool =
-  ui.persistedLayout.central != layout.central or
-    not ui.persistedLayout.root.sameNode(layout.root) or
+  not ui.persistedLayout.root.sameNode(layout.root) or
     ui.persistedWindows != ui.windowRecords
 
 

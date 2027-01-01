@@ -3375,21 +3375,15 @@ proc activeTabs(active: string; tabs: varargs[string]): DockNode =
   result.active = active
 
 
-proc fixedSplit(orientation: Orientation; ratio, extent: float32; first, second: DockNode): DockNode =
-  result = dockSplit(orientation, ratio, first, second)
-  result.extent = extent
-
-
 proc initialDocking(): Docking =
-  let examples = fixedSplit(
+  let examples = dockSplit(
     horizontal,
-    0.3,
-    348,
+    0.43,
     activeTabs("Layout", "Layout", "Lines", "Interaction"),
-    fixedSplit(vertical, 0.7, 260.7, dockCentral(), activeTabs("Overlays", "Overlays"))
+    dockSplit(vertical, 0.57, dockGap(), activeTabs("Overlays", "Overlays"))
   )
   let reference = activeTabs("Widgets", "Widgets", "Text", "Text input", "Numbers and chips", "Lists")
-  Docking(layout: dockLayout(fixedSplit(horizontal, 0.7, 348, examples, reference)))
+  Docking(layout: dockLayout(dockSplit(horizontal, 0.7, examples, reference)))
 
 
 const tickerMessage = "Every frame this paragraph changes, so its shape misses the cache and is shaped again. "
