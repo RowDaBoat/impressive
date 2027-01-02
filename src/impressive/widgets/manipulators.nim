@@ -49,10 +49,12 @@ type
     axis: int
 
   Manipulator = object
+    id: Id
     gizmos: Gizmos
     center: Vec3
     axes: array[3, Vec3]
     toward: Vec3
+    octant: Vec3
     size: float32
     unit: float32
     paint: ManipulatorPaint
@@ -65,6 +67,7 @@ const
   flatRing = 0.2'f32
   thinnestRing = 0.04'f32
   ringSlack = 0.25'f32
+  octantSlack = 0.0001'f32
   smallestFactor = 0.001'f32
   axisStart = 0.14'f32
   planeCenter = 0.42'f32
@@ -115,6 +118,18 @@ proc unitAt(gizmos: Gizmos; center: Vec3; size: float32): float32 =
   size * 2 * max(abs(clip.w), 1e-6) / (abs(gizmos.scene.projection[1, 1]) * height)
 
 
+proc viewOctant(axes: array[3, Vec3]; toward: Vec3): Vec3 =
+  for index, axis in axes:
+    result[index] = if dot(axis, toward) < -octantSlack: -1 else: 1
+
+
+proc octantOf(ui: Ui; id: Id; axes: array[3, Vec3]; toward: Vec3): Vec3 =
+  if ui.gizmoGrab.manipulator == id and ui.mouse.buttons[MouseButton.left].down:
+    return ui.gizmoGrab.octant
+
+  viewOctant(axes, toward)
+
+
 proc newManipulator(
   gizmos: Gizmos;
   pivot: Mat4;
@@ -124,11 +139,16 @@ proc newManipulator(
 ): Manipulator =
   let center = pivot.column(3)
   let world = [vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1)]
+  let axes = if space == localSpace: pivot.orthonormal else: world
+  let toward = gizmos.towardEye(center)
+  let id = gizmos.ui[].scopedId(hash((gizmos.ui.nodes[gizmos.parent].id, "manipulator")))
   Manipulator(
+    id: id,
     gizmos: gizmos,
     center: center,
-    axes: if space == localSpace: pivot.orthonormal else: world,
-    toward: gizmos.towardEye(center),
+    axes: axes,
+    toward: toward,
+    octant: gizmos.ui[].octantOf(id, axes, toward),
     size: size,
     unit: gizmos.unitAt(center, size),
     paint: paint,
@@ -196,12 +216,14 @@ proc grab(manipulator: var Manipulator; handle: Handle; part: Part) =
   manipulator.drag.started = true
   manipulator.gizmos.ui.gizmoGrab = GizmoGrab(
     id: handle.id,
+    manipulator: manipulator.id,
     center: manipulator.center,
     axes: manipulator.axes,
     anchor: if hit.found: hit.point else: manipulator.center,
     normal: normal,
     unit: manipulator.unit,
-    side: if part.kind == turnAxis: manipulator.ringSide(ray, part) else: 1
+    side: if part.kind == turnAxis: manipulator.ringSide(ray, part) else: 1,
+    octant: manipulator.octant
   )
 
 
@@ -374,16 +396,24 @@ proc drawAxis(manipulator: var Manipulator; kind: PartKind; axis: int) =
   gizmos.closeGrip()
 
 
+proc awayAxes(manipulator: Manipulator; axes: set[GizmoAxis]): set[GizmoAxis] =
+  for axis in axes:
+    if manipulator.octant[axis.ord] < 0:
+      result.incl axis
+
+
 proc drawPlane(manipulator: var Manipulator; kind: PartKind; axis: int) =
   let handle = manipulator.open(Part(kind: kind, axis: axis))
   let hidden = manipulator.alignment(axis) < edgeOnAlignment and not manipulator.isGrabbed(handle)
   let paint = manipulator.partPaint(handle, manipulator.paint.axes[axis]).filled(manipulator.paint.planeOpacity)
   let sides = axis.planeAxes
+  let octant = if kind == movePlane: manipulator.octant else: vec3(1, 1, 1)
   var corners: seq[Vec3]
 
   for (across, upward) in [(-1, -1), (1, -1), (1, 1), (-1, 1)]:
     let first = unitAxis(sides[0], planeCenter + planeHalf * across.float32)
-    corners.add first + unitAxis(sides[1], planeCenter + planeHalf * upward.float32)
+    let second = unitAxis(sides[1], planeCenter + planeHalf * upward.float32)
+    corners.add (first + second) * octant
 
   if not hidden:
     manipulator.gizmos.polyline(corners, paint, closed = true)
@@ -441,11 +471,15 @@ proc translate*(
   let matrix = gizmos.matrix
   var manipulator = gizmos.newManipulator(pivot, space, size, paint)
   manipulator.place(manipulator.axes)
+  let away = manipulator.awayAxes(axes)
+
+  for axis in away:
+    manipulator.drawAxis(moveAxis, axis.ord)
 
   for plane in planes:
     manipulator.drawPlane(movePlane, plane.ord)
 
-  for axis in axes:
+  for axis in axes - away:
     manipulator.drawAxis(moveAxis, axis.ord)
 
   if free:

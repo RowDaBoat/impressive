@@ -487,12 +487,14 @@ type
 
   GizmoGrab = object
     id: Id
+    manipulator: Id
     center: Vec3
     axes: array[3, Vec3]
     anchor: Vec3
     normal: Vec3
     unit: float32
     side: float32
+    octant: Vec3
     angle: float32
 
   Bounds = object
