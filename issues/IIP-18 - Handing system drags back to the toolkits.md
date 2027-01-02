@@ -28,7 +28,7 @@ No toolkit does drag and drop with the OS completely, so `platforms/systemdrags`
 ## Sharing the window with a toolkit
 Toolkits listen for drops too, and a new backend has to keep them out of the way:
 - **Windows**: ours unregisters the window from `WM_DROPFILES`. SDL3 registers its own OLE drop target, so it has to be turned off first.
-- **X11**: ours uses its own connection and an `XdndProxy` window, toolkits never see the drag.
+- **X11**: ours uses its own connection, and takes the drag messages out of the toolkit's with `XESetWireToEvent`, toolkits never see the drag. An `XdndProxy` window is not enough, KWin ignores it for drags from Wayland apps.
 - **Wayland**: a toolkit's `wl_data_device` gets the same drags. GLFW's ends text drags under sway, and freezes the app when its own link or file is dropped back. `NativeWindow.dataDevice` takes the toolkit's device, and its events wait while there is a drag. `glfwdevice.c` gets it from GLFW's internals, SDL3 and Windy need an equivalent.
 
 

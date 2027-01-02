@@ -2,6 +2,7 @@
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
+#include <X11/Xlibint.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <stdint.h>
@@ -20,7 +21,7 @@ enum {
 typedef struct {
     Atom aware, proxy, typeList, selection, actionCopy;
     Atom enter, position, status, leave, drop, finished;
-    Atom uriList, utf8Text, utf8String, plainText, incremental, targets, data;
+    Atom uriList, mozUrl, utf8Text, utf8String, plainText, incremental, targets, data;
 } Atoms;
 
 typedef struct {
@@ -59,12 +60,18 @@ typedef struct {
     OwnedContent content;
 } Outgoing;
 
+typedef Bool (*EventReader)(Display *display, XEvent *event, xEvent *wire);
+
 typedef struct DragWindow {
     struct DragWindow *next;
     void *handle;
     Window window;
     Display *display;
-    Window proxy;
+    Display *toolkit;
+    EventReader toolkitReader;
+    XClientMessageEvent *messages;
+    int messageCount;
+    Window messenger;
     Atoms atoms;
     ImpressiveDragListener listener;
     Incoming incoming;
@@ -112,6 +119,7 @@ static Atoms loadAtoms(Display *display)
         .drop = XInternAtom(display, "XdndDrop", False),
         .finished = XInternAtom(display, "XdndFinished", False),
         .uriList = XInternAtom(display, "text/uri-list", False),
+        .mozUrl = XInternAtom(display, "text/x-moz-url", False),
         .utf8Text = XInternAtom(display, "text/plain;charset=utf-8", False),
         .utf8String = XInternAtom(display, "UTF8_STRING", False),
         .plainText = XInternAtom(display, "text/plain", False),
@@ -189,9 +197,9 @@ static void addWanted(Incoming *incoming, const Atom *types, unsigned long count
 
 static void chooseTypes(DragWindow *drag, const Atom *types, unsigned long count)
 {
-    const Atom uris[] = { drag->atoms.uriList };
+    const Atom uris[] = { drag->atoms.uriList, drag->atoms.mozUrl };
     const Atom texts[] = { drag->atoms.utf8Text, drag->atoms.utf8String, drag->atoms.plainText };
-    addWanted(&drag->incoming, types, count, uris, 1);
+    addWanted(&drag->incoming, types, count, uris, 2);
     addWanted(&drag->incoming, types, count, texts, 3);
 }
 
@@ -233,7 +241,7 @@ static void sendStatus(DragWindow *drag)
 static void request(DragWindow *drag, Time time)
 {
     Atom type = drag->incoming.wanted[drag->incoming.received];
-    XConvertSelection(drag->display, drag->atoms.selection, type, drag->atoms.data, drag->proxy, time);
+    XConvertSelection(drag->display, drag->atoms.selection, type, drag->atoms.data, drag->messenger, time);
 }
 
 
@@ -316,19 +324,31 @@ static void onDrop(DragWindow *drag, const long *data)
 }
 
 
+static void storeContent(DragWindow *drag, Atom type, const char *data, size_t length)
+{
+    OwnedContent *content = &drag->incoming.content;
+
+    if (type == drag->atoms.mozUrl) {
+        readMozUrl(content, data, length);
+        return;
+    }
+
+    char *text = strndup(data ? data : "", length);
+
+    if (type == drag->atoms.uriList) {
+        readUriList(content, text);
+        free(text);
+    } else {
+        free(content->text);
+        content->text = text;
+    }
+}
+
+
 static void store(DragWindow *drag, const char *data, size_t length)
 {
     Incoming *incoming = &drag->incoming;
-    char *text = strndup(data ? data : "", length);
-
-    if (incoming->wanted[incoming->received] == drag->atoms.uriList) {
-        readUriList(&incoming->content, text);
-        free(text);
-    } else {
-        free(incoming->content.text);
-        incoming->content.text = text;
-    }
-
+    storeContent(drag, incoming->wanted[incoming->received], data, length);
     incoming->received++;
 
     if (incoming->received < incoming->wantedCount) {
@@ -348,20 +368,24 @@ static void store(DragWindow *drag, const char *data, size_t length)
 static void onSelection(DragWindow *drag, const XSelectionEvent *event)
 {
     Incoming *incoming = &drag->incoming;
+    bool refused = event->property == None;
 
-    if (!incoming->requested || incoming->loaded || event->target != incoming->wanted[incoming->received])
+    if (!incoming->requested || incoming->loaded)
         return;
 
-    if (event->property == None) {
+    if (event->target != incoming->wanted[incoming->received] && !(refused && event->target == None))
+        return;
+
+    if (refused) {
         store(drag, "", 0);
         return;
     }
 
     Atom type;
     unsigned char *data;
-    unsigned long length = readProperty(drag, drag->proxy, drag->atoms.data, &type, &data);
+    unsigned long length = readProperty(drag, drag->messenger, drag->atoms.data, &type, &data);
     incoming->incremental = type == drag->atoms.incremental;
-    XDeleteProperty(drag->display, drag->proxy, drag->atoms.data);
+    XDeleteProperty(drag->display, drag->messenger, drag->atoms.data);
 
     if (!incoming->incremental)
         store(drag, (const char *)data, length);
@@ -393,8 +417,8 @@ static void onChunk(DragWindow *drag, const XPropertyEvent *event)
 
     Atom type;
     unsigned char *data;
-    unsigned long length = readProperty(drag, drag->proxy, drag->atoms.data, &type, &data);
-    XDeleteProperty(drag->display, drag->proxy, drag->atoms.data);
+    unsigned long length = readProperty(drag, drag->messenger, drag->atoms.data, &type, &data);
+    XDeleteProperty(drag->display, drag->messenger, drag->atoms.data);
 
     if (length > 0) {
         incoming->chunks = realloc(incoming->chunks, incoming->chunksLength + length);
@@ -499,7 +523,7 @@ static void endOutgoing(DragWindow *drag)
 static void sendLeave(DragWindow *drag)
 {
     Outgoing *outgoing = &drag->outgoing;
-    const long data[5] = { (long)drag->proxy };
+    const long data[5] = { (long)drag->messenger };
 
     if (outgoing->target)
         sendMessage(drag, outgoing->receiver, outgoing->target, drag->atoms.leave, data);
@@ -516,7 +540,7 @@ static void sendEnter(DragWindow *drag)
     Atom types[4] = { None };
     int count = offeredTypes(drag, types);
     long flags = ((long)outgoing->version << 24) | (count > enterTypes);
-    const long data[5] = { (long)drag->proxy, flags, (long)types[0], (long)types[1], (long)types[2] };
+    const long data[5] = { (long)drag->messenger, flags, (long)types[0], (long)types[1], (long)types[2] };
     sendMessage(drag, outgoing->receiver, outgoing->target, drag->atoms.enter, data);
 }
 
@@ -525,7 +549,7 @@ static void sendPosition(DragWindow *drag)
 {
     Outgoing *outgoing = &drag->outgoing;
     long place = ((long)outgoing->x << 16) | outgoing->y;
-    const long data[5] = { (long)drag->proxy, 0, place, CurrentTime, (long)drag->atoms.actionCopy };
+    const long data[5] = { (long)drag->messenger, 0, place, CurrentTime, (long)drag->atoms.actionCopy };
     sendMessage(drag, outgoing->receiver, outgoing->target, drag->atoms.position, data);
     outgoing->waiting = true;
     outgoing->moved = false;
@@ -535,7 +559,7 @@ static void sendPosition(DragWindow *drag)
 static void sendDrop(DragWindow *drag)
 {
     Outgoing *outgoing = &drag->outgoing;
-    const long data[5] = { (long)drag->proxy, 0, CurrentTime };
+    const long data[5] = { (long)drag->messenger, 0, CurrentTime };
     sendMessage(drag, outgoing->receiver, outgoing->target, drag->atoms.drop, data);
     outgoing->dropped = true;
 }
@@ -599,6 +623,70 @@ static void onMessage(DragWindow *drag, const XClientMessageEvent *message)
         onStatus(drag, data);
     else if (message->message_type == atoms->finished)
         onFinished(drag, data);
+}
+
+
+static bool isDragMessage(const Atoms *atoms, Atom type)
+{
+    const Atom types[] = { atoms->enter, atoms->position, atoms->leave, atoms->drop, atoms->status, atoms->finished };
+    int count = sizeof(types) / sizeof(types[0]);
+
+    for (int index = 0; index < count; index++) {
+        if (types[index] == type)
+            return true;
+    }
+
+    return false;
+}
+
+
+static void keepMessage(DragWindow *drag, const XClientMessageEvent *message)
+{
+    drag->messages = realloc(drag->messages, (drag->messageCount + 1) * sizeof(XClientMessageEvent));
+    drag->messages[drag->messageCount++] = *message;
+}
+
+
+static EventReader readerOf(Display *toolkit)
+{
+    DragWindow *drag = dragWindows;
+
+    while (drag && drag->toolkit != toolkit)
+        drag = drag->next;
+
+    return drag ? drag->toolkitReader : NULL;
+}
+
+
+static Bool readToolkitMessage(Display *toolkit, XEvent *event, xEvent *wire)
+{
+    Bool queued = readerOf(toolkit)(toolkit, event, wire);
+    DragWindow *drag = findWindow((void *)(uintptr_t)event->xclient.window);
+
+    if (!drag || !isDragMessage(&drag->atoms, event->xclient.message_type))
+        return queued;
+
+    keepMessage(drag, &event->xclient);
+    return False;
+}
+
+
+static void interceptMessages(DragWindow *drag, Display *toolkit)
+{
+    EventReader reader = XESetWireToEvent(toolkit, ClientMessage, readToolkitMessage);
+    drag->toolkitReader = reader == readToolkitMessage ? readerOf(toolkit) : reader;
+    drag->toolkit = toolkit;
+}
+
+
+static void onToolkitMessages(DragWindow *drag)
+{
+    for (int index = 0; index < drag->messageCount; index++)
+        onMessage(drag, &drag->messages[index]);
+
+    free(drag->messages);
+    drag->messages = NULL;
+    drag->messageCount = 0;
 }
 
 
@@ -816,14 +904,11 @@ static Window createPreview(DragWindow *drag)
 }
 
 
-static void announce(DragWindow *drag, Window window)
+static void announce(DragWindow *drag)
 {
     const long version = dndVersion;
-    const long proxy = (long)drag->proxy;
-    const unsigned char *versionBytes = (const unsigned char *)&version;
-    const unsigned char *proxyBytes = (const unsigned char *)&proxy;
-    XChangeProperty(drag->display, window, drag->atoms.aware, XA_ATOM, 32, PropModeReplace, versionBytes, 1);
-    XChangeProperty(drag->display, window, drag->atoms.proxy, XA_WINDOW, 32, PropModeReplace, proxyBytes, 1);
+    const unsigned char *bytes = (const unsigned char *)&version;
+    XChangeProperty(drag->display, drag->window, drag->atoms.aware, XA_ATOM, 32, PropModeReplace, bytes, 1);
 }
 
 
@@ -841,16 +926,16 @@ void impressiveDragAttach(void *display, void *window, ImpressiveDragListener li
     drag->display = connection;
     drag->atoms = loadAtoms(connection);
     drag->listener = listener;
-    drag->proxy = XCreateSimpleWindow(connection, DefaultRootWindow(connection), -10, -10, 1, 1, 0, 0, 0);
+    XSync((Display *)display, False);
+    drag->messenger = XCreateSimpleWindow(connection, drag->window, -10, -10, 1, 1, 0, 0, 0);
 
     if (!dragWindows)
         previousErrorHandler = XSetErrorHandler(onError);
 
+    interceptMessages(drag, display);
     dragWindows = drag;
-    XSync((Display *)display, False);
-    XSelectInput(connection, drag->proxy, PropertyChangeMask);
-    announce(drag, drag->proxy);
-    announce(drag, drag->window);
+    XSelectInput(connection, drag->messenger, PropertyChangeMask);
+    announce(drag);
     XFlush(connection);
 }
 
@@ -863,6 +948,7 @@ void impressiveDragPoll(void *window)
         return;
 
     replyLate(drag);
+    onToolkitMessages(drag);
 
     while (XPending(drag->display)) {
         XEvent event;
@@ -903,8 +989,8 @@ bool impressiveDragStart(void *window, ImpressiveDragContent content)
     drag->outgoing.content = copyContent(content);
     int count = offeredTypes(drag, types);
     const unsigned char *bytes = (const unsigned char *)types;
-    XChangeProperty(drag->display, drag->proxy, drag->atoms.typeList, XA_ATOM, 32, PropModeReplace, bytes, count);
-    XSetSelectionOwner(drag->display, drag->atoms.selection, drag->proxy, CurrentTime);
+    XChangeProperty(drag->display, drag->messenger, drag->atoms.typeList, XA_ATOM, 32, PropModeReplace, bytes, count);
+    XSetSelectionOwner(drag->display, drag->atoms.selection, drag->messenger, CurrentTime);
     drag->outgoing.preview = createPreview(drag);
     XFlush(drag->display);
     return true;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -121,6 +122,85 @@ static void readUriList(OwnedContent *content, char *list)
 
     for (char *line = strtok_r(list, "\r\n", &rest); line; line = strtok_r(NULL, "\r\n", &rest))
         addUri(content, line);
+}
+
+
+static uint32_t wideUnit(const char *data, size_t index)
+{
+    uint16_t unit;
+    memcpy(&unit, data + index * sizeof(unit), sizeof(unit));
+    return unit;
+}
+
+
+static bool isSurrogatePair(uint32_t high, uint32_t low)
+{
+    return (high & 0xfc00) == 0xd800 && (low & 0xfc00) == 0xdc00;
+}
+
+
+static char *appendCharacter(char *end, uint32_t character)
+{
+    const unsigned char leads[] = { 0, 0xc0, 0xe0, 0xf0 };
+    int tails = (character >= 0x80) + (character >= 0x800) + (character >= 0x10000);
+    *end++ = (char)(leads[tails] | character >> (tails * 6));
+
+    while (tails-- > 0)
+        *end++ = (char)(0x80 | (character >> (tails * 6) & 0x3f));
+
+    return end;
+}
+
+
+static bool isLineEnd(uint32_t unit)
+{
+    return unit == 0 || unit == '\r' || unit == '\n';
+}
+
+
+static char *readWideLine(const char *data, size_t length)
+{
+    size_t count = length / sizeof(uint16_t);
+    char *line = malloc(count * 3 + 1);
+    char *end = line;
+
+    for (size_t index = 0; index < count && !isLineEnd(wideUnit(data, index)); index++) {
+        uint32_t character = wideUnit(data, index);
+        uint32_t next = index + 1 < count ? wideUnit(data, index + 1) : 0;
+
+        if (isSurrogatePair(character, next)) {
+            character = 0x10000 + ((character & 0x3ff) << 10) + (next & 0x3ff);
+            index++;
+        }
+
+        end = appendCharacter(end, character);
+    }
+
+    *end = 0;
+    return line;
+}
+
+
+static char *readLine(const char *data, size_t length)
+{
+    size_t end = 0;
+
+    while (end < length && !isLineEnd((unsigned char)data[end]))
+        end++;
+
+    return strndup(data ? data : "", end);
+}
+
+
+static void readMozUrl(OwnedContent *content, const char *data, size_t length)
+{
+    bool wide = length > 1 && (data[0] == 0 || data[1] == 0);
+    char *uri = wide ? readWideLine(data, length) : readLine(data, length);
+
+    if (uri[0])
+        addUri(content, uri);
+
+    free(uri);
 }
 
 

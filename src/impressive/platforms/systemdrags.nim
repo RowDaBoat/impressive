@@ -3,15 +3,19 @@ import ../../impressive
 when defined(macosx):
   {.passL: "-framework Cocoa".}
   {.compile("systemdrags/macos.m", "-fobjc-arc").}
+  static: discard staticRead("systemdrags/macos.m")
 elif defined(windows):
   {.passL: "-lole32 -lshell32 -luuid -luser32".}
   {.compile: "systemdrags/windows.c".}
+  static: discard staticRead("systemdrags/windows.c")
 elif defined(wayland):
   {.passL: "-lwayland-client".}
   {.compile: "systemdrags/wayland.c".}
+  static: discard staticRead("systemdrags/wayland.c")
 else:
   {.passL: "-lX11".}
   {.compile: "systemdrags/x11.c".}
+  static: discard staticRead("systemdrags/x11.c")
 
 type
   NativeWindow* = object
