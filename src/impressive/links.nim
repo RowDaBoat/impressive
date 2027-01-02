@@ -60,6 +60,13 @@ proc linkAt(text: string; index: int): Slice[int] =
   index ..< last
 
 
+proc wholeLink*(text: string): string =
+  let content = text.strip
+
+  if content.linkAt(0) == 0 .. content.high:
+    return content
+
+
 proc findLinks*(text: string): seq[Slice[int]] =
   var index = text.find("http")
 

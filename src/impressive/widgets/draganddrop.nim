@@ -19,7 +19,7 @@ privateAccess(ButtonState)
 privateAccess(Bounds)
 privateAccess(DragDrop)
 privateAccess(DropCandidate)
-privateAccess(OutsideDrag)
+privateAccess(ContentDrag)
 
 type
   DragBox[T] = ref object of RootObj
@@ -86,31 +86,38 @@ proc holdSource(ui: var Ui; handle: Handle; payload: ref RootObj; outgoing: Drag
   true
 
 
+proc holdContent(ui: var Ui; handle: Handle; content: DragContent): bool =
+  ui.holdSource(handle, ContentDrag(content: content), content)
+
+
 proc dragSource*[T](ui: var Ui; handle: Handle; payload: T): bool {.discardable.} =
-  ui.holdSource(handle, DragBox[T](value: payload), payload.toContent)
+  when T is Files | Url | Text:
+    ui.holdContent(handle, payload.toContent)
+  else:
+    ui.holdSource(handle, DragBox[T](value: payload), DragContent())
 
 
 proc payload(ui: Ui): ref RootObj =
   ui.dragDrop.payload
 
 
-proc outsideContent(payload: ref RootObj): DragContent =
-  if payload of OutsideDrag:
-    return OutsideDrag(payload).content
+proc content(payload: ref RootObj): DragContent =
+  if payload of ContentDrag:
+    return ContentDrag(payload).content
 
 
 proc carries[T](payload: ref RootObj): bool {.nimcall.} =
   if payload.isNil:
     return false
 
-  payload of DragBox[T] or payload.outsideContent.offers(T)
+  payload of DragBox[T] or payload.content.offers(T)
 
 
 proc value[T](payload: ref RootObj; kind: typedesc[T]): T =
   if payload of DragBox[T]:
     return DragBox[T](payload).value
 
-  payload.outsideContent.fromContent(T)
+  payload.content.fromContent(T)
 
 
 proc fractionIn(ui: Ui; id: Id): Vec2 =

@@ -13,6 +13,8 @@ import ../style
 import ../layout
 import ../text
 import ../core {.all.}
+import ../payloads
+import draganddrop
 
 privateAccess(Ui)
 privateAccess(Handle)
@@ -21,10 +23,14 @@ privateAccess(ButtonState)
 privateAccess(TextEdit)
 privateAccess(TextSnapshot)
 privateAccess(Bounds)
+privateAccess(DragDrop)
+privateAccess(ContentDrag)
 
 const
   historyLimit = 100
   dragThreshold = 4'f32
+  previewWidth = 240'f32
+  previewLines = 3
 
 type
   RuneClass = enum
@@ -712,6 +718,9 @@ proc wantsPaste(events: seq[Event]): bool =
 
 
 proc escapes(ui: Ui): bool =
+  if ui.dragDrop.cancelled:
+    return false
+
   for event in ui.keyboard:
     if event.kind == keyDown and event.key == escapeKey:
       return true
@@ -820,7 +829,7 @@ proc selectWord(edit: var TextEdit; text: string; geometry: Geometry; point: Vec
   edit.caret = edit.word.b
 
 
-proc pressPointer(edit: var TextEdit; text: string; geometry: Geometry; mouse: MouseInput; movable: bool) =
+proc pressPointer(edit: var TextEdit; text: string; geometry: Geometry; mouse: MouseInput) =
   edit.group = noGroup
   edit.hasGoal = false
   edit.keepView = mouse.clicks >= 3
@@ -841,7 +850,7 @@ proc pressPointer(edit: var TextEdit; text: string; geometry: Geometry; mouse: M
     edit.pointer = charPointer
     return
 
-  if movable and edit.insideSelection(text, geometry, mouse.point):
+  if edit.insideSelection(text, geometry, mouse.point):
     edit.pointer = pendingDrag
     edit.pressStop = stop
     return
@@ -917,12 +926,61 @@ proc releasePointer(text: var string; edit: var TextEdit) =
   edit.pointer = noPointer
 
 
+proc releaseReadOnly(edit: var TextEdit) =
+  if edit.pointer == pendingDrag:
+    edit.moveTo(edit.pressStop, false)
+
+  edit.pointer = noPointer
+
+
 proc editState(edit: TextEdit): (int, int, int, PointerMode) =
   (edit.caret, edit.anchor, edit.drop, edit.pointer)
 
 
 proc reveals(edit: TextEdit; before: (int, int, int, PointerMode); textChanged: bool): bool =
   (edit.editState != before or textChanged) and not edit.keepView
+
+
+proc hovered(ui: Ui; surfaces: openArray[Id]): bool =
+  var current = ui.hoverId
+
+  while current != 0 and current notin surfaces and current in ui.previousBounds:
+    current = ui.previousBounds[current].parent
+
+  current != 0 and current in surfaces
+
+
+proc showCarried(ui: var Ui; id: Id; content: string) =
+  let preview = ui.openDragPreview(hash("dragPreview"), Handle(id: id), [], [])
+  let line = ui.boxAt(
+    hash("text"),
+    content,
+    [textClass],
+    [maxWidth(previewWidth), maxLines(previewLines), ellipsis(true)]
+  )
+  ui.closeBox(line)
+  ui.closeDragPreview(preview)
+
+
+proc carrySelection(ui: var Ui; text: string; id: Id) =
+  let content = Text(content: ui.textEdit.selected(text)).toContent
+  ui.textEdit.drop = ui.textEdit.caret
+  ui.dragDrop.source = id
+  ui.dragDrop.payload = ContentDrag(content: content)
+  ui.dragDrop.outgoing = content
+  ui.showCarried(id, content.text)
+
+
+proc dragSelection(ui: var Ui; text: string; surfaces: openArray[Id]; movable: bool) =
+  if ui.textEdit.pointer != movingDrag:
+    return
+
+  if ui.dragDrop.cancelled:
+    ui.textEdit.pointer = noPointer
+  elif not movable or not ui.hovered(surfaces):
+    ui.carrySelection(text, surfaces[0])
+  elif ui.dragDrop.source == surfaces[0]:
+    ui.endDrag()
 
 
 proc pointText(
@@ -936,10 +994,11 @@ proc pointText(
   let mouse = ui.mouseInput(surfaces, ui.previousBounds.getOrDefault(textId).position)
 
   if mouse.pressed and pressable:
-    ui.textEdit.pressPointer(text, geometry, mouse, true)
+    ui.textEdit.pressPointer(text, geometry, mouse)
 
   if mouse.held:
     ui.textEdit.dragPointer(text, geometry, mouse)
+    ui.dragSelection(text, surfaces, true)
 
   if mouse.released:
     text.releasePointer(ui.textEdit)
@@ -958,13 +1017,14 @@ proc pointReadOnlyText(
   let mouse = ui.mouseInput(surfaces, origin)
 
   if mouse.pressed and pressable:
-    ui.textEdit.pressPointer(text, geometry, mouse, false)
+    ui.textEdit.pressPointer(text, geometry, mouse)
 
   if mouse.held:
     ui.textEdit.dragPointer(text, geometry, mouse)
+    ui.dragSelection(text, surfaces, false)
 
   if mouse.released:
-    ui.textEdit.pointer = noPointer
+    ui.textEdit.releaseReadOnly()
 
   ui.textEdit.snap(text)
 

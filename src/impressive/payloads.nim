@@ -1,3 +1,5 @@
+import links
+
 type
   Files* = object
     paths*: seq[string]
@@ -18,13 +20,20 @@ proc isEmpty*(content: DragContent): bool =
   content.files.len == 0 and content.url.len == 0 and content.text.len == 0
 
 
+proc withLink*(content: DragContent): DragContent =
+  result = content
+
+  if content.url.len == 0:
+    result.url = content.text.wholeLink
+
+
 proc toContent*[T](payload: T): DragContent =
   when T is Files:
     DragContent(files: payload.paths)
   elif T is Url:
     DragContent(url: payload.address)
   elif T is Text:
-    DragContent(text: payload.content)
+    DragContent(text: payload.content).withLink
   else:
     DragContent()
 

@@ -146,13 +146,13 @@ type
     id: Id
     accepts: proc (payload: ref RootObj): bool {.nimcall.}
 
-  OutsideDrag = ref object of RootObj
+  ContentDrag = ref object of RootObj
     content: DragContent
 
   DragDrop = object
     source: Id
     outgoing: DragContent
-    outside: OutsideDrag
+    outside: ContentDrag
     dropped: bool
     payload: ref RootObj
     target: Id
@@ -2373,7 +2373,7 @@ proc apply(mouse: var Mouse; event: Event) =
 proc collectDrag(ui: var Ui; event: Event) =
   case event.kind
   of dragMove, dragRelease:
-    ui.dragDrop.outside = OutsideDrag(content: event.content)
+    ui.dragDrop.outside = ContentDrag(content: event.content.withLink)
     ui.dragDrop.dropped = event.kind == dragRelease
   of dragLeave:
     ui.dragDrop.outside = nil

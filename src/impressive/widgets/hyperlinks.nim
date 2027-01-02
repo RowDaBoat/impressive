@@ -12,6 +12,8 @@ import ../theme
 import ../layout
 import ../links
 import ../core {.all.}
+import ../payloads
+import draganddrop {.all.}
 import textediting {.all.}
 
 privateAccess(Ui)
@@ -21,6 +23,7 @@ privateAccess(ButtonState)
 privateAccess(Bounds)
 privateAccess(Geometry)
 privateAccess(TextEdit)
+privateAccess(DragDrop)
 
 type
   LinkPointer = object
@@ -222,6 +225,14 @@ proc labelPointer(ui: Ui; label: Handle; text: string; ranges: seq[Slice[int]]; 
   ui.pointerLinks([label.id], text, ranges, layout, origin)
 
 
+proc dragLink(ui: var Ui; handle: Handle; address: string) =
+  let pressed = DragContent(url: address, text: address)
+  let content = if ui.dragging(handle): ui.dragDrop.outgoing else: pressed
+
+  if content.url.len > 0 and ui.holdContent(handle, content):
+    ui.showCarried(handle.id, content.text)
+
+
 proc linkLabel(ui: var Ui; label: var Handle; text: string; layout: TextLayout) =
   let ranges = findLinks(text)
 
@@ -240,6 +251,9 @@ proc linkLabel(ui: var Ui; label: var Handle; text: string; layout: TextLayout) 
 
   if ui.pointing(pointer.hovered, shortcut):
     ui.nodes[label.node].style.cursor = ui.linkCursor(label.node, pointer.hovered)
+
+  if not shortcut:
+    ui.dragLink(label, text.linkText(ranges, pointer.pressed))
 
 
 proc pressesLink(ui: Ui; enabled: bool; text: string; geometry: Geometry; surfaces: openArray[Id]; origin: Vec2): bool =
@@ -354,6 +368,7 @@ proc linkAt*(
 
   ui.defaultCursor(result.node, pointerCursor)
   ui.closeBox(result)
+  ui.dragLink(result, target)
 
 
 template link*(
