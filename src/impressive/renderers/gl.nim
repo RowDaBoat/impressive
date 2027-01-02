@@ -73,6 +73,9 @@ type
     program: GLuint
     uniforms: FeatherUniforms
 
+  DepthUniforms = object
+    viewport, origin, depthMap, hasDepth, flipped, areaPosition, areaSize: GLint
+
   OpenRun = object
     columns: Slice[int]
     top: int
@@ -126,6 +129,10 @@ type
     contentShadowUniforms: ContentShadowUniforms
     featheredPrograms: array[featheredBoxShader .. featheredDashedBorderShader, FeatheredProgram]
     contentFeatherProgram: FeatheredProgram
+    gizmoProgram: GLuint
+    gizmoUniforms: DepthUniforms
+    strokeProgram: GLuint
+    strokeUniforms: DepthUniforms
     backdropFeather: FeatherUniforms
     blurTargets: array[2, Target]
     glasses: seq[Glass]
@@ -134,6 +141,10 @@ type
     surfaces: seq[Surface]
     pieceBuffer: GLuint
     pieceTexture: GLuint
+    strokeArray: GLuint
+    strokeBuffer: GLuint
+    strokeElements: GLuint
+    blank: GLuint
     textures: Table[uint32, GLuint]
     natives: HashSet[uint32]
     animated: HashSet[uint32]
@@ -154,6 +165,7 @@ const
   smallestDeviation = 3'f32
   hashMultiplier = 0x9E3779B97F4A7C15'u64
   retainedScreens = 4
+  strokeRows = strokeSteps + 2
 
 
 proc compileShader(kind: GLenum; source: string): GLuint =
@@ -246,6 +258,49 @@ proc loadBlurPrograms(renderer: GlRenderer) =
     location = glGetUniformLocation(renderer.contentShadowProgram, name.cstring)
 
 
+proc depthUniforms(program: GLuint): DepthUniforms =
+  for name, location in result.fieldPairs:
+    location = glGetUniformLocation(program, name.cstring)
+
+
+proc loadGizmoProgram(renderer: GlRenderer) =
+  renderer.gizmoProgram = linkProgram(
+    compileShader(GL_VERTEX_SHADER, boxVertexGlsl),
+    compileShader(GL_FRAGMENT_SHADER, gizmoFragmentGlsl)
+  )
+  renderer.gizmoUniforms = renderer.gizmoProgram.depthUniforms
+
+
+proc strokeIndices(): seq[uint32] =
+  for row in 0'u32 ..< strokeRows:
+    let base = row * 2
+    result.add [base, base + 1, base + 3, base, base + 3, base + 2]
+
+
+proc loadBlank(renderer: GlRenderer) =
+  var pixel = [255'u8, 255, 255, 255]
+  glGenTextures(1, addr renderer.blank)
+  glBindTexture(GL_TEXTURE_2D, renderer.blank)
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST.GLint)
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8.GLint, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, addr pixel[0])
+
+
+proc loadStrokes(renderer: GlRenderer) =
+  let indices = strokeIndices()
+  renderer.strokeProgram = linkProgram(
+    compileShader(GL_VERTEX_SHADER, strokeVertexGlsl),
+    compileShader(GL_FRAGMENT_SHADER, strokeFragmentGlsl)
+  )
+  renderer.strokeUniforms = renderer.strokeProgram.depthUniforms
+  glGenVertexArrays(1, addr renderer.strokeArray)
+  glGenBuffers(1, addr renderer.strokeBuffer)
+  glGenBuffers(1, addr renderer.strokeElements)
+  glBindVertexArray(renderer.strokeArray)
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer.strokeElements)
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.len * sizeof(uint32), addr indices[0], GL_STATIC_DRAW)
+  glBindVertexArray(0)
+
+
 proc newGlRenderer*(): GlRenderer =
   result = GlRenderer()
   result.program = linkProgram(
@@ -305,6 +360,9 @@ proc newGlRenderer*(): GlRenderer =
   result.transformOpacity = glGetUniformLocation(result.transformProgram, "opacity")
   result.loadBlurPrograms()
   result.loadFeatheredPrograms()
+  result.loadGizmoProgram()
+  result.loadStrokes()
+  result.loadBlank()
   glGenBuffers(1, addr result.pieceBuffer)
   glGenTextures(1, addr result.pieceTexture)
   glGenVertexArrays(1, addr result.vertexArray)
@@ -438,6 +496,14 @@ proc uploadPieces(renderer: GlRenderer; drawList: DrawList) =
   glBindTexture(GL_TEXTURE_BUFFER, renderer.pieceTexture)
   glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, renderer.pieceBuffer)
   glBindBuffer(GL_TEXTURE_BUFFER, 0)
+
+
+proc uploadStrokes(renderer: GlRenderer; drawList: DrawList) =
+  if drawList.strokes.len == 0:
+    return
+
+  glBindBuffer(GL_ARRAY_BUFFER, renderer.strokeBuffer)
+  glBufferData(GL_ARRAY_BUFFER, drawList.strokes.len * sizeof(Stroke), addr drawList.strokes[0], GL_STREAM_DRAW)
 
 
 proc useStraightBlending() =
@@ -950,13 +1016,68 @@ proc drawCommand(renderer: GlRenderer; command: Command) =
     return
 
   renderer.scissor(command.clip)
-  glBindTexture(GL_TEXTURE_2D, renderer.textures.getOrDefault(command.texture))
+  glBindTexture(GL_TEXTURE_2D, renderer.textures.getOrDefault(command.texture, renderer.blank))
   glDrawElements(
     GL_TRIANGLES,
     command.indexCount.GLsizei,
     GL_UNSIGNED_INT,
     cast[pointer](command.indexOffset.int * sizeof(uint32))
   )
+
+
+proc useDepth(renderer: GlRenderer; uniforms: DepthUniforms; command: Command) =
+  let surface = renderer.surfaces[^1]
+  let area = command.area
+  glUniform2f(uniforms.viewport, surface.size.x.GLfloat, surface.size.y.GLfloat)
+  glUniform2f(uniforms.origin, surface.origin.x.GLfloat, surface.origin.y.GLfloat)
+  glUniform1i(uniforms.depthMap, 0)
+  glUniform1i(uniforms.hasDepth, GLint(command.texture in renderer.textures))
+  glUniform1i(uniforms.flipped, GLint(command.flipped))
+  glUniform2f(uniforms.areaPosition, area.position.x, area.position.y)
+  glUniform2f(uniforms.areaSize, area.size.x, area.size.y)
+
+
+proc drawGizmos(renderer: GlRenderer; command: Command) =
+  glUseProgram(renderer.gizmoProgram)
+  renderer.useDepth(renderer.gizmoUniforms, command)
+  renderer.drawCommand(command)
+
+
+proc strokeAttribute(index: GLuint; count: GLint; kind: GLenum; normalized: bool; offset: int) =
+  glEnableVertexAttribArray(index)
+  glVertexAttribPointer(index, count, kind, normalized, sizeof(Stroke).GLsizei, cast[pointer](offset))
+  glVertexAttribDivisor(index, 1)
+
+
+proc useStrokes(renderer: GlRenderer; first: int) =
+  let start = first * sizeof(Stroke)
+  glBindVertexArray(renderer.strokeArray)
+  glBindBuffer(GL_ARRAY_BUFFER, renderer.strokeBuffer)
+  strokeAttribute(0, 4, cGL_FLOAT, false, start + offsetOf(Stroke, points))
+  strokeAttribute(1, 4, cGL_FLOAT, false, start + offsetOf(Stroke, points) + sizeof(Vec2) * 2)
+  strokeAttribute(2, 4, cGL_FLOAT, false, start + offsetOf(Stroke, startSlant))
+  strokeAttribute(3, 3, cGL_FLOAT, false, start + offsetOf(Stroke, halfWidth))
+  strokeAttribute(4, 4, GL_UNSIGNED_BYTE, true, start + offsetOf(Stroke, color))
+  strokeAttribute(5, 2, cGL_FLOAT, false, start + offsetOf(Stroke, depths))
+
+
+proc drawStrokes(renderer: GlRenderer; command: Command) =
+  if renderer.visible(command.clip).isEmpty:
+    return
+
+  glUseProgram(renderer.strokeProgram)
+  renderer.useDepth(renderer.strokeUniforms, command)
+  renderer.scissor(command.clip)
+  glBindTexture(GL_TEXTURE_2D, renderer.textures.getOrDefault(command.texture, renderer.blank))
+  renderer.useStrokes(command.strokeOffset.int)
+  glDrawElementsInstanced(
+    GL_TRIANGLES,
+    strokeRows * 6,
+    GL_UNSIGNED_INT,
+    nil,
+    command.strokeCount.GLsizei
+  )
+  glBindVertexArray(renderer.vertexArray)
 
 
 proc run(renderer: GlRenderer; command: Command; shader: var ShaderKind) =
@@ -970,6 +1091,12 @@ proc run(renderer: GlRenderer; command: Command; shader: var ShaderKind) =
       renderer.featheredPrograms[shader].uniforms.useFeather(command.feather)
 
     renderer.drawCommand(command)
+  of CommandKind.drawGizmos:
+    renderer.drawGizmos(command)
+    renderer.useProgram(shader)
+  of CommandKind.drawStrokes:
+    renderer.drawStrokes(command)
+    renderer.useProgram(shader)
   of CommandKind.beginLayer:
     renderer.beginLayer(command)
     renderer.useProgram(shader)
@@ -985,6 +1112,7 @@ proc beginDrawing(renderer: GlRenderer; drawList: DrawList) =
   glEnable(GL_BLEND)
   useStraightBlending()
   renderer.uploadPieces(drawList)
+  renderer.uploadStrokes(drawList)
   glActiveTexture(GL_TEXTURE0)
   glEnable(GL_SCISSOR_TEST)
   glBindVertexArray(renderer.vertexArray)
@@ -1090,6 +1218,24 @@ proc maskHash(renderer: GlRenderer; mask: BackdropMask; seed: uint64): uint64 =
     result = mixed(result, renderer.frame)
 
 
+proc depthHash(renderer: GlRenderer; command: Command; seed: uint64): uint64 =
+  result = command.clip.hashed(mixed(seed, uint64(command.texture) * 2 + uint64(command.flipped)))
+  result = command.area.hashed(result)
+
+  if command.texture in renderer.animated:
+    result = mixed(result, renderer.frame)
+
+
+proc gizmosHash(renderer: GlRenderer; drawList: DrawList; command: Command; seed: uint64): uint64 =
+  let vertices = command.vertexCount.int * sizeof(Vertex)
+  hashedBytes(addr drawList.vertices[command.vertexOffset], vertices, renderer.depthHash(command, seed))
+
+
+proc strokesHash(renderer: GlRenderer; drawList: DrawList; command: Command; seed: uint64): uint64 =
+  let bytes = command.strokeCount.int * sizeof(Stroke)
+  hashedBytes(addr drawList.strokes[command.strokeOffset], bytes, renderer.depthHash(command, seed))
+
+
 proc commandHash(renderer: GlRenderer; drawList: DrawList; command: Command; seed: uint64): uint64 =
   result = mixed(seed, uint64(command.kind.ord))
 
@@ -1097,6 +1243,10 @@ proc commandHash(renderer: GlRenderer; drawList: DrawList; command: Command; see
   of CommandKind.draw:
     for base in drawList.quads(command):
       result = mixed(result, renderer.quadHash(drawList, command, base))
+  of CommandKind.drawGizmos:
+    result = renderer.gizmosHash(drawList, command, result)
+  of CommandKind.drawStrokes:
+    result = renderer.strokesHash(drawList, command, result)
   of CommandKind.beginLayer, CommandKind.backdropBlur:
     result = command.region.hashed(result)
     result = command.opacity.hashed(result)
@@ -1131,6 +1281,14 @@ proc markTiles(renderer: GlRenderer; tiles: var seq[uint64]; area: ClipRect; has
       tiles[row * columns + column] = mixed(tiles[row * columns + column] * 31, hashed)
 
 
+proc markStrokes(renderer: GlRenderer; tiles: var seq[uint64]; drawList: DrawList; command: Command) =
+  let seed = renderer.depthHash(command, uint64(command.kind.ord))
+
+  for index in command.strokeOffset ..< command.strokeOffset + command.strokeCount:
+    let stroke = addr drawList.strokes[index]
+    renderer.markTiles(tiles, stroke[].area.intersect(command.clip), hashedBytes(stroke, sizeof(Stroke), seed))
+
+
 proc hashCommand(renderer: GlRenderer; tiles: var seq[uint64]; drawList: DrawList; index: int): int =
   let command = drawList.commands[index]
 
@@ -1138,6 +1296,14 @@ proc hashCommand(renderer: GlRenderer; tiles: var seq[uint64]; drawList: DrawLis
     for base in drawList.quads(command):
       renderer.markTiles(tiles, drawList.quadArea(command, base), renderer.quadHash(drawList, command, base))
 
+    return index + 1
+
+  if command.kind == CommandKind.drawGizmos:
+    renderer.markTiles(tiles, command.painted, renderer.commandHash(drawList, command, 0))
+    return index + 1
+
+  if command.kind == CommandKind.drawStrokes:
+    renderer.markStrokes(tiles, drawList, command)
     return index + 1
 
   if command.kind == CommandKind.backdropBlur:

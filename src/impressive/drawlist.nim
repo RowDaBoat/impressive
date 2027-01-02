@@ -3,6 +3,7 @@
 
 import vmath
 import chroma
+import curve
 import transform
 
 type
@@ -42,25 +43,38 @@ type
     flipped*: bool
 
   CommandKind* = enum
-    draw, beginLayer, endLayer, backdropBlur
+    draw, drawGizmos, drawStrokes, beginLayer, endLayer, backdropBlur
 
   ShaderKind* = enum
     boxShader, curveShader, shadowShader, gradientShader, dashedBorderShader,
     featheredBoxShader, featheredShadowShader, featheredGradientShader, featheredDashedBorderShader
 
-  CurvePiece* = object
-    start*, control*, finish*: Vec2
-    straight*: bool
+  Stroke* = object
+    points*: array[4, Vec2]
+    startSlant*, finishSlant*: float32
+    startCap*, finishCap*: float32
+    halfWidth*: float32
+    behind*: float32
+    fade*: float32
+    color*: ColorRGBA
+    depths*: Vec2
 
   Command* = object
     case kind*: CommandKind
-    of draw:
+    of draw, drawGizmos, drawStrokes:
       indexOffset*: uint32
       indexCount*: uint32
       texture*: uint32
       shader*: ShaderKind
       clip*: ClipRect
       feather*: Feather
+      vertexOffset*: uint32
+      vertexCount*: uint32
+      strokeOffset*: uint32
+      strokeCount*: uint32
+      area*: ClipRect
+      painted*: ClipRect
+      flipped*: bool
     of beginLayer, backdropBlur:
       region*: ClipRect
       opacity*: float32
@@ -110,6 +124,7 @@ type
     indices*: seq[uint32]
     commands*: seq[Command]
     textureUpdates*: seq[TextureUpdate]
+    strokes*: seq[Stroke]
     pieces*: seq[Vec4]
     clip*: ClipRect
     feather*: Feather
@@ -117,6 +132,8 @@ type
 
 const
   atlasTexture* = 1'u32
+  strokeSteps* = 8
+  noCap* = -1'f32
   featheredShaders* = {featheredBoxShader .. featheredDashedBorderShader}
   feather = 1'f32
   edgeTolerance = 0.01'f32
@@ -158,6 +175,7 @@ proc clear*(drawList: DrawList) =
   drawList.indices.setLen(0)
   drawList.commands.setLen(0)
   drawList.textureUpdates.setLen(0)
+  drawList.strokes.setLen(0)
   drawList.pieces.setLen(0)
   drawList.layers.setLen(0)
   drawList.feather = Feather()
@@ -348,6 +366,93 @@ proc addCommand(drawList: DrawList; indexOffset, indexCount, texture: uint32; pl
     shader: shader,
     clip: drawList.clip,
     feather: drawList.feather
+  )
+
+
+proc paintedArea(drawList: DrawList; first: int): ClipRect =
+  var low = vec2(Inf, Inf)
+  var high = vec2(-Inf, -Inf)
+
+  for index in first ..< drawList.vertices.len:
+    low = min(low, drawList.vertices[index].position)
+    high = max(high, drawList.vertices[index].position)
+
+  ClipRect(position: low, size: high - low).intersect(drawList.clip)
+
+
+proc addGizmos*(
+  drawList: DrawList;
+  vertexOffset, indexOffset: int;
+  area: ClipRect;
+  depth: uint32;
+  flipped: bool
+) =
+  let painted = drawList.paintedArea(vertexOffset)
+
+  if drawList.indices.len == indexOffset or painted.isEmpty:
+    return
+
+  drawList.cover(painted.position, painted.position + painted.size)
+  drawList.commands.add Command(
+    kind: drawGizmos,
+    indexOffset: indexOffset.uint32,
+    indexCount: uint32(drawList.indices.len - indexOffset),
+    texture: depth,
+    clip: drawList.clip,
+    vertexOffset: vertexOffset.uint32,
+    vertexCount: uint32(drawList.vertices.len - vertexOffset),
+    area: area,
+    painted: painted,
+    flipped: flipped
+  )
+
+
+proc area*(stroke: Stroke): ClipRect =
+  var low = stroke.points[0]
+  var high = stroke.points[0]
+
+  for point in stroke.points:
+    low = min(low, point)
+    high = max(high, point)
+
+  let slant = max(abs(stroke.startSlant), abs(stroke.finishSlant))
+  ClipRect(position: low, size: high - low).grown((stroke.halfWidth + 1) * max(1 + slant, sqrt(2'f32)))
+
+
+proc coverStrokes(drawList: DrawList; first: int) =
+  if drawList.layers.len == 0:
+    return
+
+  for index in first ..< drawList.strokes.len:
+    let area = drawList.strokes[index].area.intersect(drawList.clip)
+    drawList.cover(area.position, area.position + area.size)
+
+
+proc addStrokes*(drawList: DrawList; first: int; area = ClipRect(); depth = 0'u32; flipped = false) =
+  let count = uint32(drawList.strokes.len - first)
+
+  if count == 0:
+    return
+
+  drawList.coverStrokes(first)
+
+  if drawList.commands.len > 0:
+    let last = addr drawList.commands[^1]
+    let mergeable = last.kind == drawStrokes and last.clip == drawList.clip and last.texture == depth and
+      last.area == area and last.flipped == flipped
+
+    if mergeable and last.strokeOffset + last.strokeCount == first.uint32:
+      last.strokeCount += count
+      return
+
+  drawList.commands.add Command(
+    kind: drawStrokes,
+    strokeOffset: first.uint32,
+    strokeCount: count,
+    texture: depth,
+    clip: drawList.clip,
+    area: area,
+    flipped: flipped
   )
 
 
