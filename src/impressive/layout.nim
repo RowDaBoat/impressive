@@ -7,10 +7,11 @@ import vmath
 import style
 import text
 import curve
+import gizmoscene
 
 type
   NodeKind* = enum
-    boxNode, lineNode, floatingNode
+    boxNode, lineNode, floatingNode, gizmoNode, gripNode
 
   Placement* = object
     target*: Anchor
@@ -37,6 +38,7 @@ type
     style*: ComputedStyle
     states*: set[PropertyKind]
     knots*: seq[Knot]
+    gizmos*: GizmoScene
     placement*: Placement
     layer*: bool
     detached*: bool

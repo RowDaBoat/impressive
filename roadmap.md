@@ -132,7 +132,7 @@
 - [ ] Steppers should have `-` and `+` buttons next to each other.
 
 ## Even More widgets
-- [ ] Gizmos
+- [x] Gizmos
 - [ ] Node editor
 - [ ] Background and foreground draw layers
 - [ ] Plots: line, shaded, bars, legends, axes

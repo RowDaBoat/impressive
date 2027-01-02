@@ -2,6 +2,7 @@
 {.push stackTrace: off, lineTrace: off.}
 
 import std/hashes
+import std/math
 import std/strutils
 import std/sequtils
 import std/tables
@@ -15,6 +16,7 @@ import impressive
 import impressive/renderers/gl
 import impressive/platforms/glfw
 import waves
+import cube
 
 const
   sans = font(staticRead("fonts/Roboto-Medium.ttf"), 12, 14, 16, 32, 48, 80, 144)
@@ -116,6 +118,8 @@ const
   liveSize = 256
 
 let liveView = nativeImage(liveSize, liveSize, flipped = true)
+let sceneView = nativeImage(1, 1, flipped = true)
+let sceneDepth = nativeImage(1, 1, flipped = true)
 
 const
   app = class("app")
@@ -171,6 +175,10 @@ const
   pad = class("pad")
   shapeSwatch = class("shapeSwatch")
   quiet = class("quiet")
+  tool = class("tool")
+  chosenTool = class("chosenTool")
+  toolbar = class("toolbar")
+  sceneBox = class("sceneBox")
   tray = class("tray")
   raised = class("raised")
   fruit = class("fruit")
@@ -764,6 +772,34 @@ let theme = newTheme([
     hover [
       background edgeColor
     ]
+  ]),
+  rule(buttonClass and tool, [
+    padding(6, 12),
+    radius 6,
+    fontSize 14,
+    background trackColor,
+    hover [
+      background edgeColor
+    ],
+    active [
+      background accentPressed
+    ]
+  ]),
+  rule(buttonClass and tool and chosenTool, [
+    background accentColor,
+    hover [
+      background accentHover
+    ]
+  ]),
+  rule(toolbar, [
+    gap 8,
+    align Align.center
+  ]),
+  rule(sceneBox, [
+    grow 1,
+    minHeight 160,
+    radius 6,
+    overflow clip
   ]),
   rule(buttonClass and danger, [
     border 2,
@@ -1587,6 +1623,29 @@ type
     window: WindowState
     graphOpen: bool
 
+  ViewportTool = enum
+    translateTool, rotateTool, scaleTool, shapesTool, noTool
+
+  OrbitCamera = object
+    yaw: float32
+    pitch: float32
+    distance: float32
+
+  ViewportExample = object
+    window: WindowState
+    tool: ViewportTool
+    space: GizmoSpace
+    grid: bool
+    occluded: bool
+    camera: OrbitCamera
+    size: Vec2
+    view: Mat4
+    projection: Mat4
+    cube: Mat4
+    dragStart: Mat4
+    lastDrag: string
+    undo: seq[Mat4]
+
   NumbersExample = object
     window: WindowState
     fieldsOpen: bool
@@ -1772,6 +1831,7 @@ type
     overlaysExample: OverlaysExample
     listsExample: ListsExample
     linesExample: LinesExample
+    viewportExample: ViewportExample
     numbers: Numbers
     numbersExample: NumbersExample
     rename: Rename
@@ -2623,7 +2683,8 @@ proc impressiveMenu(ui: var Ui; menus: var Menus) =
 
 proc examplesMenu(ui: var Ui; layout: var LayoutExample; widgets: var WidgetsExample; text: var TextExample;
     textInput: var TextInputExample; interaction: var InteractionExample; overlays: var OverlaysExample;
-    lists: var ListsExample; lines: var LinesExample; numbers: var NumbersExample) =
+    lists: var ListsExample; lines: var LinesExample; numbers: var NumbersExample;
+    viewport: var ViewportExample) =
   ui.menu("Examples"):
     ui.menuItem(layout.window.open, "Layout")
     ui.menuItem(widgets.window.open, "Widgets")
@@ -2634,13 +2695,15 @@ proc examplesMenu(ui: var Ui; layout: var LayoutExample; widgets: var WidgetsExa
     ui.menuItem(overlays.window.open, "Overlays")
     ui.menuItem(lists.window.open, "Lists")
     ui.menuItem(lines.window.open, "Lines")
+    ui.menuItem(viewport.window.open, "Viewport")
 
 
 proc menuDemo(ui: var Ui; state: var State) =
   ui.menuBar(state.menus.state):
     ui.impressiveMenu(state.menus)
     ui.examplesMenu(state.layout, state.widgetsExample, state.textExample, state.textInputExample,
-      state.interactionExample, state.overlaysExample, state.listsExample, state.linesExample, state.numbersExample)
+      state.interactionExample, state.overlaysExample, state.listsExample, state.linesExample, state.numbersExample,
+      state.viewportExample)
 
 
 proc overlayDemo(ui: var Ui; state: var State) =
@@ -3457,7 +3520,7 @@ proc initialDocking(): Docking =
     horizontal,
     0.43,
     activeTabs("Layout", "Layout", "Lines", "Interaction"),
-    dockSplit(vertical, 0.57, dockGap(), activeTabs("Overlays", "Overlays"))
+    dockSplit(vertical, 0.4, dockGap(), activeTabs("Viewport", "Viewport", "Overlays"))
   )
   let reference = activeTabs("Widgets", "Widgets", "Text", "Text input", "Numbers and chips", "Lists")
   Docking(layout: dockLayout(dockSplit(horizontal, 0.7, examples, reference)))
@@ -4096,6 +4159,228 @@ proc linesWindow(ui: var Ui; state: var State) =
       ui.nodeGraph(state)
 
 
+proc initialViewportExample(): ViewportExample =
+  ViewportExample(
+    window: WindowState(
+      open: true,
+      position: vec2(300, 120),
+      size: vec2(720, 560)
+    ),
+    tool: translateTool,
+    grid: true,
+    occluded: true,
+    camera: OrbitCamera(yaw: 0.6, pitch: 0.45, distance: 6),
+    size: vec2(1, 1),
+    cube: translate(vec3(0, 0.5, 0)),
+    lastDrag: "nothing dragged yet"
+  )
+
+
+proc updateCamera(example: var ViewportExample) =
+  let camera = example.camera
+  let direction = vec3(sin(camera.yaw) * cos(camera.pitch), sin(camera.pitch), cos(camera.yaw) * cos(camera.pitch))
+  let target = vec3(0, 0.5, 0)
+  let aspect = max(example.size.x, 1) / max(example.size.y, 1)
+  example.view = lookAt(target + direction * camera.distance, target)
+  example.projection = perspective(45'f32, aspect, 0.1'f32, 200'f32)
+
+
+proc name(tool: ViewportTool): string =
+  case tool
+  of translateTool: "Translate"
+  of rotateTool: "Rotate"
+  of scaleTool: "Scale"
+  of shapesTool: "Shapes"
+  of noTool: "None"
+
+
+template toolButton(ui: var Ui; name: string; chosen: bool): Handle =
+  ui.button(name, if chosen: @[tool, chosenTool] else: @[tool])
+
+
+proc toolButtons(ui: var Ui; example: var ViewportExample) =
+  for tool in ViewportTool:
+    ui.keyed(tool):
+      if ui.toolButton(tool.name, example.tool == tool).clicked:
+        example.tool = tool
+
+
+proc resetCube(example: var ViewportExample) =
+  example.undo.add example.cube
+  example.cube = initialViewportExample().cube
+  example.lastDrag = "reset"
+
+
+proc undoDrag(example: var ViewportExample) =
+  if example.undo.len == 0:
+    return
+
+  example.cube = example.undo.pop()
+  example.lastDrag = "undo, " & $example.undo.len & " left"
+
+
+proc viewportToolbar(ui: var Ui; example: var ViewportExample) =
+  ui.box([toolbar]):
+    ui.toolButtons(example)
+
+  ui.box([toolbar]):
+    if ui.toolButton("Local", example.space == localSpace).clicked:
+      example.space = if example.space == localSpace: worldSpace else: localSpace
+
+    if ui.toolButton("Grid", example.grid).clicked:
+      example.grid = not example.grid
+
+    if ui.toolButton("Occlusion", example.occluded).clicked:
+      example.occluded = not example.occluded
+
+    if ui.button("Undo", [tool]).clicked:
+      example.undoDrag()
+
+    if ui.button("Reset", [tool]).clicked:
+      example.resetCube()
+
+
+proc applyDrag(example: var ViewportExample; drag: GizmoDrag; summary: string) =
+  if drag.started:
+    example.dragStart = example.cube
+
+  if drag.changed:
+    example.cube = drag.delta * example.dragStart
+    example.lastDrag = summary
+
+  if drag.finished and example.cube != example.dragStart:
+    example.undo.add example.dragStart
+
+
+proc rounded(value: float32): string =
+  formatFloat(value, ffDecimal, 2)
+
+
+proc rounded(vector: Vec3): string =
+  vector.x.rounded & ", " & vector.y.rounded & ", " & vector.z.rounded
+
+
+proc translateCube(example: var ViewportExample; gizmos: Gizmos; paint: ManipulatorPaint) =
+  let drag = gizmos.translate(example.cube, example.space, paint = paint)
+  example.applyDrag(drag, "offset " & drag.offset.rounded)
+
+
+proc rotateCube(example: var ViewportExample; gizmos: Gizmos; paint: ManipulatorPaint) =
+  let drag = gizmos.rotate(example.cube, example.space, paint = paint)
+  example.applyDrag(drag, "angle " & radToDeg(drag.angle).rounded & " around " & drag.axis.rounded)
+
+
+proc scaleCube(example: var ViewportExample; gizmos: Gizmos; paint: ManipulatorPaint) =
+  let drag = gizmos.scale(example.cube, paint = paint)
+  example.applyDrag(drag, "factors " & drag.factors.rounded)
+
+
+proc shapePaint(tint: Color): Paint =
+  Paint(stroke: tint, fill: color(tint.r, tint.g, tint.b, 0.25))
+
+
+proc roundShapes(gizmos: Gizmos) =
+  gizmos.matrix = translate(vec3(-2.2, 0.5, 0))
+  gizmos.sphere(0.5, color(0.95, 0.45, 0.4, 1).shapePaint)
+  gizmos.matrix = translate(vec3(-2.2, 0, 1.4))
+  gizmos.hemisphere(0.5, color(0.95, 0.65, 0.3, 1).shapePaint)
+  gizmos.matrix = translate(vec3(-0.8, 0.5, 1.6))
+  gizmos.cylinder(0.35, 1, color(0.95, 0.85, 0.35, 1).shapePaint, caps = false)
+  gizmos.matrix = translate(vec3(0.5, 0.6, 1.7))
+  gizmos.capsule(0.25, 0.7, color(0.5, 0.85, 0.4, 1).shapePaint)
+  gizmos.matrix = translate(vec3(1.8, 0.5, 1.4))
+  gizmos.cone(0.5, 0.2, 1, color(0.35, 0.8, 0.8, 1).shapePaint)
+
+
+proc flatShapes(gizmos: Gizmos) =
+  gizmos.matrix = translate(vec3(-2.2, 0.01, -1.6))
+  gizmos.circle(0.6, color(0.4, 0.6, 1, 1).shapePaint)
+  gizmos.matrix = translate(vec3(0, 0.5, -1.8)) * rotateX(PI.float32 / 2)
+  gizmos.plane(vec2(1.6, 1), color(0.65, 0.5, 1, 1).shapePaint)
+  gizmos.matrix = translate(vec3(2.2, 0.01, -1.6))
+  gizmos.polyline([
+    vec3(0, 0, -0.6), vec3(-0.2, 0, -0.2), vec3(-0.6, 0, 0), vec3(-0.2, 0, 0.2),
+    vec3(0, 0, 0.6), vec3(0.2, 0, 0.2), vec3(0.6, 0, 0), vec3(0.2, 0, -0.2)
+  ], color(0.95, 0.5, 0.8, 1).shapePaint, closed = true)
+
+
+proc solidShapes(gizmos: Gizmos; cube: Mat4) =
+  gizmos.matrix = cube
+  gizmos.box(vec3(1.15, 1.15, 1.15), Paint(stroke: white))
+  gizmos.matrix = translate(vec3(2.3, 0, 0))
+  gizmos.mesh([
+    vec3(-0.5, 0, -0.5), vec3(0.5, 0, -0.5), vec3(0.5, 0, 0.5), vec3(-0.5, 0, 0.5), vec3(0, 1, 0)
+  ], [0, 1, 2, 0, 2, 3, 1, 0, 4, 2, 1, 4, 3, 2, 4, 0, 3, 4], color(0.8, 0.8, 0.85, 1).shapePaint)
+
+
+proc arrowShapes(gizmos: Gizmos) =
+  let yellow = color(1, 0.85, 0.3, 1)
+  gizmos.matrix = mat4()
+  gizmos.bezier([
+    knot(vec3(-2.2, 1.1, 0), after = vec3(-2, 2.4, 0)),
+    knot(vec3(0, 2, 0), before = vec3(-0.8, 2, 0), after = vec3(0.8, 2, 0)),
+    knot(vec3(2.3, 1.2, 0), before = vec3(2.2, 2.4, 0))
+  ], Paint(stroke: yellow, strokeWidth: 2), arrowTail = arrow(0.15, 0.05), arrowHead = arrow(0.25, 0.08))
+  gizmos.line(vec3(-1, 0.02, 2.4), vec3(1, 0.02, 2.4), Paint(stroke: yellow), arrowHead = arrow(0.2, 0.06))
+
+
+proc shapeGallery(gizmos: Gizmos; example: var ViewportExample) =
+  gizmos.solidShapes(example.cube)
+  gizmos.flatShapes()
+  gizmos.roundShapes()
+  gizmos.arrowShapes()
+  gizmos.matrix = translate(vec3(0, 2, 0))
+
+  let handle = gizmos.grip("handle"):
+    gizmos.sphere(0.1, Paint(fill: white, strokeWidth: 0))
+
+  if handle.clicked:
+    example.lastDrag = "clicked the handle on the curve"
+
+
+proc sceneGizmos(ui: var Ui; example: var ViewportExample) =
+  let depth = if example.occluded: sceneDepth else: Image()
+  let gizmos = ui.gizmos(example.view, example.projection, depth, negativeOneToOne)
+  let paint = ManipulatorPaint(behind: 0.35)
+
+  if example.grid:
+    gizmos.grid(step = 0.5, majorEvery = 4, fade = 30)
+
+  case example.tool
+  of translateTool: example.translateCube(gizmos, paint)
+  of rotateTool: example.rotateCube(gizmos, paint)
+  of scaleTool: example.scaleCube(gizmos, paint)
+  of shapesTool: gizmos.shapeGallery(example)
+  of noTool: discard
+
+
+proc orbit(camera: var OrbitCamera; motion: Vec2; scroll: float32) =
+  camera.yaw -= motion.x * 0.01
+  camera.pitch = clamp(camera.pitch + motion.y * 0.01, -1.5, 1.5)
+  camera.distance = clamp(camera.distance * pow(1.1, -scroll), 2, 40)
+
+
+proc sceneViewport(ui: var Ui; example: var ViewportExample) =
+  let scene = ui.box([sceneBox], [backgroundImage(sceneView, slices(0))]):
+    ui.sceneGizmos(example)
+
+  example.camera.orbit(scene.dragDelta, scene.scroll.y)
+  let size = ui.area(scene).size
+
+  if size.x > 0 and size.y > 0:
+    example.size = size
+
+
+proc viewportWindow(ui: var Ui; example: var ViewportExample) =
+  ui.window(example.window, "Viewport", [
+    minWidth 440,
+    gap 8
+  ]):
+    ui.viewportToolbar(example)
+    ui.sceneViewport(example)
+    ui.text(example.lastDrag & " | drag a handle, or the background to orbit, scroll to zoom", [caption])
+
+
 template field(ui: var Ui; name: string; body: untyped) =
   ui.box([fieldRow]):
     ui.text(name, [label])
@@ -4378,6 +4663,7 @@ proc resetLayout(state: var State) =
   state.overlaysExample.window = initialOverlaysExample().window
   state.listsExample.window = initialListsExample().window
   state.linesExample.window = initialLinesExample().window
+  state.viewportExample.window = initialViewportExample().window
   state.numbersExample.window = initialNumbersExample().window
 
 
@@ -4405,6 +4691,7 @@ proc showcase(ui: var Ui; state: var State) =
         ui.overlaysWindow(state)
         ui.listsWindow(state)
         ui.linesWindow(state)
+        ui.viewportWindow(state.viewportExample)
         ui.numbersWindow(state)
 
     ui.renameDialog(state.rename)
@@ -4465,7 +4752,10 @@ proc renderLive(framebuffer: GLuint; time: float) =
 let liveTarget = newLiveTarget()
 var backdrop = newWaves()
 var lastFrame = getTime()
+var scenery = newCubeScene()
 atlas.attach(liveView, liveTarget.texture.uint64)
+atlas.attach(sceneView, scenery.color.uint64)
+atlas.attach(sceneDepth, scenery.depth.uint64)
 var ui = newImpressive(atlas, theme)
 ui.clipboard = window.clipboard
 ui.systemDrag = window.systemDrag
@@ -4492,6 +4782,7 @@ var state = State(
   overlaysExample: initialOverlaysExample(),
   listsExample: initialListsExample(),
   linesExample: initialLinesExample(),
+  viewportExample: initialViewportExample(),
   numbers: initialNumbers(),
   numbersExample: initialNumbersExample(),
   rename: Rename(name: "Untitled", dialog: WindowState(open: false)),
@@ -4507,11 +4798,18 @@ var state = State(
 )
 
 
+proc renderScene(example: var ViewportExample; scale: float32) =
+  let size = ivec2(ceil(example.size * scale))
+  example.updateCamera()
+  scenery.render(size, example.view, example.projection, example.cube)
+
+
 proc drawFrame() =
   let time = getTime()
   let delta = float32(time - lastFrame)
   lastFrame = time
   renderLive(liveTarget.framebuffer, time)
+  state.viewportExample.renderScene(window.scale)
   ui.persistLayout(layoutPath, state.docking.layout)
   let drawList = ui.frame(window.events, window.size, window.scale):
     ui.showcase(state)

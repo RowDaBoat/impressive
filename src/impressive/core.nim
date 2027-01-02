@@ -18,6 +18,9 @@ import layout
 import theme
 import image
 import curve
+import stroke
+import gizmoscene
+import gizmopaint
 import transform
 import colr
 import icons
@@ -482,6 +485,16 @@ type
     amount: float64
     moved: bool
 
+  GizmoGrab = object
+    id: Id
+    center: Vec3
+    axes: array[3, Vec3]
+    anchor: Vec3
+    normal: Vec3
+    unit: float32
+    side: float32
+    angle: float32
+
   Bounds = object
     parent: Id
     position: Vec2
@@ -490,6 +503,7 @@ type
     clip: ClipRect
     pieces: seq[CurvePiece]
     reach: float32
+    hit: GizmoHit
     content: Vec2
     scroll: Vec2
     scrollable: bool
@@ -599,6 +613,7 @@ type
     drafts: Table[Id, string]
     chipFocus: HashSet[Id]
     scrub: Scrub
+    gizmoGrab: GizmoGrab
     repeatAt: float64
     floatLatch: bool
     clipboard: Clipboard
@@ -626,6 +641,8 @@ const
   layerReach = 8192'f32
   colorTexture = 2'u32
   lineSlop = 4'f32
+  solidError = 0.25'f32
+  translucentError = 0.05'f32
   multiClickInterval = 0.5
   multiClickSlop = 4'f32
   outsideSource = hash("outsideDrag")
@@ -1299,6 +1316,9 @@ proc contains(bounds: Bounds; point: Vec2): bool =
   if not contains(bounds.clip.position, bounds.clip.size, point):
     return false
 
+  if bounds.hit != nil:
+    return bounds.hit.contains(point)
+
   if bounds.pieces.len > 0:
     return bounds.pieces.distance(point) <= bounds.reach
 
@@ -1417,6 +1437,11 @@ proc popScope*(ui: var Ui) =
     ui.scopes.setLen(ui.scopes.len - 1)
 
 
+proc scrolledId(ui: Ui): Id =
+  let bounds = ui.previousBounds.getOrDefault(ui.hoverId)
+  if bounds.hit != nil: bounds.parent else: ui.hoverId
+
+
 proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
   result.id = id
 
@@ -1430,7 +1455,7 @@ proc interact(ui: var Ui; id: Id; disabled: bool): Handle =
   result.dragged = id != 0 and ui.dragDrop.source == id
   result.dropTarget = id != 0 and ui.dragDrop.target == id
 
-  if ui.hoverId == id:
+  if result.hovered and ui.scrolledId == id:
     result.scrollDelta = ui.mouse.scroll
 
   for button, state in ui.mouse.buttons:
@@ -1800,6 +1825,25 @@ proc lineAt*(
   node.kind = lineNode
   node.knots = @knots
   result.node = ui.nodes.append node
+
+
+proc gizmosAt*(ui: var Ui; scene: GizmoScene): int {.discardable.} =
+  result = ui.stack[^1]
+  let id = ui.scopedId(hash("gizmos"))
+  var node = newNode(id, result, "", [], emptyShape, ui.nodes[result].style)
+  node.kind = gizmoNode
+  node.gizmos = scene
+  discard ui.nodes.append node
+
+
+proc gripAt*(ui: var Ui; scene: GizmoScene; parent: int; site: Id): Handle =
+  let id = ui.scopedId(hash((ui.nodes[parent].id, site)))
+  result = ui.interact(id, ui.nodes[parent].style.disabled)
+  var node = newNode(id, parent, "", [], emptyShape, ComputedStyle(cursor: some(pointerCursor)))
+  node.kind = gripNode
+  node.style.disabled = ui.nodes[parent].style.disabled
+  result.node = ui.nodes.append node
+  scene.grips.add id
 
 
 proc anchorId(ui: Ui; anchor: Anchor; parent: int): Id =
@@ -2755,26 +2799,67 @@ proc resolve(ui: Ui; anchor: Anchor; parent: Id): Vec2 =
   bounds.position + bounds.size * anchor.fraction + anchor.offset
 
 
-proc spanPieces(ui: Ui; current, next: Knot; parent: Id; tolerance: float32): seq[CurvePiece] =
-  let start = ui.resolve(current.point, parent)
-  let finish = ui.resolve(next.point, parent)
-  let after = ui.resolve(current.after, parent)
-  let before = ui.resolve(next.before, parent)
-  let hasAfter = current.after.kind != noAnchor
-  let hasBefore = next.before.kind != noAnchor
-  spanPieces(start, after, before, finish, hasAfter, hasBefore, tolerance)
+proc resolve(ui: Ui; current, next: Knot; parent: Id): ResolvedSpan =
+  ResolvedSpan(
+    start: ui.resolve(current.point, parent),
+    after: ui.resolve(current.after, parent),
+    before: ui.resolve(next.before, parent),
+    finish: ui.resolve(next.point, parent),
+    hasAfter: current.after.kind != noAnchor,
+    hasBefore: next.before.kind != noAnchor
+  )
 
 
-proc linePieces(ui: Ui; node: Node): seq[CurvePiece] =
+proc lineSpans(ui: Ui; node: Node): seq[ResolvedSpan] =
   let parent = ui.nodes[node.parent].id
-  let tolerance = 0.25 / ui.scale
 
   for index in 0 ..< node.knots.len - 1:
-    result.add ui.spanPieces(node.knots[index], node.knots[index + 1], parent, tolerance)
+    result.add ui.resolve(node.knots[index], node.knots[index + 1], parent)
+
+
+proc linePieces(ui: Ui; spans: seq[ResolvedSpan]; error: float32): seq[CurvePiece] =
+  for span in spans:
+    result.add span.pieces(error / ui.scale)
+
+
+proc drawSolidLine(ui: Ui; style: ComputedStyle; spans: seq[ResolvedSpan]; pieces: seq[CurvePiece]) =
+  let dash = style.dash
+  let width = style.strokeWidth * ui.scale
+
+  if dash.spacing <= 0:
+    ui.drawList.addLine(spans, brush(style.stroke, width), ui.scale)
+    return
+
+  ui.drawList.addDashes(
+    pieces.dashRuns(dash.length, dash.spacing),
+    brush(style.stroke, width, dash.roundness),
+    ui.scale
+  )
+
+
+proc drawTranslucentLine(ui: Ui; style: ComputedStyle; pieces: seq[CurvePiece]) =
+  let dash = style.dash
+
+  if dash.spacing <= 0:
+    ui.drawList.addCurve(pieces, style.stroke, style.strokeWidth, ui.scale)
+    return
+
+  for run in pieces.dashRuns(dash.length, dash.spacing):
+    ui.drawList.addCurve(
+      run.pieces,
+      style.stroke,
+      style.strokeWidth,
+      ui.scale,
+      dash.roundness,
+      run.startTangent,
+      run.finishTangent
+    )
 
 
 proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
-  let pieces = ui.linePieces(node)
+  let spans = ui.lineSpans(node)
+  let translucent = node.style.stroke.a < 1
+  let pieces = ui.linePieces(spans, if translucent: translucentError else: solidError)
   let reach = node.style.strokeWidth * 0.5 + lineSlop
   let parent = ui.nodes[node.parent].id
   ui.currentBounds[node.id] = Bounds(
@@ -2789,22 +2874,11 @@ proc drawLine(ui: var Ui; node: Node; clip: ClipRect) =
     return
 
   ui.drawList.clip = clip.scaled(ui.scale)
-  let dash = node.style.dash
 
-  if dash.spacing <= 0:
-    ui.drawList.addCurve(pieces, node.style.stroke, node.style.strokeWidth, ui.scale)
-    return
-
-  for run in pieces.dashRuns(dash.length, dash.spacing):
-    ui.drawList.addCurve(
-      run.pieces,
-      node.style.stroke,
-      node.style.strokeWidth,
-      ui.scale,
-      dash.roundness,
-      run.startTangent,
-      run.finishTangent
-    )
+  if translucent:
+    ui.drawTranslucentLine(node.style, pieces)
+  else:
+    ui.drawSolidLine(node.style, spans, pieces)
 
 
 proc grown(area: ClipRect; margin: Vec2): ClipRect =
@@ -2844,8 +2918,52 @@ proc paint(ui: var Ui; node: Node; clip: ClipRect) =
     ui.drawText(node.textPosition, node)
 
 
+proc backdropMask(ui: Ui; id: ImageId): BackdropMask =
+  let index = ui.atlas.imageIndex(id)
+
+  if index < 0:
+    return
+
+  BackdropMask(texture: imageTexture(index), flipped: ui.atlas.images[index].flipped)
+
+
+proc addGrip(ui: var Ui; id: Id; hit: GizmoHit; clip: ClipRect; parent: Node) =
+  ui.currentBounds[id].hit = hit
+  ui.currentBounds[id].clip = clip
+
+  if parent.style.clickThrough:
+    return
+
+  ui.currentOrder.add id
+  ui.currentBounds[id].inert = parent.style.disabled
+
+
+proc drawGizmos(ui: var Ui; node: Node) =
+  let parent {.cursor.} = ui.nodes[node.parent]
+  let area = ClipRect(position: parent.position, size: parent.size)
+  let clip = ui.currentBounds[node.id].clip.intersect(area)
+  let depth = ui.backdropMask(node.gizmos.depth)
+
+  if clip.isEmpty:
+    return
+
+  ui.drawList.clip = clip.scaled(ui.scale)
+  let hits = ui.drawList.paintGizmos(node.gizmos, area.scaled(ui.scale), ui.scale, depth.texture, depth.flipped)
+
+  for index, id in node.gizmos.grips:
+    ui.addGrip(id, hits[index], clip, parent)
+
+
 proc drawNode(ui: var Ui; index: int) =
   let node {.cursor.} = ui.nodes[index]
+
+  if node.kind == gizmoNode:
+    ui.drawGizmos(node)
+    return
+
+  if node.kind == gripNode:
+    return
+
   let clip = ui.currentBounds[node.id].clip
 
   if not node.style.clickThrough:
@@ -3004,15 +3122,6 @@ proc inheritedOpacities(ui: Ui): seq[float32] =
     let own = if node.layer: node.style.opacity else: 1'f32
     let inherited = if node.detached: 1'f32 else: result[node.parent]
     result[index] = inherited * own
-
-
-proc backdropMask(ui: Ui; id: ImageId): BackdropMask =
-  let index = ui.atlas.imageIndex(id)
-
-  if index < 0:
-    return
-
-  BackdropMask(texture: imageTexture(index), flipped: ui.atlas.images[index].flipped)
 
 
 proc blurBackdrop(ui: var Ui; index: int; opacity: float32; transformed: bool) =
