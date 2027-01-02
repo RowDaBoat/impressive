@@ -1,4 +1,4 @@
-# IIP-18 - Handing system drags back to the toolkits
+# IIP-24 - Handing system drags back to the toolkits
 **Status:** Open
 
 

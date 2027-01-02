@@ -1,4 +1,4 @@
-# IIP-17 - Modals open in the corner
+# IIP-23 - Modals open in the corner
 **Status:** Open
 
 
